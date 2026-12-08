@@ -1,0 +1,28 @@
+# cloudrays
+
+## Why
+
+Build a personal Discord study assistant that turns GitHub notes and spaced repetition into a daily study habit. Use the project to learn how Cloudflare Workers, Durable Objects, and model tool calls fit together on a hard $0 budget with no payment method on file.
+
+## What Changes
+
+- Run one TypeScript `StudyAgent` on Workers Free with SQLite-backed Durable Object storage and Workers AI.
+- Support Discord slash commands, short-lived free-text DM sessions, one-click FSRS reviews, study goals, and daily reminders.
+- Import Markdown from allowlisted public GitHub repositories over unauthenticated HTTPS and retrieve passages with FTS5. Import on registration and refresh on request. Support web lookup separately.
+- Make Discord events, scheduled work, model steps, and repo syncs inspectable through Cloudflare observability and an owner-only `/status` command.
+
+## Capabilities
+
+### New Capabilities
+
+- `discord-agent` — Owner-authorized Discord commands and DMs, bounded model turns, and operational visibility.
+- `study-review` — FSRS cards, four-button rating, goals, and scheduled due-card nudges.
+- `github-notes` — Read-only public Markdown imports, keyword retrieval, and web lookup.
+
+### Modified Capabilities
+
+## Impact
+
+- Cloudflare Workers Free, Agents SDK, Workers AI, and built-in Cloudflare observability.
+- Discord interactions endpoint, bot Gateway and REST API, public GitHub HTTPS endpoints, and Tavily Free.
+- SQLite in `StudyAgent` stores study and notes data. The deployment uses services with free limits and requires no payment method.

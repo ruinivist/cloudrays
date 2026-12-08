@@ -1,0 +1,62 @@
+# Design
+
+## Context
+
+See [proposal.md](proposal.md) for the project scope. The checkout has no application code, `SPEC.md`, or `wrangler.jsonc`. The schema and binding names below are proposed starting points. Check them against `SPEC.md` if it becomes available before implementation.
+
+## Goals / Non-Goals
+
+Use the Workers Free runtime to learn Discord ingress, Durable Object lifecycles, scheduling, and model tool calling in one deployable service. The design is for one owner and one `StudyAgent` instance. Paid plans, metered add-ons, Containers, Artifacts, R2, and AI Search are out of scope.
+
+## Decisions
+
+### Worker and Durable Object responsibilities
+
+Keep the HTTP Worker thin to fit the 10 ms Free CPU limit. Verify the raw `/interactions` body before parsing, using Ed25519 and the Discord timestamp. Authorize the Discord owner before routing work to a fixed-name `StudyAgent`. Answer Discord PING and acknowledge long-running commands within the interaction deadline.
+
+Use `wrangler.jsonc` as requested, with one SQLite migration for `StudyAgent`, the `STUDY_AGENT` Durable Object binding, the `AI` Workers AI binding, and built-in observability. Keep Discord and Tavily credentials in Worker secrets. Check the bindings and compatibility settings against the installed Agents SDK and Wrangler versions when scaffolding. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+
+### Gateway connection and scheduling
+
+Open a standard outbound Gateway WebSocket from `StudyAgent` when `/study` or `/chat` wakes it. Use direct-message events and filter to the configured owner's DM. Handle Discord's protocol heartbeats and disconnects. Refresh the deadline only for accepted owner messages. Cancel the expiry job and stop the heartbeat on `/sleep` or expiry. Keep the actual socket in memory and make `/status` report its live state.
+
+Use the Agents SDK scheduler for the expiry and daily nudge jobs. It stores both deadlines and schedules the underlying DO alarm for the next job. The idle deadline makes a session eligible for closure; it does not block DMs while the session is open. The expiry callback rechecks the current session and deadline before closing the socket so an outdated callback cannot close a refreshed session. Compute the next nudge from the configured local time and time zone. Send nudges via Discord REST using a per-date delivery record and a stable Discord nonce for bounded retries. [Agents scheduling](https://developers.cloudflare.com/agents/agent-class/schedule-tasks/) · [Discord Gateway](https://docs.discord.com/developers/events/gateway) · [Discord Create Message](https://docs.discord.com/developers/resources/message#create-message)
+
+### Model harness and study state
+
+Use a TypeScript turn handler inside `StudyAgent` with AI SDK `generateText` and Cloudflare `createAI`. Start with one call. When retrieval tools land, use the AI SDK's multi-step loop with an initial cap of three model calls per turn, bounded inputs and outputs, and a time limit. Provide tools appropriate to the current action. A nudge uses the database and Discord REST directly. [Cloudflare AI SDK provider](https://developers.cloudflare.com/agents/models/ai-sdk/) · [AI SDK tool calling](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling)
+
+Keep the unanswered card in the open session and reuse it on repeat `/study` calls. Clear it when the session closes without modifying the stored card. After an answer, store the pending review ID and card version used to render the buttons. Use `ts-fsrs` to calculate the next card state on the first valid owner rating, and update the card and review together in a SQLite transaction.
+
+Use seeded cards only in tests to verify the review loop before GitHub import lands. In normal use, derive cards from imported GitHub notes and keep a source reference for each card. Discord accepts answers and ratings, not new cards.
+
+The draft SQLite layout is:
+
+| Data | Identity and state |
+| --- | --- |
+| Cards and reviews | Card ID, prompt, answer, due time, FSRS state. Review ID, card ID and version, rating, review time. Index due cards and use the review ID for deduplication. |
+| Goals and nudges | Goal ID, text, completion state. Daily local time, time zone, and per-date delivery status. |
+| Repos | `full_name` as the key, registration ID, last synchronized commit, and last sync outcome. |
+| Notes | Repo and normalized Markdown path as the key, content and source revision, with an FTS5 index updated alongside the mirror. |
+
+### Public GitHub notes and web lookup
+
+Import from GitHub on registration and `/repo sync`; there are no webhook or polling triggers. Accept only a GitHub `owner/repo` name. Use unauthenticated HTTPS GETs to GitHub's public metadata, tree, and file endpoints. Check that the repo is public with `main` as its default branch, resolve `main` once, and read Markdown at that revision. Use the public endpoints rather than running Git: the mirror needs the files at one revision, not local Git history.
+
+Allow one import at a time per registration. Skip file reads when the resolved revision is already fully mirrored. Bound file count, bytes, requests, and time; reject truncated trees or failed imports without replacing the existing snapshot. Check the registration ID before publishing so a removed and re-added repo cannot receive results from its old import. Publish notes, the FTS5 index, and the completed revision in one SQLite transaction. Remove mirrored notes and search entries when a repo is removed. Filter retrieval by the allowlist and link to files at the imported revision. [Durable Object SQLite and FTS5](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
+
+Place `search_notes`, `read_note`, `web_search`, `fetch_url`, `get_due_cards`, and `record_fsrs_review` in `src/tools/`. Use Tavily Free and plain `fetch` with public-destination validation, redirect checks, time and input-size limits, HTML-to-text conversion, and the 8 KB output cap. Treat retrieved notes and web text as data. Keep `record_fsrs_review` behind its authorized Discord handler. [Tavily free credits](https://docs.tavily.com/documentation/api-credits)
+
+### Observability from the first deploy
+
+Use structured Cloudflare logs with a run ID across Worker and DO operations and related IDs for follow-up actions such as button clicks. Log verification outcomes, scheduling and socket transitions, model step outcomes, tool names, note references, timings, and token counts when present. Omit raw payloads and secrets. Use the current Workers dashboard for CPU and errors, the Workers AI dashboard for Neurons, and Data Studio for direct SQLite inspection. `/status` gives the owner a current readout while the socket is open. [Cloudflare Observability pricing](https://developers.cloudflare.com/observability/pricing/) · [Data Studio](https://developers.cloudflare.com/durable-objects/observability/data-studio/)
+
+## Risks / Trade-offs
+
+- An outbound socket prevents hibernation. A rolling session can exceed the connection's 15-minute eviction protection, so test an active session past that point with real Discord traffic. Verify recovery after a disconnect and explicit re-wake after a deployment. [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)
+- Retries and concurrent events can race a session refresh, a rating, or a sync. Recheck session identity and expiry, write reviews transactionally, and reconcile each repo against its current source revision.
+- Public GitHub requests and model calls can exhaust free quotas. Bound work and report unavailable results in Discord and `/status`. Notes reflect the last successful import until the owner refreshes them.
+
+## Migration Plan
+
+Deploy the initial Worker and SQLite class in milestone 1, then add data tables through forward schema migrations as each milestone lands. Gate milestones on their Discord checks in [tasks.md](tasks.md). If a deployment fails validation, redeploy the previous Worker build and retain the SQLite data for inspection.
