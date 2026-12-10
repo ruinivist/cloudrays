@@ -14,7 +14,7 @@ Use the Workers Free runtime to learn Discord ingress, Durable Object lifecycles
 
 Keep the HTTP Worker thin to fit the 10 ms Free CPU limit. Verify the raw `/interactions` body before parsing, using Ed25519 and the Discord timestamp. Authorize the Discord owner before routing work to a fixed-name `StudyAgent`. Answer Discord PING and acknowledge long-running commands within the interaction deadline.
 
-Use `wrangler.jsonc` as requested, with one SQLite migration for `StudyAgent`, the `STUDY_AGENT` Durable Object binding, the `AI` Workers AI binding, and built-in observability. Keep Discord and Tavily credentials in Worker secrets. Check the bindings and compatibility settings against the installed Agents SDK and Wrangler versions when scaffolding. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+Use `wrangler.jsonc` as requested, with one SQLite migration for `StudyAgent`, the `STUDY_AGENT` Durable Object binding, the `LLM` Workers AI binding, and built-in observability. Keep Discord and Tavily credentials in Worker secrets. Check the bindings and compatibility settings against the installed Agents SDK and Wrangler versions when scaffolding. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
 
 ### Gateway connection and scheduling
 

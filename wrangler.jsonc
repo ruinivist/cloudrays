@@ -1,0 +1,37 @@
+/*
+ * Cloudflare runtime wiring
+ *
+ *   main: src/index.ts
+ *          |
+ *          +-- default export ------> public Worker
+ *          +-- StudyAgent export ---> STUDY_AGENT durable object binding
+ *          |                               |
+ *          |                         v1 SQLite migration
+ *          +-- LLM binding ---------> Workers AI
+ *          +-- observability -------> Cloudflare logs
+ *
+ * Review the binding and class names together with index.ts and
+ * study-agent-binding.ts. The v1 migration creates a SQLite-backed class.
+ * Don't rewrite that migration after deployment; the tables inside the
+ * object can evolve separately. The compatibility date and flag select the
+ * runtime behavior expected by the Agents SDK.
+ *
+ * This file declares the bindings but contains no Discord secrets, account
+ * credentials, or billing settings. The local scaffold test reads this
+ * config and drops only the remote AI binding. `npm run build` uses the full
+ * config in dry-run mode, without deploying it.
+ */
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cloudrays",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [{ "name": "STUDY_AGENT", "class_name": "StudyAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyAgent"] }],
+  "ai": { "binding": "LLM" },
+  "observability": { "enabled": true }
+}

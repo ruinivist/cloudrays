@@ -1,0 +1,30 @@
+/*
+ * Type checking for the Worker
+ *
+ *   wrangler.jsonc -- wrangler types --> worker-configuration.d.ts --+
+ *                                                                  |
+ *   src/*.ts ------------------------------------------------------+--> tsc --noEmit
+ *
+ * Wrangler generates both the configured binding types and the Worker
+ * runtime globals. TypeScript checks the source against those declarations;
+ * it does not produce the deployed JavaScript. Wrangler handles bundling.
+ *
+ * Keep the generated file out of Git and use `npm run check` to refresh it.
+ * Explicit `.ts` import paths let the Node tests load individual source
+ * modules without a separate transpiler. The `.mjs` test and registration
+ * files run in Node rather than inside the Worker.
+ */
+
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2024"],
+    "types": [],
+    "strict": true,
+    "skipLibCheck": true
+  },
+  "include": ["src/**/*.ts", "worker-configuration.d.ts"]
+}

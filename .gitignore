@@ -1,0 +1,15 @@
+# Local files that should never ride along with an implementation diff.
+#
+#   npm ci          -> node_modules/              installed packages
+#   Wrangler dev    -> .wrangler/                local runtime state
+#   wrangler types  -> worker-configuration.d.ts  generated declarations
+#   local settings  -> .dev.vars* and .env*       possible credentials
+#
+# A leading slash anchors each rule at the repository root. Source files,
+# Wrangler config, and the lockfile remain tracked or eligible for review.
+
+/node_modules/
+/.wrangler/
+/worker-configuration.d.ts
+/.dev.vars*
+/.env*

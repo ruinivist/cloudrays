@@ -1,0 +1,22 @@
+{
+  "name": "cloudrays",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "build": "wrangler deploy --dry-run",
+    "check": "wrangler types && tsc --noEmit",
+    "register:discord": "node scripts/register-discord.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@ai-sdk/provider": "4.0.40",
+    "agents": "0.35.1",
+    "ai": "7.1.1",
+    "discord-interactions": "4.4.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "wrangler": "4.172.0"
+  }
+}

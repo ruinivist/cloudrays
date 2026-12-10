@@ -2,7 +2,7 @@
 
 ## 1. Worker, StudyAgent, Discord slash commands, and Workers AI
 
-- [ ] 1.1 Scaffold the TypeScript Worker and fixed-name SQLite `StudyAgent`. Check the proposed `wrangler.jsonc` bindings against `SPEC.md` if available and verify the Worker builds and reaches the same agent on repeated requests.
+- [x] 1.1 Scaffold the TypeScript Worker and fixed-name SQLite `StudyAgent`. Check the proposed `wrangler.jsonc` bindings against `SPEC.md` if available and verify the Worker builds and reaches the same agent on repeated requests.
 - [ ] 1.2 Register `/study`, `/chat`, and `/status` and implement Ed25519 verification, owner authorization, PING, and deferred responses. Verify valid requests are acknowledged in time and invalid signatures and other users cannot start a turn.
 - [ ] 1.3 Use `createAI` for a single model call on an eligible prompt and return the result to Discord. Verify an owner can send a slash command with a prompt, receive a reply, and see a useful error when the model quota is exhausted.
 - [ ] 1.4 Add correlated command and model logs and a basic owner-only status reply. Deploy on Workers Free and verify one slash command can be followed from ingress through the model to the Discord reply, with sensitive request content absent from logs.

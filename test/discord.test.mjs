@@ -1,0 +1,159 @@
+/*
+ * Discord handler tests: real signatures, fake outbound services
+ *
+ *   generated Ed25519 key --> sign timestamp + fixture body
+ *                                         |
+ *                                         v
+ *                                  real handleDiscord
+ *                                    /           \
+ *                           HTTP response    background promise
+ *                           PONG or denial    fake agent + fake fetch
+ *
+ * The signing helper can replace the body after signing or set an older
+ * timestamp. That proves the handler checks raw bytes and freshness rather
+ * than just accepting a well-formed JSON payload. Signed requests still
+ * have a size limit. The PING fixture has no user. The non-owner and
+ * missing-prompt fixtures must never reach the agent or start background work.
+ *
+ * For chat, the fake agent holds its answer until the test has received the
+ * deferred response. The fake Discord endpoint then returns a short 429
+ * before accepting the retry. Review the assertions for the order of events,
+ * the shared edit URL, and disabled mentions. No Discord request is sent.
+ */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+import { handleDiscord } from "../src/discord.ts";
+
+const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+const owner = "123456789012345678";
+const app = "234567890123456789";
+const publicKeyHex = Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex");
+const blocked = {
+  DISCORD_PUBLIC_KEY: publicKeyHex,
+  DISCORD_OWNER_ID: owner,
+  STUDY_AGENT: {
+    /** Fail if a rejected interaction reaches the agent binding. */
+    getByName: () => assert.fail("this interaction must not reach the agent"),
+  },
+};
+const noBackground = {
+  /** Fail if a rejected interaction schedules background work. */
+  waitUntil: () => assert.fail("this interaction must not start background work"),
+};
+
+/** Sign a Discord fixture, optionally replacing the body after signing. */
+async function signedRequest(data, options = {}) {
+  const body = JSON.stringify(data);
+  const timestamp = String(options.timestamp ?? Math.floor(Date.now() / 1000));
+  const bytes = new TextEncoder().encode(timestamp + body);
+  const signature = await crypto.subtle.sign("Ed25519", privateKey, bytes);
+  return new Request("https://worker.example/interactions", {
+    method: "POST",
+    headers: {
+      "X-Signature-Timestamp": timestamp,
+      "X-Signature-Ed25519": Buffer.from(signature).toString("hex"),
+    },
+    body: options.body ?? body,
+  });
+}
+
+const chat = {
+  type: 2,
+  application_id: app,
+  user: { id: owner },
+  token: "test-token",
+  data: { name: "chat", options: [{ name: "prompt", value: "a question" }] },
+};
+
+test("Discord PING requires a valid, fresh signature but no owner identity", async () => {
+  const ping = await handleDiscord(await signedRequest({ type: 1 }), blocked, noBackground);
+  assert.deepEqual(await ping.json(), { type: 1 });
+
+  const tampered = await signedRequest({ type: 1 }, { body: '{"type":1} ' });
+  assert.equal((await handleDiscord(tampered, blocked, noBackground)).status, 401);
+
+  const stale = await signedRequest({ type: 1 }, { timestamp: Math.floor(Date.now() / 1000) - 301 });
+  assert.equal((await handleDiscord(stale, blocked, noBackground)).status, 401);
+});
+
+test("signed requests at the 64 KiB limit pass, but larger requests do not", async () => {
+  const empty = { type: 1, padding: "" };
+  const padding = "x".repeat(64 * 1024 - JSON.stringify(empty).length);
+
+  const withinLimit = await signedRequest({ ...empty, padding });
+  const pong = await handleDiscord(withinLimit, blocked, noBackground);
+  assert.deepEqual(await pong.json(), { type: 1 });
+
+  const oversized = await signedRequest({ ...empty, padding: `${padding}x` });
+  assert.equal((await handleDiscord(oversized, blocked, noBackground)).status, 401);
+});
+
+test("only owner commands with a valid prompt can start a model turn", async () => {
+  const other = await signedRequest({ ...chat, user: { id: app } });
+  const rejected = await handleDiscord(other, blocked, noBackground);
+  assert.deepEqual(await rejected.json(), {
+    type: 4,
+    data: {
+      content: "This command is only available to the owner.",
+      flags: 64,
+      allowed_mentions: { parse: [] },
+    },
+  });
+
+  const empty = await signedRequest({ ...chat, data: { name: "chat" } });
+  const invalid = await handleDiscord(empty, blocked, noBackground);
+  assert.equal((await invalid.json()).data.content, "Send a prompt of 1 to 1,000 characters.");
+});
+
+test("an owner chat defers and retries a short rate limit on the original reply", async (t) => {
+  // Hold the model response until Discord is acknowledged.
+  const finished = Promise.withResolvers();
+  let background;
+  let chatRunId;
+
+  // First edit rate-limited; second edit succeeds.
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
+  fetch.mock.mockImplementationOnce(async () => new Response(null, {
+    status: 429, headers: { "Retry-After": "0.001" },
+  }));
+
+  const env = {
+    ...blocked,
+    STUDY_AGENT: {
+      /** Check the fixed agent name and return the controlled chat stub. */
+      getByName(name) {
+        assert.equal(name, "study");
+
+        return {
+          /** Capture the turn ID and wait for the test to release the reply. */
+          chat(prompt, runId) {
+            assert.equal(prompt, "a question");
+            chatRunId = runId;
+            return finished.promise;
+          },
+        };
+      },
+    },
+  };
+
+  const result = await handleDiscord(await signedRequest(chat), env, {
+    /** Let the test await the follow-up independently of the acknowledgement. */
+    waitUntil(promise) { background = promise; },
+  });
+
+  assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
+  assert.equal(typeof chatRunId, "string");
+  assert.equal(fetch.mock.callCount(), 0);
+
+  finished.resolve("an answer");
+  await background;
+
+  // Both attempts target the original message.
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(fetch.mock.calls[1].arguments[0], fetch.mock.calls[0].arguments[0]);
+  const [url, init] = fetch.mock.calls[0].arguments;
+  assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
+  assert.equal(init.method, "PATCH");
+  assert.deepEqual(JSON.parse(init.body), { content: "an answer", allowed_mentions: { parse: [] } });
+});
