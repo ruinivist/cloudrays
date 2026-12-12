@@ -56,3 +56,9 @@ npx wrangler secret put DISCORD_OWNER_ID
 - then the [register discord](../scripts/register-discord.mjs) script uses the bot token and application id to register the commands to the application using discord api.
 - DISCORD_PUBLIC_KEY is to check that it was indeed discord that signed the message being sent on my interactions endpoint ( for any one can send it ) and the DISCORD_OWNER_ID is to check who discord says issues the command.
 - Can anyone install it and exchaut my workers quota by using the bot? Yes, and to fix I disabled the public bot setting on this ( enabled by default ).
+
+- a little bit of a problem is that to add to server, unless you want to handcraft the link, you have to make it public, add it to server and then take it back private again ( atleast that is my understanding )
+
+# Some limitations
+
+I wanted this flow => I do @ mention of the bot and then it comes up online and after some idle timeout it goes back to sleep. The mention would be an alternative of the /chat. This flow seems more natural but apparently I would need the gateway to be enabled always for this so this is deferred.

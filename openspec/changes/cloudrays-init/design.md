@@ -28,13 +28,34 @@ Use a TypeScript turn handler inside `StudyAgent` with AI SDK `generateText` and
 
 Keep the unanswered card in the open session and reuse it on repeat `/study` calls. Clear it when the session closes without modifying the stored card. After an answer, store the pending review ID and card version used to render the buttons. Use `ts-fsrs` to calculate the next card state on the first valid owner rating, and update the card and review together in a SQLite transaction.
 
-Use seeded cards only in tests to verify the review loop before GitHub import lands. In normal use, derive cards from imported GitHub notes and keep a source reference for each card. Discord accepts answers and ratings, not new cards.
+### Practice and enrollment
+
+```text
+/repo add or /repo sync -> searchable Markdown
+                                 |
+owner practice request -> retrieve relevant passages -> AI questions and feedback
+                                                             |
+                            Preview / Practice only / Next question: temporary
+                            Remember this / Add all: owner confirms
+                                                             |
+                                               SQLite cards -> /study
+                                                             |
+                                            owner rating -> FSRS update
+```
+
+Index ordinary Markdown as written. Never run question generation during import. Use the bounded Workers AI turn to generate questions and reference answers on request. Attach links to the imported GitHub revision using the retrieved passages. If sources are missing or generation exceeds the free quota, explain why and leave the queue unchanged.
+
+Keep the proposed set and current practice question in the active channel session. Preview and practice use the same candidates. Route an answer to only one question at a time. Keep `/study` for due reviews and distinguish practice feedback from the four review ratings. Moving channels, sleeping, or expiring the session discards unconfirmed candidates.
+
+Use opaque button IDs to identify the proposed set or question. After signature and owner checks, resolve the ID against the current session and check that the sources are still allowed. Only the confirmation handler can enroll candidates. Insert the confirmed selection in one SQLite transaction, deduplicating by candidate ID. Never take card content from a button or give the model an enrollment or rating tool.
+
+An enrolled card stores its own question, reference answer, and revision-pinned sources. Start it due for review with no rating. A sync updates searchable notes without rewriting enrolled cards or resetting their schedules and history. Seed cards only in tests.
 
 The draft SQLite layout is:
 
 | Data | Identity and state |
 | --- | --- |
-| Cards and reviews | Card ID, prompt, answer, due time, FSRS state. Review ID, card ID and version, rating, review time. Index due cards and use the review ID for deduplication. |
+| Cards and reviews | Candidate ID as card ID, prompt, answer, source references, due time, FSRS state. Review ID, card ID and version, rating, review time. Index due cards and use the review ID for deduplication. |
 | Goals and nudges | Goal ID, text, completion state. Daily local time, time zone, and per-date delivery status. |
 | Repos | `full_name` as the key, registration ID, last synchronized commit, and last sync outcome. |
 | Notes | Repo and normalized Markdown path as the key, content and source revision, with an FTS5 index updated alongside the mirror. |

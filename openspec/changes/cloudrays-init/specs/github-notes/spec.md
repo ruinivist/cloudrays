@@ -40,6 +40,17 @@ cloudrays SHALL fetch public Markdown snapshots over unauthenticated HTTPS on re
 - **WHEN** `main` changes without a repo registration or `/repo sync`
 - **THEN** cloudrays continues serving the last imported snapshot
 
+### Requirement: Note indexing without enrollment
+cloudrays SHALL index ordinary Markdown without requiring question and answer blocks, annotations, or a card template. Neither initial import nor manual sync SHALL generate practice questions, enroll cards, or change existing cards, review history, or due dates.
+
+#### Scenario: Import ordinary prose
+- **WHEN** the owner adds a public repository containing Markdown notes with no study markup
+- **THEN** the imported text is searchable without generating questions or adding anything to `/study`
+
+#### Scenario: Refresh the source of an enrolled card
+- **WHEN** `/repo sync` imports an edit or deletion of a note used for an enrolled card
+- **THEN** search reflects the new snapshot and the enrolled card keeps its original source reference, content, review history, and schedule
+
 ### Requirement: Notes retrieval
 cloudrays SHALL support keyword search across permitted Markdown and direct lookup by repo and path. Replies grounded in notes SHALL identify the GitHub sources used.
 

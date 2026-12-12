@@ -25,7 +25,7 @@ cloudrays SHALL verify Discord HTTP interaction signatures with Ed25519 before p
 - **THEN** cloudrays rejects the interaction before processing the action
 
 #### Scenario: Another account sends a valid interaction
-- **WHEN** Discord delivers a signed command or rating click from a user other than the owner
+- **WHEN** Discord delivers a signed command, practice action, enrollment confirmation, or rating click from a user other than the owner
 - **THEN** cloudrays denies the action without starting a turn or changing study state
 
 ### Requirement: Active server channel

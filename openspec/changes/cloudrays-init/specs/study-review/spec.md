@@ -2,19 +2,56 @@
 
 ## Purpose
 
-Help the owner practice due cards in Discord, confirm their recall rating, and track study goals and reminders.
+Let the owner practice from notes in Discord, choose what to remember, review due cards, and track goals and reminders.
 
 ## ADDED Requirements
 
-### Requirement: GitHub-derived cards
-cloudrays SHALL derive study cards only from Markdown imported from the owner's allowlisted public GitHub repositories. Discord SHALL NOT provide a separate card-creation flow. Seeded cards SHALL be used only in tests.
+### Requirement: On-demand practice from notes
+When the owner asks to practice in natural language, cloudrays SHALL use AI to generate temporary questions and reference answers from relevant Markdown in the owner's imported, allowlisted GitHub notes. It SHALL identify the sources and respect the requested topic, scope, difficulty, and question style. Practice alone SHALL NOT create cards, record ratings, or change due dates.
 
-#### Scenario: An imported note provides study material
-- **WHEN** the owner writes and pushes a note that provides study material and cloudrays imports it
-- **THEN** the resulting cards are available for study without a separate creation step in Discord
+#### Scenario: Practice a topic
+- **WHEN** the owner asks for difficult questions about leader election from their Raft notes
+- **THEN** cloudrays asks a question grounded in those notes and identifies its source
+- **AND** after the owner answers, cloudrays gives AI feedback and offers **Remember this** and **Next question**
+
+#### Scenario: Continue without saving
+- **WHEN** the owner chooses **Next question**
+- **THEN** practice continues without adding the skipped question to `/study` or counting it toward reminders
+
+#### Scenario: End temporary practice
+- **WHEN** the practice session ends
+- **THEN** cloudrays discards unconfirmed questions and keeps previously enrolled cards
+
+#### Scenario: Notes do not cover the request
+- **WHEN** the imported notes do not support a question on the requested topic
+- **THEN** cloudrays explains the gap without inventing a source or substituting web results
+
+### Requirement: Owner-confirmed enrollment
+Only **Remember this** and **Add all** confirmed by the owner SHALL enroll AI-generated questions for spaced repetition. Each enrolled card SHALL retain its question, reference answer, and source references. Enrollment SHALL make the card available to `/study` without recording a rating. AI output, natural-language requests, and arbitrary Discord text SHALL NOT authorize enrollment. Seeded cards SHALL be test-only.
+
+#### Scenario: Remember one question
+- **WHEN** the owner selects **Remember this** after answering a practice question
+- **THEN** cloudrays enrolls only that question and confirms the addition
+
+#### Scenario: Request a study set
+- **WHEN** the owner asks to remember a topic long-term
+- **THEN** cloudrays proposes a set from the notes, shows its size and sources, and offers **Add all**, **Preview**, and **Practice only** without enrolling anything
+
+#### Scenario: Preview and confirm the proposed set
+- **WHEN** the owner chooses **Preview**
+- **THEN** cloudrays shows the proposed questions, reference answers, and sources without saving cards
+- **AND** a subsequent **Add all** enrolls exactly the proposed set without regenerating it or duplicating already enrolled items
+
+#### Scenario: Practice a set without enrolling it
+- **WHEN** the owner chooses **Practice only**
+- **THEN** cloudrays uses the set for temporary practice and saves only questions the owner later confirms individually
+
+#### Scenario: Ignore invalid confirmation
+- **WHEN** a confirmation is repeated, expired, or made by someone other than the owner
+- **THEN** cloudrays leaves cards, review history, and schedules unchanged
 
 ### Requirement: Due-card practice
-`/study` SHALL select a due card when one is available or show the same card if one is already awaiting an answer in the open session. Closing the session SHALL clear the unanswered prompt without recording a rating or changing the card's due date. After the owner answers, cloudrays SHALL provide feedback and offer **Again**, **Hard**, **Good**, and **Easy** buttons.
+`/study` SHALL select a due enrolled card or show the same card if one is already awaiting an answer in the open session. Closing the session SHALL clear the unanswered prompt without recording a rating or changing the card's due date. After the owner answers, cloudrays SHALL provide feedback and offer **Again**, **Hard**, **Good**, and **Easy** buttons. AI feedback SHALL NOT select a rating or change a schedule.
 
 #### Scenario: Owner repeats study before answering
 - **WHEN** the owner invokes `/study` again in the same open session before answering
