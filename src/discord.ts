@@ -16,7 +16,7 @@
  *           v
  *        owner check -----------------> non-owner gets a private denial
  *           |
- *           +-- known slash command -> private deferred reply
+ *           +-- slash command or rating -> private deferred reply
  *                         |
  *                         +-- waitUntil -> StudyAgent -> PATCH original reply
  *
@@ -30,7 +30,8 @@
  *
  * Commands acknowledge without waiting for the Durable Object. /chat and
  * /study select the server channel from the signed interaction. /status
- * reads the current channel session and /sleep closes it.
+ * reads the current channel session and /sleep closes it. Rating buttons
+ * identify a review without selecting or waking a channel.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
  * editReply() puts the result in the same private Discord message.
  * For Gateway replies, StudyAgent passes the channel from that turn's
@@ -38,9 +39,11 @@
  */
 
 import {
+  ButtonStyleTypes,
   InteractionResponseFlags,
   InteractionResponseType,
   InteractionType,
+  MessageComponentTypes,
   verifyKey,
 } from "discord-interactions";
 import type { StudyChannel } from "./gateway";
@@ -61,13 +64,31 @@ type Interaction = {
   token?: string;
   user?: { id?: string };
   member?: { user?: { id?: string } };
-  data?: { name?: string; options?: { name?: string; value?: unknown }[] };
+  data?: {
+    name?: string;
+    options?: { name?: string; value?: unknown }[];
+    component_type?: number;
+    custom_id?: string;
+  };
 };
 
 // Discord request and reply defaults.
 const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
+const ratings = ["Again", "Hard", "Good", "Easy"] as const;
+export type ReviewRating = typeof ratings[number];
+
+/** Accept only a rating button with the exact ID format emitted by postChannelReply. */
+function reviewClick(data: Interaction["data"]) {
+  if (data?.component_type !== MessageComponentTypes.BUTTON || typeof data.custom_id !== "string") return;
+
+  const match = /^review:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):([A-Za-z]+)$/.exec(data.custom_id);
+  if (!match) return;
+
+  const label = ratings.find((rating) => rating === match[2]);
+  if (label) return { reviewId: match[1], label };
+}
 
 /** Return the raw body only if Discord signed it and the timestamp is fresh. */
 async function verifiedBody(request: Request, publicKey: string) {
@@ -166,13 +187,25 @@ async function editReply(applicationId: string, token: string, content: string, 
 }
 
 /** Post in the session channel; retry one short 429 only while that lease is current. */
-export async function postChannelReply(channelId: string, token: string, content: string, isCurrent: () => boolean) {
+export async function postChannelReply(
+  channelId: string, token: string, content: string, isCurrent: () => boolean, reviewId?: string,
+) {
+  const components = reviewId ? [{
+    type: MessageComponentTypes.ACTION_ROW,
+    components: ratings.map((label) => ({
+      type: MessageComponentTypes.BUTTON,
+      style: ButtonStyleTypes.PRIMARY,
+      label,
+      custom_id: `review:${reviewId}:${label}`,
+    })),
+  }] : undefined;
+
   /** Send one message request and discard the response body. */
   const send = async () => {
     const reply = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless }),
+      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless, components }),
       signal: AbortSignal.timeout(4_000),
     });
     await reply.body?.cancel();
@@ -230,14 +263,24 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     console.warn({ event: "discord.not_owner", runId });
     return message("This command is only available to the owner.");
   }
-  if (interaction?.type !== InteractionType.APPLICATION_COMMAND) return message("This interaction is not supported.");
-
-  // Supported slash commands.
-  const command = interaction.data?.name;
-  if (command !== "chat" && command !== "study" && command !== "status" && command !== "sleep") {
-    return message("This command is not supported.");
+  if (interaction?.type !== InteractionType.APPLICATION_COMMAND && interaction?.type !== InteractionType.MESSAGE_COMPONENT) {
+    return message("This interaction is not supported.");
   }
-  console.log({ event: "discord.owner_command", runId, command });
+
+  // Never interpret component data as a slash command.
+  let command: "chat" | "study" | "status" | "sleep" | { reviewId: string; label: ReviewRating };
+  if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
+    const click = reviewClick(interaction.data);
+    if (!click) return message("This interaction is not supported.");
+    command = click;
+  } else {
+    const name = interaction.data?.name;
+    if (name !== "chat" && name !== "study" && name !== "status" && name !== "sleep") {
+      return message("This command is not supported.");
+    }
+    command = name;
+  }
+  console.log({ event: "discord.owner_command", runId, command: typeof command === "string" ? command : "rating" });
 
   // Only /chat takes a prompt.
   let query = "";
@@ -280,22 +323,19 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     let content: string;
     try {
       const agent = getStudyAgent(env);
-      /** Wake in a server channel only if the app can read and reply there. */
-      const wake = () => {
-        if (!target) return "Use this command in a server channel to start a channel session.";
-
-        return channelPermissionWarning(interaction) ?? agent.wakeGateway(target, runId);
-      };
+      const noTarget = "Use this command in a server channel to start a channel session.";
 
       switch (command) {
         case "chat": {
-          const [answer, warning] = await Promise.all([agent.chat(query, runId), wake()]);
+          const [answer, warning] = await Promise.all([
+            agent.chat(query, runId),
+            target ? channelPermissionWarning(interaction) ?? agent.wakeGateway(target, runId) : noTarget,
+          ]);
           content = warning ? `${warning}\n\n${answer}` : answer;
           break;
         }
         case "study": {
-          const warning = await wake();
-          content = `No cards are due. ${warning ?? "Use /status to check the channel session."}`;
+          content = target ? channelPermissionWarning(interaction) ?? await agent.study(target, runId) : noTarget;
           break;
         }
         case "status":
@@ -304,6 +344,8 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
         case "sleep":
           content = await agent.sleepGateway(runId);
           break;
+        default:
+          content = await agent.rateReview(command.reviewId, command.label, runId);
       }
     } catch {
       console.warn({ event: "discord.agent_unavailable", runId });

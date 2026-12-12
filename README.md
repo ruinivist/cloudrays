@@ -42,4 +42,12 @@ Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions`
 
 To enable free-text channel sessions, install the app in the server with the `bot` and `applications.commands` scopes. Set `DISCORD_BOT_TOKEN` on the Worker with `npx wrangler secret put DISCORD_BOT_TOKEN` and enable **Message Content Intent** on the app's **Bot** page. Grant **View Channel** and **Send Messages** where you want it to answer. In threads, sending requires **Send Messages in Threads** instead.
 
-Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is connected and the channel is active, send plain text there. The bot answers only the configured owner. Anyone who can read the channel can see those replies. Run either wake command in another channel to move the session, or `/sleep` to close it. After about ten idle minutes or after a deployment closes it, use a slash command to wake it again. `/study` reports no due cards until card storage and imports land.
+Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is connected and the channel is active, send plain text there. The bot answers only the configured owner. Anyone who can read the channel can see those replies. Run either wake command in another channel to move the session, or `/sleep` to close it. After about ten idle minutes or after a deployment closes it, use a slash command to wake it again.
+
+## Study reviews
+
+`/study` shows a due question privately. Your next plain-text message in the active channel is your answer. **Anyone who can read the channel can see your answer, the reference answer and the rating buttons.** Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date privately.
+
+Repeat `/study` to see an unanswered question again. Moving or closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
+
+`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Until GitHub imports land, a new deployment has no cards due.

@@ -23,7 +23,7 @@ type Options = {
   ownerId: string;
   activeChannel: () => (StudyChannel & { openedAt: number }) | undefined;
   runId: string;
-  onMessage: (prompt: string) => void;
+  onMessage: (prompt: string, writtenAt: number) => void;
   onFailure: () => void;
 };
 
@@ -241,7 +241,7 @@ export class DiscordGateway {
     ) return;
 
     const prompt = content.trim();
-    if (prompt) onMessage(prompt);
+    if (prompt) onMessage(prompt, writtenAt);
   }
 
   /** Retry with bounded backoff, preserving resume information unless invalidated. */

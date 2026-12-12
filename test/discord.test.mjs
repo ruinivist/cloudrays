@@ -20,7 +20,8 @@
  * before accepting the retry. Review the assertions for the order of events,
  * the shared edit URL, and disabled mentions. No Discord request is sent.
  * The other owner commands call only the relevant session method. The
- * signed server and channel select where the Agent listens.
+ * signed server and channel select where the Agent listens. Rating tests
+ * sign a rendered button ID and reject malformed or unauthorized clicks.
  */
 
 import assert from "node:assert/strict";
@@ -189,7 +190,11 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
           /** Fail if a session-only command starts a model turn. */
           chat() { assert.fail("no model work for session-only commands"); },
           /** Record the signed channel selected by the study command. */
-          wakeGateway(target) { commands.push(["wake", target]); return null; },
+          async study(target, runId) {
+            assert.equal(typeof runId, "string");
+            commands.push(["study", target]);
+            return "A due card";
+          },
           /** Read the socket state without waking it. */
           gatewayStatus() { commands.push("status"); return "Channel session: connected."; },
           /** Record a request to close the channel session. */
@@ -219,18 +224,82 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
     await background;
   }
 
-  assert.deepEqual(commands, [["wake", { guildId, channelId }], ["wake", { guildId, channelId }], "status", "sleep"]);
+  assert.deepEqual(commands, [["study", { guildId, channelId }], ["study", { guildId, channelId }], "status", "sleep"]);
   assert.deepEqual(
     fetch.mock.calls.map(({ arguments: [, init] }) => JSON.parse(init.body).content),
     [
-      "No cards are due. Use /status to check the channel session.",
-      "No cards are due. Use this command in a server channel to start a channel session.",
-      "No cards are due. Cloudrays needs View Channel and Send Messages in Threads to answer plain text here.",
-      "No cards are due. Use /status to check the channel session.",
+      "A due card",
+      "Use this command in a server channel to start a channel session.",
+      "Cloudrays needs View Channel and Send Messages in Threads to answer plain text here.",
+      "A due card",
       "Channel session: connected.",
       "Channel session closed.",
     ],
   );
+});
+
+test("feedback buttons route a signed owner rating to a private deferred reply", async (t) => {
+  const reviewId = crypto.randomUUID();
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  await postChannelReply(channelId, "test-token", "feedback", () => true, reviewId);
+  const { components } = JSON.parse(fetch.mock.calls[0].arguments[1].body);
+  assert.deepEqual(components, [{
+    type: 1,
+    components: ["Again", "Hard", "Good", "Easy"].map((label) => ({
+      type: 2, style: 1, label, custom_id: `review:${reviewId}:${label}`,
+    })),
+  }]);
+
+  const button = components[0].components[2];
+  const data = { component_type: button.type, custom_id: button.custom_id };
+  const request = await signedRequest({ ...chat, type: 3, data });
+  const rateReview = t.mock.fn(async () => "Good. Due tomorrow.");
+  const env = {
+    ...blocked,
+    STUDY_AGENT: {
+      /** Expose only the review RPC, without a Gateway wake. */
+      getByName() { return { rateReview }; },
+    },
+  };
+  let background;
+  const response = await handleDiscord(request, env, {
+    /** Capture the deferred rating and edit. */
+    waitUntil(promise) { background = promise; },
+  });
+  assert.deepEqual(await response.json(), { type: 5, data: { flags: 64 } });
+  await background;
+
+  assert.equal(rateReview.mock.callCount(), 1);
+  const [id, label, runId] = rateReview.mock.calls[0].arguments;
+  assert.equal(id, reviewId);
+  assert.equal(label, "Good");
+  assert.equal(typeof runId, "string");
+  assert.equal(fetch.mock.callCount(), 2);
+  const [url, init] = fetch.mock.calls[1].arguments;
+  assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
+  assert.equal(init.method, "PATCH");
+  assert.equal(JSON.parse(init.body).content, "Good. Due tomorrow.");
+});
+
+test("non-owner and malformed rating clicks are denied privately without work", async () => {
+  const id = "abcdef01-2345-4678-9abc-def012345678";
+  const data = { component_type: 2, custom_id: `review:${id}:Good` };
+  const click = { ...chat, type: 3, data };
+  for (const interaction of [
+    { ...click, member: { user: { id: app } } },
+    { ...click, type: 2 },
+    { ...click, data: { ...data, component_type: 3, name: "study" } },
+    ...[
+      null, [data.custom_id], `other:${id}:Good`, `review:${id}:good`, `${data.custom_id}:extra`,
+      `review:${id.toUpperCase()}:Good`, `review:${id.replace("-4", "-1")}:Good`,
+      `review:${id.replace("-9", "-0")}:Good`, "review:bad:Good",
+    ].map((custom_id) => ({ ...click, data: { ...data, custom_id } })),
+  ]) {
+    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
+    const denial = await result.json();
+    assert.equal(denial.type, 4);
+    assert.equal(denial.data.flags, 64);
+  }
 });
 
 test("channel delivery retries a short rate limit only while the channel lease is current", async (t) => {

@@ -1,7 +1,7 @@
 /*
  * Gateway integration tests in isolated local Workers.
  *
- *   test -> Wrangler RPC -> fixture StudyAgent -> Gateway + SQLite
+ *   test -> Wrangler RPC -> fixture StudyAgent -> Gateway + SQLite + FSRS
  *
  * The fixture substitutes Discord and AI, not the session or scheduler.
  * Each scenario gets a fresh isolate and a bounded wait for pending work.
@@ -21,6 +21,14 @@ async function sessionAgent(t) {
   await server.listen();
   return getStudyAgent(await server.getWorker().getEnv());
 }
+
+test("study repeats one unanswered card and selects afresh after sleep", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkQuestions();
+});
+
+test("only a current rating commits the FSRS card and review together", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkRatings();
+});
 
 test("moving reuses the socket and suppresses pending and future old-channel replies", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkMove();

@@ -15,8 +15,8 @@
 
 ## 3. FSRS cards, four-button reviews, goals, and daily nudges
 
-- [ ] 3.1 Add SQLite cards and review state, test-only seeded cards, and `get_due_cards`. Verify `/study` selects a due card or reports none, repeats the unanswered card in the same session, and selects anew after closure without changing the unanswered card's due date. Verify an answer produces feedback with all four rating buttons.
-- [ ] 3.2 Implement `record_fsrs_review` with `ts-fsrs` and bind it to authorized button clicks. Verify the saved rating and next due date match FSRS and that repeated, stale, and unauthorized clicks cannot apply a second update.
+- [x] 3.1 Add SQLite cards and review state, test-only seeded cards, and `get_due_cards`. Verify `/study` selects a due card or reports none, repeats the unanswered card in the same session, and selects anew after closure without changing the unanswered card's due date. Verify an answer produces feedback with all four rating buttons.
+- [x] 3.2 Implement `record_fsrs_review` with `ts-fsrs` and bind it to authorized button clicks. Verify the saved rating and next due date match FSRS and that repeated, stale, and unauthorized clicks cannot apply a second update.
 - [ ] 3.3 Add `/goal add`, `/goal list`, and `/goal done`. Verify an added goal persists and a completed goal appears as done.
 - [ ] 3.4 Implement `/schedule`, the recurring due-card check, and Discord REST nudges. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and changing or closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
 

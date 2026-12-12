@@ -27,12 +27,19 @@
  * An owner message can extend the lease until the expiry job closes it.
  * No socket is recreated on eviction; the next slash command wakes it.
  * See gateway.ts for heartbeats, filtering, and reconnects.
+ *
+ *   /study -> one unanswered question on the lease -> next owner message
+ *            -> reference answer + buttons -> signed rating -> SQLite
+ *
+ * Moving or closing discards unanswered questions. Once answered, the
+ * pending rating lives in SQLite and does not need a connected Gateway.
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply } from "./discord";
+import { handleDiscord, postChannelReply, type ReviewRating } from "./discord";
 import { DiscordGateway, type StudyChannel } from "./gateway";
 import { generateStudyReply } from "./model";
+import { answerCard, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
 type ChannelSession = StudyChannel & {
@@ -41,6 +48,7 @@ type ChannelSession = StudyChannel & {
   deadline: number;
   scheduleId?: string;
   expiryAttempt?: symbol;
+  question?: Question & { selectedAt: number };
 };
 
 const idleMs = 10 * 60_000;
@@ -49,6 +57,41 @@ const idleMs = 10 * 60_000;
 export class StudyAgent extends Agent<StudyEnv> {
   #session?: ChannelSession;
   #gateway?: DiscordGateway;
+
+  /** Prepare the study tables for both slash commands and button-only wakes. */
+  constructor(ctx: DurableObjectState, env: StudyEnv) {
+    super(ctx, env);
+    initStudy(ctx.storage.sql);
+  }
+
+  /** Keep one unanswered card on this lease, never on a replacement channel. */
+  async study(target: StudyChannel, runId: string) {
+    const warning = await this.wakeGateway(target, runId);
+    if (warning) return warning;
+
+    const session = this.#session;
+    if (!session || session.guildId !== target.guildId || session.channelId !== target.channelId) {
+      return "The channel session changed. Run /study again.";
+    }
+
+    if (!session.question) {
+      const card = get_due_cards(this.ctx.storage.sql);
+      if (card) session.question = { ...card, selectedAt: Date.now() };
+    }
+    console.log({ event: "study.question", runId, due: !!session.question });
+    if (!session.question) return "No cards are due. Use /status to check the channel session.";
+
+    const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected before answering. ";
+    return `${session.question.prompt.slice(0, 1800)}\n\n${wait}Answer in this channel. Your answer and feedback will be visible here.`;
+  }
+
+  /** Apply a signed owner rating without waking or extending the channel. */
+  rateReview(reviewId: string, rating: ReviewRating, runId: string) {
+    const due = record_fsrs_review(this.ctx.storage, reviewId, rating);
+    console.log({ event: "study.rating", runId, reviewId, applied: due !== null });
+    if (due === null) return "This review is already rated or out of date. Use /study for a current card.";
+    return `Rated **${rating}**. Next review: <t:${Math.ceil(due / 1000)}:f>.`;
+  }
 
   /** Run a single chat turn with this agent's Workers AI binding. */
   chat(prompt: string, runId: string) {
@@ -95,9 +138,11 @@ export class StudyAgent extends Agent<StudyEnv> {
       /** Get the active channel only for this connection. */
       activeChannel: () => this.#gateway === gateway ? this.#session : undefined,
       /** Capture the current lease before handing it to an async turn. */
-      onMessage: (prompt) => {
+      onMessage: (prompt, writtenAt) => {
         const session = this.#session;
-        if (this.#gateway === gateway && session) this.ctx.waitUntil(this.#answerInChannel(session, token, prompt));
+        if (this.#gateway === gateway && session) {
+          this.ctx.waitUntil(this.#answerInChannel(session, token, prompt, writtenAt));
+        }
       },
       /** Close the current lease if this connection cannot recover. */
       onFailure: () => {
@@ -188,7 +233,7 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Extend the open lease, run one turn, and reply only if that lease is still current. */
-  async #answerInChannel(session: ChannelSession, token: string, prompt: string) {
+  async #answerInChannel(session: ChannelSession, token: string, prompt: string, writtenAt: number) {
     if (this.#session !== session) return;
 
     // An accepted message may win the race against a delayed expiry job.
@@ -196,14 +241,28 @@ export class StudyAgent extends Agent<StudyEnv> {
     session.deadline = Date.now() + idleMs;
     console.log({ event: "gateway.owner_message", runId, sessionId: session.id });
 
+    // A replay from before selection is chat. Claim a real answer before yielding.
+    const question = session.question;
+    let feedback: ReturnType<typeof answerCard> | undefined;
+    if (question && writtenAt > question.selectedAt) {
+      session.question = undefined;
+      try {
+        feedback = answerCard(this.ctx.storage.sql, question, prompt);
+        console.log({ event: "study.answer", runId, reviewId: feedback.reviewId });
+      } catch {
+        console.warn({ event: "study.answer_failed", runId });
+        feedback = { content: "Could not save this review. Run /study to try again." };
+      }
+    }
+
     if (!(await this.#armExpiry(session, runId)) || this.#session !== session) return;
 
-    const content = await this.chat(prompt, runId);
+    const content = feedback?.content ?? await this.chat(prompt, runId);
     if (this.#session !== session) return;
 
     // Post only in the original channel, and only for its still-current lease.
     try {
-      const status = await postChannelReply(session.channelId, token, content, () => this.#session === session);
+      const status = await postChannelReply(session.channelId, token, content, () => this.#session === session, feedback?.reviewId);
       if (status >= 200 && status < 300) {
         console.log({ event: "gateway.channel_reply", runId, status });
       } else {
