@@ -41,3 +41,18 @@ flowchart TD
   - cloudflare's choice is that you define it in bindings and can expect the object created and attached to the relevant db
     - thy can make it arg based but can be too many args
     - can just have a function like `getBinding(name)` but well this is the same too
+
+# Connecting discord
+
+- need the DISCORD_PUBLIC_KEY and DISCORD_OWNER_ID set on worker for this project.
+
+```bash
+npx wrangler secret put DISCORD_PUBLIC_KEY
+npx wrangler secret put DISCORD_OWNER_ID
+```
+
+- have the interactions endpoint on the discord app to be `https://cloudrays.ruinivist.workers.dev/interactions`, this tells discord where to send the commands to.
+
+- then the [register discord](../scripts/register-discord.mjs) script uses the bot token and application id to register the commands to the application using discord api.
+- DISCORD_PUBLIC_KEY is to check that it was indeed discord that signed the message being sent on my interactions endpoint ( for any one can send it ) and the DISCORD_OWNER_ID is to check who discord says issues the command.
+- Can anyone install it and exchaut my workers quota by using the bot? Yes, and to fix I disabled the public bot setting on this ( enabled by default ).
