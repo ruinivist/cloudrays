@@ -1,0 +1,35 @@
+/*
+ * Gateway integration tests in isolated local Workers.
+ *
+ *   test -> Wrangler RPC -> fixture StudyAgent -> Gateway + SQLite
+ *
+ * The fixture substitutes Discord and AI, not the session or scheduler.
+ * Each scenario gets a fresh isolate and a bounded wait for pending work.
+ */
+
+import test from "node:test";
+import { createTestHarness, experimental_readRawConfig } from "wrangler";
+import { getStudyAgent } from "../src/study-agent-binding.ts";
+
+/** Start a local-only Worker with fake credentials and no AI binding. */
+async function sessionAgent(t) {
+  const { ai, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
+  config.main = "./fixtures/session-worker.mjs";
+  config.vars = { DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token" };
+  const server = createTestHarness({ workers: [{ config }] });
+  t.after(() => server.close());
+  await server.listen();
+  return getStudyAgent(await server.getWorker().getEnv());
+}
+
+test("moving reuses the socket and suppresses pending and future old-channel replies", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkMove();
+});
+
+test("a late owner message beats delayed expiry, but only a new wake reopens a closed lease", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkExpiry();
+});
+
+test("a Gateway reconnect resumes the same channel without resetting expiry", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkResume();
+});
