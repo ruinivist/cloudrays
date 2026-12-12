@@ -67,7 +67,7 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
   /** Resolve the agent anew before accessing its local SQLite storage. */
   const storage = async () => {
     const agent = getStudyAgent(await worker.getEnv());
-    return worker.getDurableObjectStorage("STUDY_AGENT", { id: agent.id.toString() });
+    return worker.getDurableObjectStorage("STUDY_AGENT", { name: agent.id.name });
   };
   const first = await storage();
   await first.exec("CREATE TABLE scaffold_check (value INTEGER NOT NULL)");
@@ -77,4 +77,11 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
   // Exercise the real RPC with no network AI binding.
   const agent = getStudyAgent(await worker.getEnv());
   assert.equal(await agent.chat("test question", "local-test"), "Workers AI could not complete this request. Try again later.");
+
+  // Inspection and sleep do not open a session or need a bot token.
+  assert.match(await agent.gatewayStatus(), /Channel session: asleep/);
+  assert.match(await agent.sleepGateway("local-test"), /already asleep/);
+  const target = { guildId: "123456789012345678", channelId: "234567890123456789" };
+  assert.match(await agent.wakeGateway(target, "local-test"), /need the Discord bot token/);
+  assert.match(await agent.gatewayStatus(), /Channel session: asleep/);
 });

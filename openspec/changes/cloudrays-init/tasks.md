@@ -3,15 +3,15 @@
 ## 1. Worker, StudyAgent, Discord slash commands, and Workers AI
 
 - [x] 1.1 Scaffold the TypeScript Worker and fixed-name SQLite `StudyAgent`. Check the proposed `wrangler.jsonc` bindings against `SPEC.md` if available and verify the Worker builds and reaches the same agent on repeated requests.
-- [ ] 1.2 Register `/study`, `/chat`, and `/status` and implement Ed25519 verification, owner authorization, PING, and deferred responses. Verify valid requests are acknowledged in time and invalid signatures and other users cannot start a turn.
-- [ ] 1.3 Use `createAI` for a single model call on an eligible prompt and return the result to Discord. Verify an owner can send a slash command with a prompt, receive a reply, and see a useful error when the model quota is exhausted.
+- [x] 1.2 Register `/study`, `/chat`, and `/status` and implement Ed25519 verification, owner authorization, PING, and deferred responses. Verify valid requests are acknowledged in time and invalid signatures and other users cannot start a turn.
+- [x] 1.3 Use `createAI` for a single model call on an eligible prompt and return the result to Discord. Verify an owner can send a slash command with a prompt, receive a reply, and see a useful error when the model quota is exhausted.
 - [ ] 1.4 Add correlated command and model logs and a basic owner-only status reply. Deploy on Workers Free and verify one slash command can be followed from ingress through the model to the Discord reply, with sensitive request content absent from logs.
 
 ## 2. Wake-on-slash Gateway and expiry alarm
 
-- [ ] 2.1 Open or reuse a Gateway socket on `/study` and `/chat`. Verify the deployed bot exchanges heartbeats and replies to the owner's free-text DM while ignoring bot messages and traffic outside that DM.
-- [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify a DM after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave DMs unable to reopen it.
-- [ ] 2.3 Add Gateway state and expiry to `/status` and connection events to the logs. Check status during a live session, run an active session beyond 15 minutes, and verify disconnect recovery and a new wake after closure.
+- [ ] 2.1 Open or reuse a Gateway socket when `/study` or `/chat` selects a server channel. Verify the deployed bot exchanges heartbeats and replies only to owner text in the selected channel. Move the session and check that the same connection accepts text in the new channel and drops old traffic and pending replies.
+- [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
+- [ ] 2.3 Add Gateway state, active channel, and expiry to `/status` and connection events to the logs. Check status during a live session, run an active session beyond 15 minutes, and verify disconnect recovery and a new wake after closure.
 
 ## 3. FSRS cards, four-button reviews, goals, and daily nudges
 

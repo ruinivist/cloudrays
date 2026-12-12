@@ -28,27 +28,34 @@ cloudrays SHALL verify Discord HTTP interaction signatures with Ed25519 before p
 - **WHEN** Discord delivers a signed command or rating click from a user other than the owner
 - **THEN** cloudrays denies the action without starting a turn or changing study state
 
-### Requirement: Wake-on-slash session
-`/study` and `/chat` SHALL open or reuse one outbound Discord Gateway session for the owner's DMs. The session SHALL use a soft ten-minute idle timeout, measured from opening or the last accepted owner DM. An owner DM can extend the session until the expiry job closes it. `/sleep` SHALL close the session and cancel its expiry job. After closure, only `/study` or `/chat` SHALL reopen it.
+### Requirement: Active server channel
+An owner `/study` or `/chat` in a server channel SHALL select that channel and open or reuse one outbound Discord Gateway connection. cloudrays SHALL accept free text only from the owner after the active session opens and reply in that channel. Selecting another channel SHALL replace the session without opening an additional connection. cloudrays SHALL NOT start delivering replies from superseded sessions.
 
-#### Scenario: Owner continues a session
-- **WHEN** the owner sends a DM during an active session
-- **THEN** cloudrays processes the message and moves the expiry deadline to ten minutes after receipt
-
-#### Scenario: Owner sends a DM before delayed expiry
-- **WHEN** the owner sends a DM after the idle deadline but the session is still open
-- **THEN** cloudrays accepts the DM and extends the session
+#### Scenario: Owner moves to another channel
+- **WHEN** the owner invokes `/chat` or `/study` in another server channel
+- **THEN** cloudrays listens in the new channel, ignores messages in the old channel, and does not start delivering free-text replies from the old session
 
 #### Scenario: Unrelated Gateway traffic arrives
-- **WHEN** a heartbeat, bot message, or message outside the owner's DM arrives
+- **WHEN** a heartbeat, bot message, non-owner message, DM, or message outside the active server channel arrives
 - **THEN** cloudrays leaves the session deadline unchanged and starts no model turn
+
+### Requirement: Wake-on-slash session
+The channel session SHALL use a soft ten-minute idle timeout, measured from opening or the last accepted owner message. An accepted message can extend the session until the expiry job closes it. `/sleep` SHALL close the session and cancel its expiry job. After closure, only `/study` or `/chat` in a server channel SHALL reopen it.
+
+#### Scenario: Owner continues a session
+- **WHEN** the owner sends text in the active server channel
+- **THEN** cloudrays processes the message and moves the expiry deadline to ten minutes after receipt
+
+#### Scenario: Owner sends a message before delayed expiry
+- **WHEN** the owner sends text in the active channel after the idle deadline but the session is still open
+- **THEN** cloudrays accepts the message and extends the session
 
 #### Scenario: Session ends
 - **WHEN** the expiry job runs at or after the current idle deadline, or the owner invokes `/sleep`
 - **THEN** cloudrays closes the socket and leaves the daily nudge schedule available
 
-#### Scenario: Owner sends a DM after closure
-- **WHEN** the owner sends a DM after the session has closed
+#### Scenario: Owner sends a message after closure
+- **WHEN** the owner sends ordinary text after the session has closed
 - **THEN** cloudrays does not process it or reopen the session
 
 ### Requirement: Bounded model turns
@@ -63,11 +70,11 @@ An accepted prompt SHALL start a bounded turn with tools selected for that actio
 - **THEN** cloudrays stops model execution and reports the limit if it has no completed reply
 
 ### Requirement: Operational visibility
-cloudrays SHALL correlate structured events for Discord, scheduled jobs, model steps, storage operations, and repo syncs. The owner's `/status` SHALL show the Gateway connection and expiry, the next nudge and scheduled job, due-card count, and the latest sync status for each repo. Persistent telemetry SHALL exclude secrets, raw DMs, full prompts, and note content.
+cloudrays SHALL correlate structured events for Discord, scheduled jobs, model steps, storage operations, and repo syncs. The owner's `/status` SHALL show the Gateway connection, active channel, expiry, next nudge and scheduled job, due-card count, and latest sync status for each repo. Persistent telemetry SHALL exclude secrets, raw messages, full prompts, and note content.
 
 #### Scenario: Owner inspects an active session
 - **WHEN** the owner invokes `/status` while the Gateway is connected
-- **THEN** cloudrays reports session and schedule state without changing the expiry deadline
+- **THEN** cloudrays reports the active channel and schedule state without changing the expiry deadline
 
 #### Scenario: Owner investigates a reply
 - **WHEN** a tool-enabled model turn completes or fails

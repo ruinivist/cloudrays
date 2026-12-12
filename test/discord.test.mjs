@@ -19,15 +19,19 @@
  * deferred response. The fake Discord endpoint then returns a short 429
  * before accepting the retry. Review the assertions for the order of events,
  * the shared edit URL, and disabled mentions. No Discord request is sent.
+ * The other owner commands call only the relevant session method. The
+ * signed server and channel select where the Agent listens.
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleDiscord } from "../src/discord.ts";
+import { handleDiscord, postChannelReply } from "../src/discord.ts";
 
 const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
 const owner = "123456789012345678";
 const app = "234567890123456789";
+const guildId = "345678901234567890";
+const channelId = "456789012345678901";
 const publicKeyHex = Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex");
 const blocked = {
   DISCORD_PUBLIC_KEY: publicKeyHex,
@@ -61,6 +65,9 @@ async function signedRequest(data, options = {}) {
 const chat = {
   type: 2,
   application_id: app,
+  guild_id: guildId,
+  channel: { id: channelId },
+  app_permissions: String((1n << 10n) | (1n << 11n)),
   user: { id: owner },
   token: "test-token",
   data: { name: "chat", options: [{ name: "prompt", value: "a question" }] },
@@ -101,6 +108,10 @@ test("only owner commands with a valid prompt can start a model turn", async () 
     },
   });
 
+  const otherSleep = await signedRequest({ ...chat, user: { id: app }, data: { name: "sleep" } });
+  const sleepDenied = await handleDiscord(otherSleep, blocked, noBackground);
+  assert.equal((await sleepDenied.json()).data.content, "This command is only available to the owner.");
+
   const empty = await signedRequest({ ...chat, data: { name: "chat" } });
   const invalid = await handleDiscord(empty, blocked, noBackground);
   assert.equal((await invalid.json()).data.content, "Send a prompt of 1 to 1,000 characters.");
@@ -126,6 +137,13 @@ test("an owner chat defers and retries a short rate limit on the original reply"
         assert.equal(name, "study");
 
         return {
+          /** Record that chat wakes the session without waiting for the reply. */
+          wakeGateway(target, runId) {
+            assert.deepEqual(target, { guildId, channelId });
+            assert.equal(runId, chatRunId);
+            return null;
+          },
+
           /** Capture the turn ID and wait for the test to release the reply. */
           chat(prompt, runId) {
             assert.equal(prompt, "a question");
@@ -156,4 +174,84 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
   assert.equal(init.method, "PATCH");
   assert.deepEqual(JSON.parse(init.body), { content: "an answer", allowed_mentions: { parse: [] } });
+});
+
+test("study wakes, status inspects, and sleep closes without starting a model turn", async (t) => {
+  const commands = [];
+  let background;
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
+  const env = {
+    ...blocked,
+    STUDY_AGENT: {
+      /** Record exactly which session operation the command dispatches. */
+      getByName() {
+        return {
+          /** Fail if a session-only command starts a model turn. */
+          chat() { assert.fail("no model work for session-only commands"); },
+          /** Record the signed channel selected by the study command. */
+          wakeGateway(target) { commands.push(["wake", target]); return null; },
+          /** Read the socket state without waking it. */
+          gatewayStatus() { commands.push("status"); return "Channel session: connected."; },
+          /** Record a request to close the channel session. */
+          sleepGateway() { commands.push("sleep"); return "Channel session closed."; },
+        };
+      },
+    },
+  };
+
+  for (const interaction of [
+    { ...chat, channel: undefined, channel_id: channelId, data: { name: "study" } },
+    { ...chat, guild_id: undefined, data: { name: "study" } },
+    { ...chat, channel: { id: channelId, type: 12 }, data: { name: "study" } },
+    {
+      ...chat, channel: { id: channelId, type: 12 },
+      app_permissions: String((1n << 10n) | (1n << 38n)), data: { name: "study" },
+    },
+    { ...chat, data: { name: "status" } },
+    { ...chat, data: { name: "sleep" } },
+  ]) {
+    const request = await signedRequest(interaction);
+    const result = await handleDiscord(request, env, {
+      /** Capture the work that runs after the acknowledgement. */
+      waitUntil(promise) { background = promise; },
+    });
+    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
+    await background;
+  }
+
+  assert.deepEqual(commands, [["wake", { guildId, channelId }], ["wake", { guildId, channelId }], "status", "sleep"]);
+  assert.deepEqual(
+    fetch.mock.calls.map(({ arguments: [, init] }) => JSON.parse(init.body).content),
+    [
+      "No cards are due. Use /status to check the channel session.",
+      "No cards are due. Use this command in a server channel to start a channel session.",
+      "No cards are due. Cloudrays needs View Channel and Send Messages in Threads to answer plain text here.",
+      "No cards are due. Use /status to check the channel session.",
+      "Channel session: connected.",
+      "Channel session closed.",
+    ],
+  );
+});
+
+test("channel delivery retries a short rate limit only while the channel lease is current", async (t) => {
+  /** Simulate a rate limit with a 1 ms retry delay. */
+  const limited = () => new Response(null, { status: 429, headers: { "Retry-After": "0.001" } });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
+  fetch.mock.mockImplementationOnce(async () => limited());
+
+  assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => true), 200);
+  assert.equal(fetch.mock.callCount(), 2);
+  const [url, init] = fetch.mock.calls[1].arguments;
+  assert.equal(url, `https://discord.com/api/v10/channels/${channelId}/messages`);
+  assert.equal(init.method, "POST");
+  assert.deepEqual(JSON.parse(init.body), { content: "an answer", allowed_mentions: { parse: [] } });
+
+  // A move or sleep invalidates the lease after the first attempt.
+  let current = true;
+  fetch.mock.mockImplementationOnce(async () => {
+    current = false;
+    return limited();
+  });
+  assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => current), 429);
+  assert.equal(fetch.mock.callCount(), 3);
 });

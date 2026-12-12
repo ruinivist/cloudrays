@@ -7,7 +7,7 @@ Build a personal Discord study assistant that turns GitHub notes and spaced repe
 ## What Changes
 
 - Run one TypeScript `StudyAgent` on Workers Free with SQLite-backed Durable Object storage and Workers AI.
-- Support Discord slash commands, short-lived free-text DM sessions, one-click FSRS reviews, study goals, and daily reminders.
+- Support Discord slash commands, short-lived free-text sessions in the owner's active server channel, one-click FSRS reviews, study goals, and daily reminders.
 - Import Markdown from allowlisted public GitHub repositories over unauthenticated HTTPS and retrieve passages with FTS5. Import on registration and refresh on request. Support web lookup separately.
 - Make Discord events, scheduled work, model steps, and repo syncs inspectable through Cloudflare observability and an owner-only `/status` command.
 
@@ -15,7 +15,7 @@ Build a personal Discord study assistant that turns GitHub notes and spaced repe
 
 ### New Capabilities
 
-- `discord-agent` — Owner-authorized Discord commands and DMs, bounded model turns, and operational visibility.
+- `discord-agent` — Owner-authorized Discord commands and channel messages, bounded model turns, and operational visibility.
 - `study-review` — FSRS cards, four-button rating, goals, and scheduled due-card nudges.
 - `github-notes` — Read-only public Markdown imports, keyword retrieval, and web lookup.
 

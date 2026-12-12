@@ -9,6 +9,7 @@
  *       /chat ------> required prompt, 1-1,000 characters
  *       /study -----> no options
  *       /status ----> no options
+ *       /sleep -----> no options
  *
  * This script changes the app's command list. It is not part of the Worker
  * and does not install the app or set its interactions endpoint. Discord
@@ -44,7 +45,8 @@ const commands = [
     }],
   },
   { name: "study", description: "Practice due study cards" },
-  { name: "status", description: "Check whether the study assistant is running" },
+  { name: "status", description: "Check the study assistant's active channel" },
+  { name: "sleep", description: "Close the study assistant's channel session" },
 ];
 
 // Upsert these commands without replacing unrelated commands.

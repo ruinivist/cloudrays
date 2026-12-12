@@ -40,4 +40,6 @@ npx wrangler secret put DISCORD_OWNER_ID
 
 Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions` URL. Install the app where you plan to use it. Run `npm run register:discord` with `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` set in your shell. Keep the bot token out of Git and chat.
 
-Try `/status`, then `/chat` with a prompt. `/study` will report no due cards until card storage and imports land.
+To enable free-text channel sessions, install the app in the server with the `bot` and `applications.commands` scopes. Set `DISCORD_BOT_TOKEN` on the Worker with `npx wrangler secret put DISCORD_BOT_TOKEN` and enable **Message Content Intent** on the app's **Bot** page. Grant **View Channel** and **Send Messages** where you want it to answer. In threads, sending requires **Send Messages in Threads** instead.
+
+Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is connected and the channel is active, send plain text there. The bot answers only the configured owner. Anyone who can read the channel can see those replies. Run either wake command in another channel to move the session, or `/sleep` to close it. After about ten idle minutes or after a deployment closes it, use a slash command to wake it again. `/study` reports no due cards until card storage and imports land.

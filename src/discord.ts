@@ -16,11 +16,9 @@
  *           v
  *        owner check -----------------> non-owner gets a private denial
  *           |
- *           +-- /study or /status ----> immediate private reply
- *           |
- *           +-- /chat ----------------> private deferred reply
- *                  |
- *                  +-- waitUntil -> StudyAgent -> PATCH original reply
+ *           +-- known slash command -> private deferred reply
+ *                         |
+ *                         +-- waitUntil -> StudyAgent -> PATCH original reply
  *
  * verifiedBody() caps the body at 64 KiB and checks that the timestamp is
  * fresh. It passes the untouched bytes to discord-interactions for Ed25519
@@ -30,9 +28,13 @@
  * PING just checks that Discord can reach us. For commands, handleDiscord()
  * checks the user ID so only the owner can run them.
  *
- * For /chat, handleDiscord() replies right away so Discord won't time out.
- * ctx.waitUntil() keeps the task running while StudyAgent.chat() in
- * src/index.ts gets the answer. editReply() puts it in the same message.
+ * Commands acknowledge without waiting for the Durable Object. /chat and
+ * /study select the server channel from the signed interaction. /status
+ * reads the current channel session and /sleep closes it.
+ * ctx.waitUntil() keeps the command running while StudyAgent handles it.
+ * editReply() puts the result in the same private Discord message.
+ * For Gateway replies, StudyAgent passes the channel from that turn's
+ * lease to postChannelReply(), which retries only a confirmed rate limit.
  */
 
 import {
@@ -41,6 +43,7 @@ import {
   InteractionType,
   verifyKey,
 } from "discord-interactions";
+import type { StudyChannel } from "./gateway";
 import { getStudyAgent } from "./study-agent-binding.ts";
 
 type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
@@ -51,6 +54,10 @@ type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
 type Interaction = {
   type?: number;
   application_id?: string;
+  guild_id?: string;
+  channel_id?: string;
+  channel?: { id?: string; type?: number };
+  app_permissions?: string;
   token?: string;
   user?: { id?: string };
   member?: { user?: { id?: string } };
@@ -108,6 +115,25 @@ function message(content: string) {
   });
 }
 
+/** Explain missing channel permissions without affecting private slash replies. */
+function channelPermissionWarning(interaction: Interaction) {
+  const value = interaction.app_permissions;
+  if (typeof value !== "string" || !/^\d{1,20}$/.test(value)) {
+    return "Could not verify Cloudrays' permissions in this channel.";
+  }
+
+  // Threads require a separate send permission from their parent channel.
+  const type = interaction.channel?.type;
+  const thread = type === 10 || type === 11 || type === 12;
+  const permissions = BigInt(value);
+  const administrator = 1n << 3n;
+  const required = (1n << 10n) | (thread ? 1n << 38n : 1n << 11n);
+  if ((permissions & administrator) !== 0n || (permissions & required) === required) return null;
+
+  const send = thread ? "Send Messages in Threads" : "Send Messages";
+  return `Cloudrays needs View Channel and ${send} to answer plain text here.`;
+}
+
 /** Update the original deferred reply, with at most one retry within the deadline. */
 async function editReply(applicationId: string, token: string, content: string, deadline: number) {
   const url = `https://discord.com/api/v10/webhooks/${applicationId}/${encodeURIComponent(token)}/messages/@original`;
@@ -137,6 +163,29 @@ async function editReply(applicationId: string, token: string, content: string, 
 
   await new Promise((resolve) => setTimeout(resolve, delay));
   return (await send()).status;
+}
+
+/** Post in the session channel; retry one short 429 only while that lease is current. */
+export async function postChannelReply(channelId: string, token: string, content: string, isCurrent: () => boolean) {
+  /** Send one message request and discard the response body. */
+  const send = async () => {
+    const reply = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless }),
+      signal: AbortSignal.timeout(4_000),
+    });
+    await reply.body?.cancel();
+    return { status: reply.status, retryAfter: Number(reply.headers.get("Retry-After") ?? NaN) };
+  };
+
+  // A confirmed 429 did not create a message; don't retry ambiguous failures.
+  const first = await send();
+  const delay = Math.ceil(first.retryAfter * 1000);
+  if (first.status !== 429 || !Number.isFinite(delay) || delay < 0 || delay > 2_000) return first.status;
+
+  await new Promise((resolve) => setTimeout(resolve, delay));
+  return isCurrent() ? (await send()).status : first.status;
 }
 
 /** Verify Discord requests, authorize owner commands, and acknowledge them without waiting for AI. */
@@ -185,22 +234,31 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   // Supported slash commands.
   const command = interaction.data?.name;
-  if (command !== "chat" && command !== "study" && command !== "status") {
+  if (command !== "chat" && command !== "study" && command !== "status" && command !== "sleep") {
     return message("This command is not supported.");
   }
   console.log({ event: "discord.owner_command", runId, command });
 
-  // Immediate replies; no model work.
-  if (command === "study") return message("No cards are due.");
-  if (command === "status") return message("The Discord endpoint is online. DM sessions are not enabled yet.");
-
-  // Bounded input for the model.
-  const prompt = Array.isArray(interaction.data?.options)
-    ? interaction.data.options.find((option) => option?.name === "prompt")?.value
-    : undefined;
-  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 1000) {
-    return message("Send a prompt of 1 to 1,000 characters.");
+  // Only /chat takes a prompt.
+  let query = "";
+  if (command === "chat") {
+    const prompt = Array.isArray(interaction.data?.options)
+      ? interaction.data.options.find((option) => option?.name === "prompt")?.value
+      : undefined;
+    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 1000) {
+      return message("Send a prompt of 1 to 1,000 characters.");
+    }
+    query = prompt.trim();
   }
+
+  // Trust the channel only as part of the signed server interaction.
+  const guildId = interaction.guild_id;
+  const channelId = interaction.channel?.id ?? interaction.channel_id;
+  const target: StudyChannel | undefined =
+    typeof guildId === "string" && snowflake.test(guildId) &&
+    typeof channelId === "string" && snowflake.test(channelId)
+      ? { guildId, channelId }
+      : undefined;
 
   // Discord identifiers for editing the original reply.
   const { application_id, token } = interaction;
@@ -214,15 +272,39 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     return new Response("Invalid interaction", { status: 400 });
   }
 
-  // Defer the Discord reply without waiting for the model.
-  const query = prompt.trim();
+  // Defer the reply without waiting for the agent.
   const deadline = Date.now() + 28_000;
 
   ctx.waitUntil((async () => {
-    // Model response or a usable fallback.
+    // Only /chat starts a model turn; wake the channel session in parallel.
     let content: string;
     try {
-      content = await getStudyAgent(env).chat(query, runId);
+      const agent = getStudyAgent(env);
+      /** Wake in a server channel only if the app can read and reply there. */
+      const wake = () => {
+        if (!target) return "Use this command in a server channel to start a channel session.";
+
+        return channelPermissionWarning(interaction) ?? agent.wakeGateway(target, runId);
+      };
+
+      switch (command) {
+        case "chat": {
+          const [answer, warning] = await Promise.all([agent.chat(query, runId), wake()]);
+          content = warning ? `${warning}\n\n${answer}` : answer;
+          break;
+        }
+        case "study": {
+          const warning = await wake();
+          content = `No cards are due. ${warning ?? "Use /status to check the channel session."}`;
+          break;
+        }
+        case "status":
+          content = await agent.gatewayStatus();
+          break;
+        case "sleep":
+          content = await agent.sleepGateway(runId);
+          break;
+      }
     } catch {
       console.warn({ event: "discord.agent_unavailable", runId });
       content = "The study agent could not complete this request. Try again later.";
