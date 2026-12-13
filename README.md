@@ -12,7 +12,7 @@ Discord POST --> discord.ts --> fixed-name lookup --> StudyAgent --> model.ts --
                      +--> edit the original Discord reply
 ```
 
-Start with `src/discord.ts` for the signature and owner checks. `src/index.ts` and `src/study-agent-binding.ts` connect authorized chat requests to the same SQLite-backed Durable Object. `src/model.ts` handles a single model call and translates provider failures into messages. `scripts/register-discord.mjs` is a separate setup step; the Worker does not register commands.
+Start with `src/discord.ts` for the signature and owner checks. `src/index.ts` and `src/study-agent-binding.ts` connect authorized chat requests to the same SQLite-backed Durable Object. `src/model.ts` bounds model turns and translates provider failures into messages. `scripts/register-discord.mjs` is a separate setup step; the Worker does not register commands.
 
 `package.json` and `package-lock.json` use strict JSON, so their review notes live here. `package.json` declares the Node.js minimum, the local check and registration commands, and the direct dependencies. npm generates `package-lock.json` to pin the full dependency tree and verify package integrity. Review direct dependency changes in `package.json` first; use `npm ci` to install the exact versions in the lockfile. The OpenSpec `tasks.md` checklist separates local implementation from live verification.
 
@@ -63,7 +63,11 @@ Use a public GitHub repository whose default branch is `main`. Enter `owner/repo
 | `/repo sync` | Refresh one repository manually. Pushing to GitHub does not trigger a sync. |
 | `/repo remove` | Remove the registration and indexed notes. Leave study cards and review history alone. |
 
-`src/github.ts` checks repository metadata and resolves `main`. If the commit changed, it downloads one GitHub source archive pinned to that commit. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no GitHub credentials or AI. Connecting chat to the index is a separate step.
+`src/github.ts` checks repository metadata and resolves `main`. If the commit changed, it downloads one GitHub source archive pinned to that commit. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no GitHub credentials or AI.
+
+In an active channel, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted. These links and answers are visible to the channel.
+
+Chat allows three Workers AI calls in 18 seconds, with up to six lookups across the first two calls. Each search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
 The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes three. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
 

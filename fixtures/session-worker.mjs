@@ -3,7 +3,7 @@
  *
  *   fake socket -> Gateway -> StudyAgent -> real SQLite schedule
  *                                |
- *                         controlled chat -> captured REST posts
+ *                 controlled chat or AI tools -> captured REST posts
  *   test-only cards -> owner answer -> captured buttons -> SQLite review
  *
  * This entry point runs in its own Wrangler isolate, never in production.
@@ -81,13 +81,73 @@ export class StudyAgent extends ProductionAgent {
   prompts = [];
 
   /** Replace Workers AI with a controllable reply. */
-  async chat(prompt) {
+  async chat(prompt, runId) {
+    if (this.env.LLM) return super.chat(prompt, runId);
     this.prompts.push(prompt);
     if (this.pending) {
       this.pending.started.resolve();
       return this.pending.answer.promise;
     }
     return prompt;
+  }
+
+  /** Exercise the actual AI adapter and SQLite tools through a Gateway message. */
+  async checkNotes() {
+    const socket = await this.startSession();
+    const sql = this.ctx.storage.sql;
+    const path = "TCP #1 (intro).md";
+    for (const name of ["a", "b", "c"]) {
+      const repo = `${name}/notes`;
+      const revision = name.repeat(40);
+      if (name !== "c") sql.exec("INSERT INTO repos VALUES (?, ?, ?, 'ok')", repo, name, revision);
+      sql.exec("INSERT INTO notes VALUES (?, ?, ?, ?)", repo, path,
+        "padding ".repeat(name === "b" ? 900 : 500) + `congestion ${name} ` + "detail ".repeat(70) + `evidence-${name}`, revision);
+    }
+
+    // Six higher-ranked matches in A must not hide B's only match.
+    for (let i = 0; i < 5; i++) {
+      sql.exec("INSERT INTO notes VALUES ('a/notes', ?, ?, ?)", `extra-${i}.md`,
+        "padding ".repeat(700) + "congestion", "a".repeat(40));
+    }
+
+    // Only the binding is simulated. Record inputs outside the adapter's error handling.
+    const requests = [];
+    this.env.LLM = {
+      /** Ask for a search, then parallel reads, then a final answer. */
+      async run(_, request) {
+        requests.push(request);
+        const calls = requests.length === 1
+          ? [["search_notes", { query: 'congestion"*' }]]
+          : requests.length === 2
+          ? ["a", "b", "c"].map(name => ["read_note", { repo: `${name}/notes`, path, phrase: "congestion" }])
+          : [];
+        const message = calls.length ? {
+          role: "assistant", content: null,
+          tool_calls: calls.map(([name, args], i) => ({
+            type: "function", id: `call${requests.length}${i}`, function: { name, arguments: JSON.stringify(args) },
+          })),
+        } : { role: "assistant", content: "Both sources [1] [2]." + " more".repeat(400) };
+        return Response.json({ choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }] });
+      },
+    };
+    socket.message("study", "Compare my notes on congestion.");
+    await Promise.all(this.turns);
+    assert.equal(requests.length, 3);
+    const search = JSON.stringify(requests[1].messages);
+    assert.match(search, /congestion a/);
+    assert.match(search, /congestion b/);
+    assert.doesNotMatch(search, /congestion c|evidence-/);
+    const reads = JSON.stringify(requests[2].messages);
+    assert.match(reads, /evidence-a/);
+    assert.match(reads, /evidence-b/);
+    assert.doesNotMatch(reads, /evidence-c/);
+    const reply = posts.at(-1)[1];
+    assert.ok(reply.startsWith("Both sources") && reply.length <= 2000, reply.slice(0, 100));
+    for (const name of ["a", "b"]) {
+      assert.ok(reply.includes(`https://github.com/${name}/notes/blob/${name.repeat(40)}/TCP%20%231%20%28intro%29.md>)`), reply.slice(-320));
+    }
+    assert.equal(reply.match(/https:/g).length, 6);
+    await this.sleepGateway("cleanup");
   }
 
   /** Open a real lease and collect its background work for assertions. */

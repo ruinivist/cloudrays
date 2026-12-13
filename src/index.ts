@@ -106,7 +106,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Run a single chat turn with this agent's Workers AI binding. */
   chat(prompt: string, runId: string) {
-    return generateStudyReply(this.env.LLM, prompt, runId);
+    return generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql);
   }
 
   /** Wake or move the active channel; return a warning only on failure. */

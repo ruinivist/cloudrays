@@ -4,6 +4,7 @@
  *   local binding stub --> real createAI and generateText --> reply string
  *           |
  *           +-- successful answer  -> one call, returned text
+ *           +-- repeated searches  -> three steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
  *           +-- provider code 3040 -> temporary capacity guidance
  *
@@ -37,6 +38,43 @@ test("the Workers AI provider returns a model reply in one call", async () => {
 
   assert.equal(await generateStudyReply(binding, "A prompt", "one-call"), "An answer.");
   assert.equal(calls, 1);
+});
+
+test("a model that keeps asking for tools stops at three calls without logging content", async (t) => {
+  const events = [];
+  t.mock.method(console, "log", event => events.push(event));
+  t.mock.method(console, "warn", event => events.push(event));
+  let calls = 0;
+  let queries = 0;
+  const sql = {
+    /** Return one source without exposing its passage in logs. */
+    exec() {
+      queries++;
+      return { toArray: () => [{ repo: "a/b", revision: "a".repeat(40), path: "note.md", text: "private excerpt" }] };
+    },
+  };
+  const binding = {
+    /** Ignore the final answer instruction to exercise the hard stop. */
+    async run() {
+      const message = { role: "assistant", content: null, tool_calls: [{
+        id: `call${++calls}`, type: "function", function: { name: "search_notes", arguments: '{"query":"private keywords"}' },
+      }] };
+      return Response.json({ choices: [{ index: 0, message, finish_reason: "tool_calls" }] });
+    },
+  };
+
+  const reply = await generateStudyReply(binding, "private prompt", "bounded", sql);
+  assert.match(reply, /turn limit/);
+  assert.equal(calls, 3);
+  assert.equal(queries, 2);
+  const steps = events.filter(event => event.event === "model.step");
+  assert.deepEqual(steps.map(event => event.step), [1, 2]);
+  assert.deepEqual(steps[0].tools, ["search_notes"]);
+  assert.match(steps[0].sources[0], /note\.md$/);
+  assert.equal(events.at(-1).event, "model.limit");
+  assert.equal(events.at(-1).step, 3);
+  assert.ok(events.every(event => event.runId === "bounded"));
+  assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
 test("daily Workers AI quota exhaustion is distinct from temporary capacity", async () => {

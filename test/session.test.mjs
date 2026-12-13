@@ -22,6 +22,10 @@ async function sessionAgent(t) {
   return getStudyAgent(await server.getWorker().getEnv());
 }
 
+test("owner chat searches, reads and cites two current repositories", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkNotes();
+});
+
 test("study repeats one unanswered card and selects afresh after sleep", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkQuestions();
 });
