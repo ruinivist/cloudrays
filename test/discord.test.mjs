@@ -138,15 +138,9 @@ test("an owner chat defers and retries a short rate limit on the original reply"
         assert.equal(name, "study");
 
         return {
-          /** Record that chat wakes the session without waiting for the reply. */
-          wakeGateway(target, runId) {
+          /** Chat receives the signed channel so it can bind practice to the new lease. */
+          chat(prompt, runId, target) {
             assert.deepEqual(target, { guildId, channelId });
-            assert.equal(runId, chatRunId);
-            return null;
-          },
-
-          /** Capture the turn ID and wait for the test to release the reply. */
-          chat(prompt, runId) {
             assert.equal(prompt, "a question");
             chatRunId = runId;
             return finished.promise;
@@ -343,6 +337,55 @@ test("feedback buttons route a signed owner rating to a private deferred reply",
   assert.equal(JSON.parse(init.body).content, "Good. Due tomorrow.");
 });
 
+test("Next is owner-only, scoped to the signed channel and activated after successful delivery", async (t) => {
+  const id = crypto.randomUUID();
+  const data = { component_type: 2, custom_id: `practice:${id}:next` };
+  const click = { ...chat, type: 3, data };
+  const denied = await handleDiscord(await signedRequest({ ...click, user: { id: app } }), blocked, noBackground);
+  assert.match((await denied.json()).data.content, /only available to the owner/);
+
+  const nextPractice = t.mock.fn(async () => ({ content: "Next?", practiceId: "new" }));
+  const practiceDelivered = t.mock.fn();
+  const canDeliverPractice = t.mock.fn(async () => true);
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ nextPractice, practiceDelivered, canDeliverPractice }) } };
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403 }));
+  for (const sent of [false, true]) {
+    if (sent) practiceDelivered.mock.mockImplementationOnce(async () => { throw new Error("lost confirmation"); });
+    let background;
+    const result = await handleDiscord(await signedRequest(click), env, {
+      /** Wait for delivery before asserting activation. */
+      waitUntil(promise) { background = promise; },
+    });
+    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
+    await background;
+    assert.deepEqual(nextPractice.mock.calls.at(-1).arguments.slice(0, 2), [{ guildId, channelId }, id]);
+    assert.deepEqual(practiceDelivered.mock.calls.at(-1).arguments, ["new", sent]);
+  }
+  assert.deepEqual(practiceDelivered.mock.calls.map(call => call.arguments[1]), [false, true, true]);
+});
+
+test("a private practice retry cannot deliver a question replaced by a due review", async (t) => {
+  let current = true;
+  const canDeliverPractice = t.mock.fn(async id => id === "pending" && current);
+  const practiceDelivered = t.mock.fn();
+  const agent = { chat: async () => ({ content: "Discarded?", practiceId: "pending" }), canDeliverPractice, practiceDelivered };
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => agent } };
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    current = false;
+    return new Response(null, { status: 429, headers: { "Retry-After": "0.001" } });
+  });
+  let background;
+  await handleDiscord(await signedRequest(chat), env, {
+    /** Observe both checks around the retry delay. */
+    waitUntil(promise) { background = promise; },
+  });
+  await background;
+  assert.equal(canDeliverPractice.mock.callCount(), 2);
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(practiceDelivered.mock.calls[0].arguments, ["pending", false]);
+});
+
 test("non-owner and malformed rating clicks are denied privately without work", async () => {
   const id = "abcdef01-2345-4678-9abc-def012345678";
   const data = { component_type: 2, custom_id: `review:${id}:Good` };
@@ -355,6 +398,7 @@ test("non-owner and malformed rating clicks are denied privately without work", 
       null, [data.custom_id], `other:${id}:Good`, `review:${id}:good`, `${data.custom_id}:extra`,
       `review:${id.toUpperCase()}:Good`, `review:${id.replace("-4", "-1")}:Good`,
       `review:${id.replace("-9", "-0")}:Good`, "review:bad:Good",
+      `practice:${id}:Good`, `practice:${id}:next:extra`, "practice:bad:next",
     ].map((custom_id) => ({ ...click, data: { ...data, custom_id } })),
   ]) {
     const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);

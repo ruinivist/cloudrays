@@ -30,7 +30,9 @@
  *
  * Commands acknowledge without waiting for the Durable Object. /chat and
  * /study select the server channel from the signed interaction. /status
- * reads the current channel session and /sleep closes it. Rating buttons
+ * reads the current channel session and /sleep closes it. Next uses the
+ * signed channel and opaque question ID, never a model-supplied answer.
+ * Confirm private question delivery before routing any answers. Rating buttons
  * and /repo commands route privately without waking a channel.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
  * editReply() puts the result in the same private Discord message.
@@ -104,15 +106,16 @@ function repoCommand(options?: CommandOption[]): RepoCommand | undefined {
   return { action, name: arg.value };
 }
 
-/** Accept only a rating button with the exact ID format emitted by postChannelReply. */
-function reviewClick(data: Interaction["data"]) {
+/** Accept only opaque IDs and exact button actions emitted by postChannelReply. */
+function buttonClick(data: Interaction["data"]) {
   if (data?.component_type !== MessageComponentTypes.BUTTON || typeof data.custom_id !== "string") return;
 
-  const match = /^review:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):([A-Za-z]+)$/.exec(data.custom_id);
+  const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):([A-Za-z]+)$/.exec(data.custom_id);
   if (!match) return;
+  if (match[1] === "practice") return match[3] === "next" ? { nextId: match[2] } : undefined;
 
-  const label = ratings.find((rating) => rating === match[2]);
-  if (label) return { reviewId: match[1], label };
+  const label = ratings.find((rating) => rating === match[3]);
+  if (label) return { reviewId: match[2], label };
 }
 
 /** Return the raw body only if Discord signed it and the timestamp is fresh. */
@@ -182,11 +185,12 @@ function channelPermissionWarning(interaction: Interaction) {
 }
 
 /** Update the original deferred reply, with at most one retry within the deadline. */
-async function editReply(applicationId: string, token: string, content: string, deadline: number) {
+async function editReply(applicationId: string, token: string, content: string, deadline: number, current?: () => Promise<boolean>) {
   const url = `https://discord.com/api/v10/webhooks/${applicationId}/${encodeURIComponent(token)}/messages/@original`;
 
   /** Patch the message once and return the status and retry delay. */
   const send = async () => {
+    if (current && !await current()) return { status: null, retryAfter: NaN };
     const reply = await fetch(url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -214,9 +218,12 @@ async function editReply(applicationId: string, token: string, content: string, 
 
 /** Post in the session channel; retry one short 429 only while that lease is current. */
 export async function postChannelReply(
-  channelId: string, token: string, content: string, isCurrent: () => boolean, reviewId?: string,
+  channelId: string, token: string, content: string, isCurrent: () => boolean, reviewId?: string, nextId?: string,
 ) {
-  const components = reviewId ? [{
+  const components = nextId ? [{
+    type: MessageComponentTypes.ACTION_ROW,
+    components: [{ type: MessageComponentTypes.BUTTON, style: 1, label: "Next question", custom_id: `practice:${nextId}:next` }],
+  }] : reviewId ? [{
     type: MessageComponentTypes.ACTION_ROW,
     components: ratings.map((label) => ({
       type: MessageComponentTypes.BUTTON,
@@ -294,9 +301,10 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   }
 
   // Never interpret component data as a slash command.
-  let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) | { reviewId: string; label: ReviewRating };
+  let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) |
+    { reviewId: string; label: ReviewRating } | { nextId: string };
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
-    const click = reviewClick(interaction.data);
+    const click = buttonClick(interaction.data);
     if (!click) return message("This interaction is not supported.");
     command = click;
   } else if (interaction.data?.name === "repo") {
@@ -311,7 +319,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     }
     command = name;
   }
-  const label = typeof command === "string" ? command : "action" in command ? "repo" : "rating";
+  const label = typeof command === "string" ? command : "action" in command ? "repo" : "nextId" in command ? "next" : "rating";
   console.log({ event: "discord.owner_command", runId, command: label });
 
   // Only /chat takes a prompt.
@@ -351,47 +359,67 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   const deadline = Date.now() + 28_000;
 
   ctx.waitUntil((async () => {
-    // Only /chat starts a model turn; wake the channel session in parallel.
-    let content: string;
+    // A practice question stays inert until the private follow-up succeeds.
+    let reply: string | { content: string; practiceId: string };
+    let agent: ReturnType<typeof getStudyAgent> | undefined;
     try {
-      const agent = getStudyAgent(env);
+      agent = getStudyAgent(env);
       const noTarget = "Use this command in a server channel to start a channel session.";
 
       switch (command) {
         case "chat": {
-          const [answer, warning] = await Promise.all([
-            agent.chat(query, runId),
-            target ? channelPermissionWarning(interaction) ?? agent.wakeGateway(target, runId) : noTarget,
-          ]);
-          content = warning ? `${warning}\n\n${answer}` : answer;
+          const warning = target ? channelPermissionWarning(interaction) : noTarget;
+          const answer = await agent.chat(query, runId, warning ? undefined : target);
+          reply = warning && typeof answer === "string" ? `${warning}\n\n${answer}` : answer;
           break;
         }
         case "study": {
-          content = target ? channelPermissionWarning(interaction) ?? await agent.study(target, runId) : noTarget;
+          reply = target ? channelPermissionWarning(interaction) ?? await agent.study(target, runId) : noTarget;
           break;
         }
         case "status":
-          content = await agent.gatewayStatus();
+          reply = await agent.gatewayStatus();
           break;
         case "sleep":
-          content = await agent.sleepGateway(runId);
+          reply = await agent.sleepGateway(runId);
           break;
         default:
-          content = "action" in command
+          if ("nextId" in command) {
+            reply = target ? await agent.nextPractice(target, command.nextId, runId) : noTarget;
+            break;
+          }
+          reply = "action" in command
             ? await agent.repo(command.action, command.name, runId, command.id, verified.expiresAt)
             : await agent.rateReview(command.reviewId, command.label, runId);
       }
     } catch {
       console.warn({ event: "discord.agent_unavailable", runId });
-      content = "The study agent could not complete this request. Try again later.";
+      reply = "The study agent could not complete this request. Try again later.";
     }
 
     // Deliver the answer within the follow-up budget.
+    let sent = false;
     try {
-      const status = await editReply(application_id, token, content, deadline);
+      const status = typeof reply === "string"
+        ? await editReply(application_id, token, reply, deadline)
+        : await editReply(application_id, token, reply.content, deadline, async () => {
+          return await agent?.canDeliverPractice(reply.practiceId) ?? false;
+        });
+      sent = status !== null && status >= 200 && status < 300;
       console.log({ event: "discord.followup", runId, status });
     } catch {
       console.warn({ event: "discord.followup_failed", runId });
+    }
+    if (typeof reply !== "string") {
+      // The ID and delivering phase make a lost acknowledgement safe to retry.
+      for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
+        try {
+          await agent?.practiceDelivered(reply.practiceId, sent);
+          break;
+        } catch {
+          console.warn({ event: "discord.practice_activation_failed", runId, attempt });
+        }
+      }
     }
   })());
 

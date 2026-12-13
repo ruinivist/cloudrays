@@ -4,6 +4,7 @@
  *   fake socket -> Gateway -> StudyAgent -> real SQLite schedule
  *                                |
  *                 controlled chat or AI tools -> captured REST posts
+ *   practice -> hidden reference -> feedback -> Next (no SQLite review)
  *   test-only cards -> owner answer -> captured buttons -> SQLite review
  *
  * This entry point runs in its own Wrangler isolate, never in production.
@@ -81,8 +82,8 @@ export class StudyAgent extends ProductionAgent {
   prompts = [];
 
   /** Replace Workers AI with a controllable reply. */
-  async chat(prompt, runId) {
-    if (this.env.LLM) return super.chat(prompt, runId);
+  async chat(prompt, runId, target) {
+    if (this.env.LLM) return super.chat(prompt, runId, target);
     this.prompts.push(prompt);
     if (this.pending) {
       this.pending.started.resolve();
@@ -147,6 +148,134 @@ export class StudyAgent extends ProductionAgent {
       assert.ok(reply.includes(`https://github.com/${name}/notes/blob/${name.repeat(40)}/TCP%20%231%20%28intro%29.md>)`), reply.slice(-320));
     }
     assert.equal(reply.match(/https:/g).length, 6);
+    await this.sleepGateway("cleanup");
+  }
+
+  /** Drive practice through the real model adapter, lease and channel delivery. */
+  async checkPractice() {
+    const socket = await this.startSession();
+    const sql = this.ctx.storage.sql;
+    const sha = "a".repeat(40);
+    sql.exec("INSERT INTO repos VALUES ('a/notes', 'reg', ?, 'ok')", sha);
+    sql.exec("INSERT INTO notes VALUES ('a/notes', 'raft.md', ?, ?)",
+      "Raft uses majority votes. " + "padding ".repeat(60) + "Election timeout.", sha);
+    this.seed("untouched");
+    const cards = sql.exec("SELECT * FROM cards").toArray();
+
+    // Script only provider responses. The note lookup and validation are real.
+    const requests = [];
+    const responses = [];
+    const delayed = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const request = "Quiz me on Raft with difficult short answers.";
+    const search = { name: "search_notes", args: { query: "Raft" } };
+    /** Prepare a grounded question, or a deliberately unsupported quote. */
+    const ask = (question, quote = "majority votes") => ({
+      name: "practice_question", args: { question, answer: "hidden reference", quote, source: 1 },
+    });
+    this.env.LLM = {
+      /** Simulate tool calls, text feedback, quota exhaustion and delayed replies. */
+      async run(_, input) {
+        requests.push(input);
+        const queued = responses.shift();
+        if (queued === delayed.promise) started.resolve();
+        const response = await queued;
+        if (response === "quota") throw new Error("3036: quota");
+        const message = typeof response === "string" ? { role: "assistant", content: response } : {
+          role: "assistant", content: null, tool_calls: [{
+            type: "function", id: `call${requests.length}`,
+            function: { name: response.name, arguments: JSON.stringify(response.args) },
+          }],
+        };
+        return Response.json({ choices: [{ index: 0, message, finish_reason: message.tool_calls ? "tool_calls" : "stop" }] });
+      },
+    };
+    /** Send an owner message and await the Worker background turn. */
+    const send = async (text) => {
+      socket.message("study", text);
+      await Promise.all(this.turns);
+      return posts.at(-1)[1];
+    };
+
+    responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), "quota");
+    assert.match(await send(request), /couldn't ground/);
+    assert.match(await send(request), /couldn't ground/);
+    assert.match(await send(request), /allowance is exhausted/);
+
+    responses.push(search, ask("Who votes?"), "quota", "Correct: a majority.");
+    const first = await send(request);
+    assert.ok(first.includes("Who votes?") && first.includes(`/blob/${sha}/raft.md`), first);
+    assert.doesNotMatch(first, /hidden reference|majority votes/);
+    assert.match(await send("a majority"), /allowance is exhausted/);
+    assert.equal(buttons.length, 0);
+    assert.match(await send("a majority"), /Correct/);
+    const grading = requests.at(-1);
+    assert.match(JSON.stringify(grading.messages), /hidden reference.*majority votes.*a majority/);
+    assert.ok(!grading.tools?.length);
+    assert.deepEqual(buttons[0].map(b => b.label), ["Next question"]);
+    const id = buttons[0][0].custom_id.split(":")[1];
+    assert.match(await this.nextPractice({ ...channel, channelId: "other" }, id, "wrong"), /no longer active/);
+
+    // A concurrent click cannot start a second generation or reactivate an old question.
+    responses.push(search, ask("Why a majority?"), "Just chat.");
+    const next = this.nextPractice(channel, id, "next");
+    assert.match(await this.nextPractice(channel, id, "double"), /no longer active/);
+    const second = await next;
+    assert.match(second.content, /Why a majority/);
+    assert.ok(JSON.stringify(requests.at(-1).messages).includes(request));
+    assert.doesNotMatch(JSON.stringify(second), /hidden reference/);
+    this.practiceDelivered(second.practiceId, false);
+    assert.equal(await send("hello"), "Just chat.");
+    assert.match(await this.nextPractice(channel, id, "stale"), /no longer active/);
+
+    // Interleaving a newer turn must not allow the slow one to replace it.
+    responses.push(search, delayed.promise, search, ask("Newer?"));
+    const older = this.chat(request, "old", channel);
+    await started.promise;
+    const newer = await this.chat(request, "new", channel);
+    delayed.resolve(ask("Older?"));
+    assert.match(await older, /changed|current practice/);
+    assert.match(newer.content, /Newer/);
+    this.practiceDelivered(newer.practiceId, true);
+    sql.exec("DELETE FROM repos");
+    assert.match(await send("my answer"), /source was removed/);
+
+    sql.exec("INSERT INTO repos VALUES ('a/notes', 'new', ?, 'ok')", sha);
+    responses.push(search, ask("Last?"), "After sleep.");
+    const last = await this.chat(request, "slash", channel);
+    this.practiceDelivered(last.practiceId, true);
+    await this.sleepGateway("discard");
+    const fresh = await this.startSession();
+    fresh.message("study", "hello");
+    await Promise.all(this.turns);
+    assert.equal(posts.at(-1)[1], "After sleep.");
+    assert.deepEqual(sql.exec("SELECT * FROM cards").toArray(), cards);
+    assert.deepEqual(sql.exec("SELECT * FROM reviews").toArray(), []);
+
+    // A lost delivery acknowledgement must not block practice for the whole lease.
+    responses.push(search, ask("Lost?"));
+    const lost = await this.chat(request, "lost", channel);
+    assert.ok(this.canDeliverPractice(lost.practiceId));
+    now += 30_001;
+    assert.equal(this.canDeliverPractice(lost.practiceId), false);
+
+    // Only the second passage from the same URL contains the supporting quote.
+    const read = { name: "read_note", args: { repo: "a/notes", path: "raft.md" } };
+    responses.push(search, read, ask("Temporary?", "Election timeout."));
+    const temporary = await this.chat(request, "practice", channel);
+    assert.doesNotMatch(JSON.stringify(requests.at(-2).messages), /Election timeout/);
+    assert.match(temporary.content, /Temporary/);
+    assert.ok(this.canDeliverPractice(temporary.practiceId));
+    this.practiceDelivered(lost.practiceId, true);
+
+    // A scheduled review invalidates even a question awaiting a delivery retry.
+    assert.match(await this.study(channel, "due"), /Practice ended.*scheduled review/);
+    assert.equal(this.canDeliverPractice(temporary.practiceId), false);
+    this.practiceDelivered(temporary.practiceId, true);
+    fresh.message("study", "Paris");
+    await Promise.all(this.turns);
+    assert.match(posts.at(-1)[1], /Exact match/);
+    assert.deepEqual(buttons.at(-1).map(b => b.label), ["Again", "Hard", "Good", "Easy"]);
     await this.sleepGateway("cleanup");
   }
 

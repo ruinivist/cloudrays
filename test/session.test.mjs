@@ -26,6 +26,10 @@ test("owner chat searches, reads and cites two current repositories", { timeout:
   await (await sessionAgent(t)).checkNotes();
 });
 
+test("temporary practice grades only delivered questions and never writes reviews", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkPractice();
+});
+
 test("study repeats one unanswered card and selects afresh after sleep", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkQuestions();
 });

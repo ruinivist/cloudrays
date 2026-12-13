@@ -13,29 +13,31 @@
 
 import { jsonSchema, tool } from "ai";
 
-type Passage = { repo: string; path: string; revision: string; text: string };
+type Passage = { repo: string; path: string; revision: string; registration: string; text: string };
 const current = `FROM notes JOIN repos ON repos.full_name = notes.repo AND repos.revision = notes.revision`;
 
 /** Share a lookup budget and a deduplicated source list across model steps. */
 export function noteTools(sql: SqlStorage) {
-  const sources = new Map<string, number>();
+  const sources = new Map<string, { id: number; passages: Passage[] }>();
   let remaining = 6;
   let sourceChars = 0;
 
   /** Give the model only passages whose references fit the Discord reply. */
   function passages(rows: Passage[]) {
     const results = [];
-    for (const { repo, path, revision, text } of rows) {
+    for (const row of rows) {
+      const { repo, path, revision, text } = row;
       const encoded = path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
       const url = `https://github.com/${repo}/blob/${revision}/${encoded}`;
       let source = sources.get(url);
       if (!source) {
         if (sourceChars + url.length + 12 > 1300) continue;
-        source = sources.size + 1;
+        source = { id: sources.size + 1, passages: [] };
         sources.set(url, source);
         sourceChars += url.length + 12;
       }
-      results.push({ source, repo, path, text });
+      source.passages.push(row);
+      results.push({ source: source.id, repo, path, text });
     }
     return results;
   }
@@ -57,11 +59,11 @@ export function noteTools(sql: SqlStorage) {
         // Rank within each repo first. FTS5 needs a separate MATCH for snippet outside the window.
         return passages(sql.exec<Passage>(`
           WITH hits AS (
-            SELECT notes.rowid AS id, rank AS score, row_number() OVER (PARTITION BY repo ORDER BY rank) AS position
+            SELECT notes.rowid AS id, registration, rank AS score, row_number() OVER (PARTITION BY repo ORDER BY rank) AS position
             ${current} WHERE notes MATCH ?
             ORDER BY position = 1 DESC, score LIMIT 6
           )
-          SELECT repo, path, revision, substr(snippet(notes, 2, '', '', '…', 32), 1, 480) AS text
+          SELECT repo, path, revision, registration, substr(snippet(notes, 2, '', '', '…', 32), 1, 480) AS text
           FROM hits JOIN notes ON notes.rowid = hits.id WHERE notes MATCH ? ORDER BY position = 1 DESC, score`,
           match, match,
         ).toArray());
@@ -80,7 +82,7 @@ export function noteTools(sql: SqlStorage) {
         if (typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
             typeof phrase !== "string" || phrase.length > 160) return "Invalid note lookup.";
         return passages(sql.exec<Passage>(`
-          SELECT repo, path, notes.revision, substr(content, max(1, instr(content, ?) - 800), 2400) AS text
+          SELECT repo, path, notes.revision, registration, substr(content, max(1, instr(content, ?) - 800), 2400) AS text
           ${current} WHERE repo = ? AND path = ? LIMIT 1`, phrase, repo.toLowerCase(), path,
         ).toArray());
       },
@@ -90,7 +92,7 @@ export function noteTools(sql: SqlStorage) {
   /** Keep numbered references intact even if Discord needs a shorter answer. */
   function cite(answer: string) {
     if (!sources.size) return answer;
-    const links = Array.from(sources, ([url, id]) => `[${id}](<${url}>)`);
+    const links = Array.from(sources, ([url, { id }]) => `[${id}](<${url}>)`);
     const footer = `\n\nNotes consulted: ${links.join(" ")}`;
     return answer.slice(0, 2000 - footer.length) + footer;
   }

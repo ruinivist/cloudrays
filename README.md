@@ -50,7 +50,13 @@ Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is
 
 Repeat `/study` to see an unanswered question again. Moving or closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
 
-`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Importing notes does not create cards. On-demand practice and enrollment are still planned.
+`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Importing notes and practicing do not create cards. Enrollment is a separate, planned step.
+
+## Temporary practice
+
+Ask `/chat` or write in the active channel: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Answer in the channel to get AI feedback. **Your answer, feedback and Next question button are visible to everyone in the channel.** Only you can use the button. It asks another question privately using the same request.
+
+Practice never changes the review schedule. Moving channels, sleeping, or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
 
 ## GitHub notes
 

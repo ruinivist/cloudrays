@@ -68,7 +68,7 @@ test("a model that keeps asking for tools stops at three calls without logging c
   assert.equal(calls, 3);
   assert.equal(queries, 2);
   const steps = events.filter(event => event.event === "model.step");
-  assert.deepEqual(steps.map(event => event.step), [1, 2]);
+  assert.deepEqual(steps.map(event => event.step), [1, 2, 3]);
   assert.deepEqual(steps[0].tools, ["search_notes"]);
   assert.match(steps[0].sources[0], /note\.md$/);
   assert.equal(events.at(-1).event, "model.limit");
