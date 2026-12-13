@@ -10,6 +10,7 @@
  *       /study -----> no options
  *       /status ----> no options
  *       /sleep -----> no options
+ *       /repo ------> list, or add/sync/remove with owner/repo
  *
  * This script changes the app's command list. It is not part of the Worker
  * and does not install the app or set its interactions endpoint. Discord
@@ -30,7 +31,16 @@ if (!/^\d{17,20}$/.test(DISCORD_APPLICATION_ID ?? "") || !DISCORD_BOT_TOKEN) {
   process.exit(1);
 }
 
-// Initial slash commands and prompt limits.
+// Only /repo list omits the repository name.
+const repoOptions = [{
+  type: 3,
+  name: "repo",
+  description: "GitHub repository in owner/repo form",
+  required: true,
+  min_length: 1,
+  max_length: 140,
+}];
+
 const commands = [
   {
     name: "chat",
@@ -47,6 +57,16 @@ const commands = [
   { name: "study", description: "Practice due study cards" },
   { name: "status", description: "Check the study assistant's active channel" },
   { name: "sleep", description: "Close the study assistant's channel session" },
+  {
+    name: "repo",
+    description: "Manage GitHub repositories for study notes",
+    options: [
+      { type: 1, name: "add", description: "Add a public repository and import notes", options: repoOptions },
+      { type: 1, name: "list", description: "List registered repositories" },
+      { type: 1, name: "sync", description: "Refresh notes from main", options: repoOptions },
+      { type: 1, name: "remove", description: "Remove a repository and its notes", options: repoOptions },
+    ],
+  },
 ];
 
 // Upsert these commands without replacing unrelated commands.

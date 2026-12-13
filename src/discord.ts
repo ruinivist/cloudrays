@@ -31,7 +31,7 @@
  * Commands acknowledge without waiting for the Durable Object. /chat and
  * /study select the server channel from the signed interaction. /status
  * reads the current channel session and /sleep closes it. Rating buttons
- * identify a review without selecting or waking a channel.
+ * and /repo commands route privately without waking a channel.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
  * editReply() puts the result in the same private Discord message.
  * For Gateway replies, StudyAgent passes the channel from that turn's
@@ -54,7 +54,11 @@ type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
   DISCORD_OWNER_ID?: string;
 };
 
+type CommandOption = { type?: number; name?: string; value?: unknown; options?: CommandOption[] };
+type RepoCommand = { action: "add" | "list" | "sync" | "remove"; name: string };
+
 type Interaction = {
+  id?: string;
   type?: number;
   application_id?: string;
   guild_id?: string;
@@ -66,7 +70,7 @@ type Interaction = {
   member?: { user?: { id?: string } };
   data?: {
     name?: string;
-    options?: { name?: string; value?: unknown }[];
+    options?: CommandOption[];
     component_type?: number;
     custom_id?: string;
   };
@@ -76,8 +80,29 @@ type Interaction = {
 const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
+const signatureWindowMs = 300_000;
 const ratings = ["Again", "Hard", "Good", "Easy"] as const;
 export type ReviewRating = typeof ratings[number];
+
+/** Check Discord's nested options; StudyAgent validates the exact GitHub name. */
+function repoCommand(options?: CommandOption[]): RepoCommand | undefined {
+  if (!Array.isArray(options) || options.length !== 1) return;
+  const sub = options[0];
+  if (sub?.type !== 1 || sub.value !== undefined) return;
+
+  const { name: action, options: args } = sub;
+  if (action === "list") {
+    if (args === undefined || (Array.isArray(args) && !args.length)) return { action, name: "" };
+    return;
+  }
+  if (action !== "add" && action !== "sync" && action !== "remove") return;
+  if (!Array.isArray(args) || args.length !== 1) return;
+
+  const arg = args[0];
+  if (arg?.type !== 3 || arg.name !== "repo" || arg.options !== undefined) return;
+  if (typeof arg.value !== "string" || !arg.value.trim() || arg.value.length > 140) return;
+  return { action, name: arg.value };
+}
 
 /** Accept only a rating button with the exact ID format emitted by postChannelReply. */
 function reviewClick(data: Interaction["data"]) {
@@ -99,7 +124,7 @@ async function verifiedBody(request: Request, publicKey: string) {
   if (
     !/^\d{10}$/.test(timestamp) ||
     !/^[a-f0-9]{128}$/i.test(signature) ||
-    Math.abs(Date.now() - Number(timestamp) * 1000) > 300_000 ||
+    Math.abs(Date.now() - Number(timestamp) * 1000) > signatureWindowMs ||
     !request.body
   ) {
     return null;
@@ -125,7 +150,8 @@ async function verifiedBody(request: Request, publicKey: string) {
 
   // Verify the timestamp and untouched body together.
   const body = raw.subarray(0, length);
-  return await verifyKey(body, signature, timestamp, publicKey) ? body : null;
+  if (!await verifyKey(body, signature, timestamp, publicKey)) return null;
+  return { body, expiresAt: Number(timestamp) * 1000 + signatureWindowMs };
 }
 
 /** Build an immediate private reply that cannot trigger mentions. */
@@ -241,15 +267,15 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   }
 
   // Verify raw bytes before reading any interaction fields.
-  const body = await verifiedBody(request, env.DISCORD_PUBLIC_KEY);
-  if (!body) {
+  const verified = await verifiedBody(request, env.DISCORD_PUBLIC_KEY);
+  if (!verified) {
     console.warn({ event: "discord.invalid_signature", runId });
     return new Response("Invalid request signature", { status: 401 });
   }
 
   let interaction: Interaction | null;
   try {
-    interaction = JSON.parse(new TextDecoder().decode(body));
+    interaction = JSON.parse(new TextDecoder().decode(verified.body));
   } catch {
     return new Response("Invalid interaction", { status: 400 });
   }
@@ -268,11 +294,16 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   }
 
   // Never interpret component data as a slash command.
-  let command: "chat" | "study" | "status" | "sleep" | { reviewId: string; label: ReviewRating };
+  let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) | { reviewId: string; label: ReviewRating };
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
     const click = reviewClick(interaction.data);
     if (!click) return message("This interaction is not supported.");
     command = click;
+  } else if (interaction.data?.name === "repo") {
+    const repo = repoCommand(interaction.data.options);
+    if (!repo) return message("Use /repo list or specify owner/repo for add, sync, or remove.");
+    if (typeof interaction.id !== "string" || !snowflake.test(interaction.id)) return message("Invalid interaction ID.");
+    command = { ...repo, id: interaction.id };
   } else {
     const name = interaction.data?.name;
     if (name !== "chat" && name !== "study" && name !== "status" && name !== "sleep") {
@@ -280,7 +311,8 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     }
     command = name;
   }
-  console.log({ event: "discord.owner_command", runId, command: typeof command === "string" ? command : "rating" });
+  const label = typeof command === "string" ? command : "action" in command ? "repo" : "rating";
+  console.log({ event: "discord.owner_command", runId, command: label });
 
   // Only /chat takes a prompt.
   let query = "";
@@ -345,7 +377,9 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
           content = await agent.sleepGateway(runId);
           break;
         default:
-          content = await agent.rateReview(command.reviewId, command.label, runId);
+          content = "action" in command
+            ? await agent.repo(command.action, command.name, runId, command.id, verified.expiresAt)
+            : await agent.rateReview(command.reviewId, command.label, runId);
       }
     } catch {
       console.warn({ event: "discord.agent_unavailable", runId });

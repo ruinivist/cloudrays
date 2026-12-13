@@ -33,12 +33,16 @@
  *
  * Moving or closing discards unanswered questions. Once answered, the
  * pending rating lives in SQLite and does not need a connected Gateway.
+ *
+ *   /repo -> Repositories -> GitHub snapshot -> SQLite full-text index
+ *   /status reads the mirror even while the channel session is asleep.
  */
 
 import { Agent } from "agents";
 import { handleDiscord, postChannelReply, type ReviewRating } from "./discord";
 import { DiscordGateway, type StudyChannel } from "./gateway";
 import { generateStudyReply } from "./model";
+import { Repositories, type RepoAction } from "./repositories";
 import { answerCard, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
@@ -57,11 +61,18 @@ const idleMs = 10 * 60_000;
 export class StudyAgent extends Agent<StudyEnv> {
   #session?: ChannelSession;
   #gateway?: DiscordGateway;
+  #repos: Repositories;
 
-  /** Prepare the study tables for both slash commands and button-only wakes. */
+  /** Prepare study and repository storage independently of the Gateway. */
   constructor(ctx: DurableObjectState, env: StudyEnv) {
     super(ctx, env);
     initStudy(ctx.storage.sql);
+    this.#repos = new Repositories(ctx.storage);
+  }
+
+  /** Manage the owner's manual GitHub imports without starting a session. */
+  repo(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number) {
+    return this.#repos.run(action, name, runId, interactionId, expiresAt);
   }
 
   /** Keep one unanswered card on this lease, never on a replacement channel. */
@@ -154,13 +165,15 @@ export class StudyAgent extends Agent<StudyEnv> {
     gateway.start();
   }
 
-  /** Report the live Gateway and idle deadline without waking or extending it. */
+  /** Report the channel and latest sync results without waking or extending it. */
   gatewayStatus() {
     const session = this.#session;
-    if (!session) return "Channel session: asleep. Use /chat or /study in a server channel to wake it.";
-
     const state = this.#gateway?.state ?? "connecting";
-    return `Channel session: ${state} in <#${session.channelId}>. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`;
+    const channel = session
+      ? `Channel session: ${state} in <#${session.channelId}>. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
+      : "Channel session: asleep. Use /chat or /study in a server channel to wake it.";
+    const repos = this.#repos.status();
+    return repos ? `${channel}\n${repos}` : channel;
   }
 
   /** Close the live channel session without touching any other scheduled task. */

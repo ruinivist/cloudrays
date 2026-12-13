@@ -19,7 +19,7 @@
  * deferred response. The fake Discord endpoint then returns a short 429
  * before accepting the retry. Review the assertions for the order of events,
  * the shared edit URL, and disabled mentions. No Discord request is sent.
- * The other owner commands call only the relevant session method. The
+ * Repository commands edit only the private reply through the repo RPC. The
  * signed server and channel select where the Agent listens. Rating tests
  * sign a rendered button ID and reject malformed or unauthorized clicks.
  */
@@ -236,6 +236,68 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
       "Channel session closed.",
     ],
   );
+});
+
+test("owner repo commands route exact arguments and edit only the private reply", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  const repo = t.mock.fn(async () => "Repository result");
+  const env = {
+    ...blocked,
+    STUDY_AGENT: {
+      /** Expose no model or Gateway methods. */
+      getByName() { return { repo }; },
+    },
+  };
+
+  for (const action of ["add", "list", "sync", "remove"]) {
+    const value = "Owner/Study-Notes";
+    const options = action === "list" ? undefined : [{ type: 3, name: "repo", value }];
+    const data = { name: "repo", options: [{ type: 1, name: action, options }] };
+    let background;
+    const id = "567890123456789012";
+    const timestamp = Math.floor(Date.now() / 1000) - 60;
+    const result = await handleDiscord(await signedRequest({ ...chat, id, data }, { timestamp }), env, {
+      /** Capture the deferred repository operation. */
+      waitUntil(promise) { background = promise; },
+    });
+    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
+    await background;
+
+    const args = repo.mock.calls.at(-1).arguments;
+    assert.equal(typeof args[2], "string");
+    assert.deepEqual(args, [action, action === "list" ? "" : value, args[2], id, timestamp * 1000 + 300_000]);
+    const [url, init] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
+    assert.equal(init.method, "PATCH");
+    assert.deepEqual(JSON.parse(init.body), { content: "Repository result", allowed_mentions: { parse: [] } });
+  }
+  assert.equal(repo.mock.callCount(), 4);
+  assert.equal(fetch.mock.callCount(), 4);
+});
+
+test("non-owner and malformed repo commands are denied privately before work", async () => {
+  const arg = { type: 3, name: "repo", value: "owner/notes" };
+  const add = { type: 1, name: "add", options: [arg] };
+  const data = { name: "repo", options: [add] };
+  const valid = { ...chat, id: "567890123456789012", data };
+  for (const interaction of [
+    { ...chat, data },
+    { ...valid, id: "bad" },
+    { ...valid, member: { user: { id: app } } },
+    { ...valid, type: 3 },
+    ...[
+      undefined, [], [null], [add, add], [{ ...add, type: 3 }], [{ ...add, name: "unknown" }],
+      [{ ...add, name: "list" }], [{ ...add, options: [] }], [{ ...add, options: [arg, arg] }],
+      ...[{ type: 4 }, { name: "prompt" }, { value: 42 }, { value: " " }, { value: "x".repeat(141) }]
+        .map((change) => [{ ...add, options: [{ ...arg, ...change }] }]),
+    ].map((options) => ({ ...valid, data: { ...data, options } })),
+  ]) {
+    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
+    const denial = await result.json();
+    assert.equal(denial.type, 4);
+    assert.equal(denial.data.flags, 64);
+    assert.deepEqual(denial.data.allowed_mentions, { parse: [] });
+  }
 });
 
 test("feedback buttons route a signed owner rating to a private deferred reply", async (t) => {

@@ -50,4 +50,21 @@ Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is
 
 Repeat `/study` to see an unanswered question again. Moving or closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
 
-`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Until GitHub imports land, a new deployment has no cards due.
+`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Importing notes does not create cards. On-demand practice and enrollment are still planned.
+
+## GitHub notes
+
+Use a public GitHub repository whose default branch is `main`. Enter `owner/repo` in the `repo` field, not a URL. These owner-only commands reply privately and do not wake the channel.
+
+| Command | Result |
+| --- | --- |
+| `/repo add` | Register the repository after its first successful import. |
+| `/repo list` | List registered repositories, revisions and latest sync results. `/status` also shows these. |
+| `/repo sync` | Refresh one repository manually. Pushing to GitHub does not trigger a sync. |
+| `/repo remove` | Remove the registration and indexed notes. Leave study cards and review history alone. |
+
+`src/github.ts` checks repository metadata and resolves `main`. If the commit changed, it downloads one GitHub source archive pinned to that commit. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no GitHub credentials or AI. Connecting chat to the index is a separate step.
+
+The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes three. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
+
+If GitHub rate-limits the bot, retry later. A failed initial import needs another `/repo add`; an existing repository needs `/repo sync`.
