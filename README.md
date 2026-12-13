@@ -50,13 +50,23 @@ Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is
 
 Repeat `/study` to see an unanswered question again. Moving or closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
 
-`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. Only the local tests seed cards. Importing notes and practicing do not create cards. Enrollment is a separate, planned step.
+`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
 
 ## Temporary practice
 
-Ask `/chat` or write in the active channel: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Answer in the channel to get AI feedback. **Your answer, feedback and Next question button are visible to everyone in the channel.** Only you can use the button. It asks another question privately using the same request.
+Ask `/chat` or write in the active channel: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Answer in the channel to get AI feedback. **Your answer, feedback and buttons are visible to everyone in the channel.** Only you can use **Remember this** to enroll that question or **Next question** to continue privately.
 
 Practice never changes the review schedule. Moving channels, sleeping, or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
+
+## Study sets
+
+Ask “Help me remember Raft leader election long-term.” Cloudrays proposes two or three questions and lists the sources. Nothing is saved until you confirm.
+
+- **Preview** privately shows the exact questions, answers and sources. Use the buttons on the original proposal to choose what happens next.
+- **Add all** enrolls the whole proposed set in one transaction. It does not record a rating.
+- **Practice only** disables bulk enrollment and asks those questions in order. Use **Remember this** after feedback to keep an individual question.
+
+Only the current selection is active. A new practice question or set replaces the old selection. Repeated clicks do not enroll the same candidate twice.
 
 ## GitHub notes
 

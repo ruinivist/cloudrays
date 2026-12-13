@@ -30,6 +30,10 @@ test("temporary practice grades only delivered questions and never writes review
   await (await sessionAgent(t)).checkPractice();
 });
 
+test("only confirmed candidates enroll, once and atomically, without resetting reviews", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkEnrollment();
+});
+
 test("study repeats one unanswered card and selects afresh after sleep", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkQuestions();
 });

@@ -1,6 +1,7 @@
 /*
  * SQLite study tools for the single owner's StudyAgent.
  *
+ *   confirmed candidates -> insert missing IDs together -> due, never rated
  *   due card -> session question -> answer -> pending UUID + card version
  *                                                   |
  *                                 signed owner rating (once)
@@ -35,6 +36,22 @@ export function initStudy(sql: SqlStorage) {
       rating TEXT NOT NULL, reviewed_at INTEGER NOT NULL, next_due INTEGER NOT NULL
     );
   `);
+}
+
+/** Copy a confirmed selection without resetting earlier enrollments or recording a rating. */
+export function enrollCards(storage: DurableObjectStorage, items: { id: string; url: string; question: string; answer: string }[]) {
+  return storage.transactionSync(() => {
+    const due = Date.now();
+    let added = 0;
+    for (const item of items) {
+      added += storage.sql.exec(`
+        INSERT INTO cards (id, source, prompt, answer, due) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO NOTHING RETURNING id`,
+        item.id, item.url, item.question, item.answer, due,
+      ).toArray().length;
+    }
+    return added;
+  });
 }
 
 /** Select the oldest due question, retiring any earlier buttons for this card. */

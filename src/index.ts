@@ -33,6 +33,8 @@
  *   practice -> delivering -> waiting -> feedback -> answered -> Next
  *                   |              (memory only, no study mutations)
  *             failed delivery: discard
+ *   set -> Preview / Practice only: same candidates, no regeneration
+ *       -> Add all / Remember this: current signed selection -> SQLite
  *
  * Moving or closing discards unanswered questions. Once answered, the
  * pending rating lives in SQLite and does not need a connected Gateway.
@@ -42,13 +44,14 @@
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply, type ReviewRating } from "./discord";
+import { handleDiscord, postChannelReply, type ReviewRating, type StudyAction } from "./discord";
 import { DiscordGateway, type StudyChannel } from "./gateway";
 import { generateStudyReply, practiceFeedback, type Practice } from "./model";
 import { Repositories, type RepoAction } from "./repositories";
-import { answerCard, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
+import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
+type Candidate = Practice & { id: string };
 type ChannelSession = StudyChannel & {
   id: string;
   openedAt: number;
@@ -57,14 +60,29 @@ type ChannelSession = StudyChannel & {
   expiryAttempt?: symbol;
   question?: Question & { selectedAt: number };
   latestChat?: string;
-  practice?: Practice & {
-    id: string; phase: "delivering" | "waiting" | "feedback" | "answered" | "next"; selectedAt: number;
+  set?: { id: string; items: Candidate[]; phase: "delivering" | "ready" | "practicing"; selectedAt: number; index: number };
+  practice?: Candidate & {
+    phase: "delivering" | "waiting" | "feedback" | "answered" | "next"; selectedAt: number;
   };
 };
 
 const idleMs = 10 * 60_000;
 // Outlast the private follow-up budget, but not an indefinitely renewed lease.
 const deliveryMs = 30_000;
+
+/** Release only an unacknowledged question, leaving the set cursor available for retry. */
+function expireDelivery(session: ChannelSession) {
+  if (session.practice?.phase === "delivering" && Date.now() - session.practice.selectedAt >= deliveryMs) {
+    session.practice = undefined;
+  }
+}
+
+/** Number each distinct revision link once; previews use the same source numbers. */
+function describeSet(items: Candidate[]) {
+  const urls = [...new Set(items.map(item => item.url))];
+  const links = urls.map((url, index) => `[${index + 1}](<${url}>)`).join(" ");
+  return { urls, content: `${items.length} questions. Sources: ${links}` };
+}
 
 /** Durable object for the owner's study state and model work. */
 export class StudyAgent extends Agent<StudyEnv> {
@@ -103,6 +121,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
     const notice = session.practice ? "Practice ended. This is a scheduled review.\n\n" : "";
     session.practice = undefined;
+    session.set = undefined;
     session.latestChat = undefined;
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected before answering. ";
     return `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Answer in this channel. Your answer and feedback will be visible here.`;
@@ -131,11 +150,20 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (typeof reply === "string") return warning ? `${warning}\n\n${reply}` : reply;
     if (!session || warning) return warning ?? "Start practice with /chat in a server channel.";
     if (session.question) return "Answer your scheduled review in this channel before starting practice.";
-    if (session.practice?.phase === "delivering" && Date.now() - session.practice.selectedAt >= deliveryMs) {
-      session.practice = undefined;
-    }
+    expireDelivery(session);
     if (session.practice && session.practice.phase !== "answered") return "Finish the current practice question first.";
-    return this.#offer(session, runId, reply);
+    if (this.#session !== session || session.latestChat !== runId) return "The practice session changed. Ask again.";
+    if (Array.isArray(reply)) {
+      if (!reply.every(item => this.#allowed(item))) return "A source was removed. Ask again.";
+      const items = reply.map(item => ({ ...item, id: crypto.randomUUID() }));
+      const id = crypto.randomUUID();
+      session.practice = undefined;
+      session.set = { id, items, phase: "delivering", selectedAt: Date.now(), index: 0 };
+      const content = `${describeSet(items).content}\nNothing saved yet. Preview privately or choose how to study.`;
+      return { content, practiceId: id, proposal: true as const };
+    }
+    session.set = undefined;
+    return this.#offer(session, runId, { ...reply, id: crypto.randomUUID() });
   }
 
   /** Never revive evidence from a removed and re-added repository. */
@@ -144,19 +172,23 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Stage only the latest turn; never pass the hidden answer over Discord RPC. */
-  #offer(session: ChannelSession, runId: string, item: Practice) {
+  #offer(session: ChannelSession, runId: string, item: Candidate) {
     if (this.#session !== session || session.latestChat !== runId || !this.#allowed(item)) {
       return "The practice session or source changed. Ask again.";
     }
-    const id = crypto.randomUUID();
-    session.practice = { ...item, id, phase: "delivering", selectedAt: Date.now() };
+    session.practice = { ...item, phase: "delivering", selectedAt: Date.now() };
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected. ";
     const content = `${item.question}\n\n[Source](<${item.url}>)\n${wait}Answer in this channel. Your answer and feedback will be visible here.`;
-    return { content, practiceId: id };
+    return { content, practiceId: item.id };
   }
 
   /** Each opaque ID belongs to exactly one question on one channel lease. */
-  canDeliverPractice(id: string) {
+  canDeliverPractice(id: string, preview = false) {
+    const set = this.#session?.set;
+    if (set?.id === id) {
+      const current = preview ? set.phase === "ready" : set.phase === "delivering" && Date.now() - set.selectedAt < deliveryMs;
+      return current && set.items.every(item => this.#allowed(item));
+    }
     const item = this.#session?.practice;
     return item?.id === id && item.phase === "delivering" &&
       Date.now() - item.selectedAt < deliveryMs && this.#allowed(item);
@@ -165,6 +197,11 @@ export class StudyAgent extends Agent<StudyEnv> {
   /** Only a successfully delivered question may claim the owner's next message. */
   practiceDelivered(id: string, sent: boolean) {
     const session = this.#session;
+    if (session?.set?.id === id && session.set.phase === "delivering") {
+      if (sent && this.canDeliverPractice(id)) session.set.phase = "ready";
+      else session.set = undefined;
+      return;
+    }
     const item = session?.practice;
     if (!session || item?.id !== id || item.phase !== "delivering") return;
     if (!sent || !this.canDeliverPractice(id)) session.practice = undefined;
@@ -174,22 +211,74 @@ export class StudyAgent extends Agent<StudyEnv> {
     }
   }
 
-  /** Consume a signed Next click on the original lease, once, without waking a socket. */
-  async nextPractice(target: StudyChannel, id: string, runId: string) {
+  /** Resolve signed controls against the live selection; button data never supplies card text. */
+  studyAction(target: StudyChannel, id: string, action: StudyAction, runId: string) {
     const session = this.#session;
-    const item = session?.practice;
-    if (!session || session.channelId !== target.channelId || session.guildId !== target.guildId ||
-        item?.id !== id || item.phase !== "answered" || !this.#allowed(item)) {
-      return "This practice question is no longer active.";
+    const stale = "This question or study set is no longer active.";
+    if (!session || session.channelId !== target.channelId || session.guildId !== target.guildId) return stale;
+    if (action === "next" || action === "remember") {
+      const item = session.practice;
+      if (item?.id !== id || item.phase !== "answered" || !this.#allowed(item)) return stale;
+      if (action === "next") return this.#nextPractice(session, item, runId);
+      return this.#enroll([item], runId);
+    }
+
+    const set = session.set;
+    if (set?.id !== id || set.phase === "delivering" || !set.items.every(item => this.#allowed(item))) return stale;
+    // After a failed question delivery, Practice only can retry that same candidate.
+    if (action === "practice") expireDelivery(session);
+    if (set.phase === "practicing" && (action !== "practice" || session.practice)) return stale;
+    if (action === "preview") {
+      const { urls, content } = describeSet(set.items);
+      const embeds = set.items.map((item, index) => ({
+        title: `Question ${index + 1} · Source ${urls.indexOf(item.url) + 1}`,
+        description: `${item.question}\n\n**Reference answer**\n${item.answer}`,
+      }));
+      return { content, embeds, previewId: id };
+    }
+    if (action === "all") {
+      const result = this.#enroll(set.items, runId);
+      session.set = undefined;
+      return result;
+    }
+    if (action !== "practice") return stale;
+
+    // Choosing practice invalidates the bulk confirmation, not the candidate IDs.
+    set.phase = "practicing";
+    session.latestChat = runId;
+    return this.#offer(session, runId, set.items[set.index]);
+  }
+
+  /** Insert only missing IDs. A failed transaction leaves the selection available for retry. */
+  #enroll(items: Candidate[], runId: string) {
+    const added = enrollCards(this.ctx.storage, items);
+    console.log({ event: "study.enrollment", runId, selected: items.length, added });
+    if (!added) return "Already enrolled. No schedules changed.";
+    return `Added ${added} ${added === 1 ? "card" : "cards"} to /study. No rating recorded.`;
+  }
+
+  /** Consume a signed Next click on the original lease, once, without waking a socket. */
+  async #nextPractice(session: ChannelSession, item: NonNullable<ChannelSession["practice"]>, runId: string) {
+    session.latestChat = runId;
+    if (session.set?.phase === "practicing") {
+      const next = session.set.items[session.set.index + 1];
+      if (!next) {
+        session.practice = undefined;
+        session.set = undefined;
+        return "Set complete. Ask for more practice whenever you're ready.";
+      }
+      if (!this.#allowed(next)) return "This practice source was removed. Ask for a new question.";
+      session.set.index++;
+      return this.#offer(session, runId, next);
     }
     item.phase = "next";
-    session.latestChat = runId;
     const reply = await generateStudyReply(this.env.LLM, item.request, runId, this.ctx.storage.sql, item);
     if (this.#session !== session || session.practice !== item) return "Practice ended.";
     item.phase = "answered";
     if (!this.#allowed(item)) return "This practice source was removed. Ask for a new question.";
     if (typeof reply === "string") return reply;
-    return this.#offer(session, runId, reply);
+    if (Array.isArray(reply)) return "Ask for a new practice question.";
+    return this.#offer(session, runId, { ...reply, id: crypto.randomUUID() });
   }
 
   /** Wake or move the active channel; return a warning only on failure. */
@@ -387,7 +476,9 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (!current()) return;
     let sent = false;
     try {
-      const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, nextId);
+      const controls = nextId ? { id: nextId, proposal: false } :
+        typeof reply !== "string" && "proposal" in reply ? { id: reply.practiceId, proposal: true } : undefined;
+      const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, controls);
       sent = status >= 200 && status < 300;
       if (sent) {
         console.log({ event: "gateway.channel_reply", runId, status });

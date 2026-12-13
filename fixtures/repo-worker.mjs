@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { packTar } from "modern-tar";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
+import { enrollCards } from "../src/tools/study.ts";
 export { default } from "../src/index.ts";
 
 const repo = "owner/notes";
@@ -104,8 +105,14 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(requests - before, 2);
 
     // Neither a push nor a partial fetch publishes edits or deletes a note.
-    sql.exec("INSERT INTO cards(id, source, prompt, answer, due) VALUES ('1', 'old.md', 'q', 'a', 42)");
-    sql.exec("INSERT INTO reviews VALUES ('review', '1', 1, 'Good', 1, 42)");
+    const selected = ["one.md", "old.md"].map(path => ({
+      id: path, url: `https://github.com/${repo}/blob/${main}/${path}`, question: `Recall ${path}?`, answer: "Original",
+    }));
+    assert.equal(enrollCards(this.ctx.storage, selected), 2);
+    sql.exec("UPDATE cards SET pending_id = 'review', pending_version = 1 WHERE id = 'old.md'");
+    assert.match(this.rateReview("review", "Good", "rate"), /Rated/);
+    const enrolled = sql.exec("SELECT * FROM cards ORDER BY id").toArray();
+    const review = sql.exec("SELECT * FROM reviews").one();
     revision = next;
     files = { "one.md": "revised prose", "new.md": "added" };
     assert.equal(this.matches("ordinary").length, 1);
@@ -130,8 +137,8 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.matches("added"), [{ repo, path: "new.md", revision: next }]);
     assert.equal(sql.exec("SELECT content FROM notes WHERE repo = ? AND path = 'one.md'", repo).one().content,
       "revised prose");
-    assert.deepEqual(sql.exec("SELECT source, due FROM cards").one(), { source: "old.md", due: 42 });
-    assert.equal(sql.exec("SELECT id FROM reviews").one().id, "review");
+    assert.deepEqual(sql.exec("SELECT * FROM cards ORDER BY id").toArray(), enrolled);
+    assert.deepEqual(sql.exec("SELECT * FROM reviews").one(), review);
 
     // Removing one mirror must not clear a second repository's index.
     assert.match(await this.repo("add", "owner/second", "second"), /Indexed 2/);

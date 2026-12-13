@@ -4,6 +4,7 @@
  *   local binding stub --> real createAI and generateText --> reply string
  *           |
  *           +-- successful answer  -> one call, returned text
+ *           +-- retrieved evidence -> one question or an all-or-nothing set
  *           +-- repeated searches  -> three steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
  *           +-- provider code 3040 -> temporary capacity guidance
@@ -88,4 +89,61 @@ test("daily Workers AI quota exhaustion is distinct from temporary capacity", as
   const temporary = await generateStudyReply(unavailable(3040), "A prompt", "temporary-limit");
   assert.match(daily, /allowance is exhausted.*00:00 UTC/);
   assert.match(temporary, /temporarily rate-limited/);
+});
+
+const first = { question: "Who votes?", answer: "Private peers", source: 1, quote: "peers vote" };
+const second = { question: "Who wins?", answer: "The leader", source: 1, quote: "leader wins" };
+
+/** Retrieve a passage before emitting the supplied terminal call through the real adapter. */
+function propose(input, name = "study_set", previous, finish = "tool_calls") {
+  let step = 0;
+  const binding = {
+    /** Use both lookup rounds to exercise the restricted final tool list. */
+    async run() {
+      const final = ++step === 3;
+      const message = { role: "assistant", content: null, tool_calls: [{
+        id: `call${step}`, type: "function", function: {
+          name: final ? name : "search_notes", arguments: JSON.stringify(final ? input : { query: "vote" }),
+        },
+      }] };
+      return Response.json({ choices: [{ index: 0, message, finish_reason: final ? finish : "tool_calls" }] });
+    },
+  };
+  const sql = {
+    /** Supply only the evidence available to the model. */
+    exec() {
+      return { toArray: () => [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
+        registration: "r", text: "peers vote; leader wins" }] };
+    },
+  };
+  return generateStudyReply(binding, name === "study_set" ? "Remember voting long-term" : "Quiz me", "practice", sql, previous);
+}
+
+test("study sets preserve grounded items in order; practice and Next stay singular", async t => {
+  const events = [];
+  t.mock.method(console, "log", event => events.push(event));
+  t.mock.method(console, "warn", event => events.push(event));
+  const items = [first, second];
+  const set = await propose({ items });
+  assert.deepEqual(set, items.map(({ question, answer, quote }) => ({ question, answer, quote,
+    url: `https://github.com/a/b/blob/${"a".repeat(40)}/note.md`, registration: "r", request: "Remember voting long-term" })));
+  assert.deepEqual(events.at(-1).tools, ["study_set"]);
+  const single = await propose(first, "practice_question");
+  assert.deepEqual(single, { ...set[0], request: "Quiz me" });
+  assert.equal((await propose(second, "practice_question", single)).question, second.question);
+  assert.equal(typeof await propose({ items }, "study_set", single), "string");
+  assert.doesNotMatch(JSON.stringify(events), /Private peers|Who votes|peers vote|Remember voting/);
+});
+
+test("one invalid item or truncated output rejects the whole study set", async t => {
+  t.mock.method(console, "log", () => {});
+  const third = { ...second, question: "What do peers do?", answer: "Vote", quote: first.quote };
+  assert.equal((await propose({ items: [first, second, third] })).length, 3);
+  for (const items of [null, [first], [first, second, third, { ...first, question: "Fourth?" }],
+    [first, null], [first, { ...second, question: " WHO VOTES? " }], [first, { ...second, source: 2 }],
+    [first, { ...second, quote: "invented" }], [first, { ...second, answer: " " }],
+    [first, { ...second, answer: "x".repeat(801) }], [first, { ...second, url: "invented" }]]) {
+    assert.match(await propose({ items }), /couldn't ground/);
+  }
+  assert.match(await propose({ items: [first, second] }, "study_set", undefined, "length"), /couldn't ground/);
 });
