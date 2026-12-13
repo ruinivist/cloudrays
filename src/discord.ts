@@ -33,8 +33,8 @@
  * reads the current channel session and /sleep closes it. Study controls
  * use the signed channel and opaque ID, never a model-supplied answer.
  * Only owner clicks on Remember this or Add all can request enrollment.
- * Confirm private question delivery before routing any answers. Rating buttons
- * and /repo commands route privately without waking a channel.
+ * Confirm private question delivery before routing any answers. Rating buttons,
+ * /repo and /schedule commands route privately without waking a channel.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
  * editReply() puts the result in the same private Discord message.
  * For Gateway replies, StudyAgent passes the channel from that turn's
@@ -59,6 +59,7 @@ type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
 
 type CommandOption = { type?: number; name?: string; value?: unknown; options?: CommandOption[] };
 type RepoCommand = { action: "add" | "list" | "sync" | "remove"; name: string };
+export type ReminderCommand = { schedule: "show" | "off" } | { schedule: "set"; time: string; timezone: string };
 
 type Interaction = {
   id?: string;
@@ -123,6 +124,28 @@ function repoCommand(options?: CommandOption[]): RepoCommand | undefined {
   if (arg?.type !== 3 || arg.name !== "repo" || arg.options !== undefined) return;
   if (typeof arg.value !== "string" || !arg.value.trim() || arg.value.length > 140) return;
   return { action, name: arg.value };
+}
+
+/** Check local time and zone syntax; StudyAgent checks IANA membership. */
+function reminderCommand(options?: CommandOption[]): ReminderCommand | undefined {
+  if (!Array.isArray(options) || options.length !== 1) return;
+  const sub = options[0];
+  if (sub?.type !== 1 || sub.value !== undefined) return;
+
+  const { name: schedule, options: args } = sub;
+  if (schedule === "show" || schedule === "off") {
+    if (args === undefined || (Array.isArray(args) && !args.length)) return { schedule };
+    return;
+  }
+  if (schedule !== "set" || !Array.isArray(args) || args.length !== 2) return;
+  if (!args.every((arg) => arg?.type === 3 && arg.options === undefined)) return;
+
+  const time = args.find((arg) => arg.name === "time")?.value;
+  const timezone = args.find((arg) => arg.name === "timezone")?.value;
+  if (typeof time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) return;
+  if (typeof timezone !== "string" || timezone.length > 64 ||
+      !/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*)*$/.test(timezone)) return;
+  return { schedule, time, timezone };
 }
 
 /** Accept only opaque IDs and exact button actions emitted by postChannelReply. */
@@ -325,11 +348,16 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   // Never interpret component data as a slash command.
   let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) |
-    { reviewId: string; label: ReviewRating } | StudyClick;
+    { reminder: ReminderCommand; id: string } | { reviewId: string; label: ReviewRating } | StudyClick;
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
     const click = buttonClick(interaction.data);
     if (!click) return message("This interaction is not supported.");
     command = click;
+  } else if (interaction.data?.name === "schedule") {
+    const reminder = reminderCommand(interaction.data.options);
+    if (!reminder) return message("Use /schedule show, off, or set with HH:mm and an IANA time zone.");
+    if (typeof interaction.id !== "string" || !snowflake.test(interaction.id)) return message("Invalid interaction ID.");
+    command = { reminder, id: interaction.id };
   } else if (interaction.data?.name === "repo") {
     const repo = repoCommand(interaction.data.options);
     if (!repo) return message("Use /repo list or specify owner/repo for add, sync, or remove.");
@@ -343,7 +371,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     command = name;
   }
   const label = typeof command === "string" ? command : "action" in command ? "repo" :
-    "studyAction" in command ? command.studyAction : "rating";
+    "reminder" in command ? "schedule" : "studyAction" in command ? command.studyAction : "rating";
   console.log({ event: "discord.owner_command", runId, command: label });
 
   // Only /chat takes a prompt.
@@ -408,6 +436,10 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
           reply = await agent.sleepGateway(runId);
           break;
         default:
+          if ("reminder" in command) {
+            reply = await agent.reminders(command.reminder, command.id, verified.expiresAt, runId, caller);
+            break;
+          }
           if ("studyAction" in command) {
             reply = target ? await agent.studyAction(target, command.id, command.studyAction, runId) : noTarget;
             break;

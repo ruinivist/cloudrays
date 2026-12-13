@@ -11,6 +11,7 @@
  *       /status ----> no options
  *       /sleep -----> no options
  *       /repo ------> list, or add/sync/remove with owner/repo
+ *       /schedule --> show, off, or set with local time and zone
  *
  * This script changes the app's command list. It is not part of the Worker
  * and does not install the app or set its interactions endpoint. Discord
@@ -57,6 +58,21 @@ const commands = [
   { name: "study", description: "Practice due study cards" },
   { name: "status", description: "Check the study assistant's active channel" },
   { name: "sleep", description: "Close the study assistant's channel session" },
+  {
+    name: "schedule",
+    description: "Manage daily study reminders",
+    options: [
+      { type: 1, name: "show", description: "Show the daily reminder schedule" },
+      { type: 1, name: "off", description: "Turn off daily reminders" },
+      {
+        type: 1, name: "set", description: "Set a daily reminder",
+        options: [
+          { type: 3, name: "time", description: "Local time (HH:mm)", required: true, min_length: 5, max_length: 5 },
+          { type: 3, name: "timezone", description: "IANA time zone (e.g. America/New_York)", required: true, max_length: 64 },
+        ],
+      },
+    ],
+  },
   {
     name: "repo",
     description: "Manage GitHub repositories for study notes",

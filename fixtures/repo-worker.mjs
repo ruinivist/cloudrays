@@ -118,7 +118,7 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(this.matches("ordinary").length, 1);
     failure = true;
     assert.match(await this.repo("sync", repo, "fail"), /Kept the previous snapshot/);
-    assert.match(this.gatewayStatus(), /asleep.*\n.*aaaaaaa: Failed:/);
+    assert.match(this.gatewayStatus(), /asleep.*\nDue cards: 1.*\n.*aaaaaaa: Failed:/);
     assert.equal(this.matches("obsolete").length, 1);
     assert.deepEqual(this.matches("revised"), []);
 

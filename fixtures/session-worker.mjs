@@ -7,6 +7,7 @@
  *   practice -> hidden reference -> feedback -> Next (no SQLite review)
  *   set -> preview or temporary practice -> signed selection -> due cards
  *   test-only cards -> owner answer -> captured buttons -> SQLite review
+ *   independent daily job -> enrolled due count -> intercepted Discord DM
  *
  * This entry point runs in its own Wrangler isolate, never in production.
  * Advance the lease clock, not the runtime alarm: delivering a saved job
@@ -325,6 +326,7 @@ export class StudyAgent extends ProductionAgent {
     const calls = requests.length;
     const preview = await click(id, "preview");
     assert.ok(preview.content.includes(url));
+    assert.match(this.gatewayStatus(), /Due cards: 0/);
     assert.deepEqual(preview.embeds.map(e => e.description), items.map(i => `${i.question}\n\n**Reference answer**\n${i.answer}`));
     assert.match(await this.study(channel, "empty"), /No cards are due/);
     const first = await click(id, "practice");
@@ -338,8 +340,10 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(requests.length, calls);
     responses.push("Feedback one.", "Feedback two.");
     assert.match(await send("Peers."), /Feedback one/);
+    assert.match(this.gatewayStatus(), /Due cards: 0/);
     assert.deepEqual(cards(), []);
     assert.match(await click(first.practiceId, "remember"), /Added 1 card/);
+    assert.match(this.gatewayStatus(), /Due cards: 1/);
     assert.match(await click(first.practiceId, "remember"), /Already enrolled/);
     const second = await click(first.practiceId, "next");
     assert.match(second.content, /What wins/);
@@ -436,6 +440,145 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(jobs.length, 1);
     assert.equal(jobs[0].callback, "expireGateway");
     return jobs[0];
+  }
+
+  /** Deliver saved SDK jobs with a controlled clock, independent of Gateway alarms. */
+  async checkReminders() {
+    now = Date.parse("2032-01-15T12:00:00Z");
+    const sql = this.ctx.storage.sql;
+    let sequence = 100000000000000000n;
+    /** Simulate an ordered, signed owner interaction. */
+    const command = (schedule, time = "19:00", timezone = "Asia/Kolkata", id = String(++sequence)) =>
+      this.reminders({ schedule, time, timezone }, id, now + 300_000, "schedule-test", this.env.DISCORD_OWNER_ID);
+    /** The runtime normally consumes a one-shot job when it fires. */
+    const fire = async (job, delay = 0) => {
+      now = job.time * 1000 + delay;
+      await this.cancelSchedule(job.id);
+      await this.dailyReminder(job.payload);
+    };
+    /** Find exactly one active daily job, with or without a second Gateway expiry. */
+    const daily = async () => {
+      const jobs = (await this.listSchedules()).filter(job => job.callback === "dailyReminder");
+      assert.equal(jobs.length, 1);
+      return jobs[0];
+    };
+
+    assert.match(await command("show"), /off/);
+    assert.deepEqual(await this.listSchedules(), []);
+    assert.match(await command("set", "12:00", "Invalid/Zone"), /IANA/);
+    assert.match(await command("set"), /19:00 Asia\/Kolkata/);
+    const first = await daily();
+    assert.equal(first.time, Date.parse("2032-01-15T13:30:00Z") / 1000);
+    assert.match(this.gatewayStatus(), /Due cards: 0.*Next job: reminder check/);
+    await this.startSession();
+    assert.equal((await this.listSchedules()).length, 2);
+    assert.match(this.gatewayStatus(), /Next job: channel expiry/);
+    // Include all eight sync results even when long failures would overflow Discord.
+    for (let i = 0; i < 8; i++) {
+      sql.exec("INSERT INTO repos VALUES (?, ?, ?, ?)", `${"a".repeat(39)}/${"x".repeat(99)}${i}`, String(i),
+        "f".repeat(40), "Failed: GitHub request failed. Check public access or retry later.");
+    }
+    const status = this.gatewayStatus();
+    assert.ok(status.length <= 2000);
+    assert.equal(status.match(/fffffff: Failed/g).length, 8);
+    await this.wakeGateway({ ...channel, channelId: "moved" }, "move");
+    await this.sleepGateway("sleep");
+    assert.equal((await daily()).id, first.id);
+
+    // No due cards: rearm silently. No model, socket or private channel is needed.
+    this.seed("future", now + 7 * 86400000);
+    await fire(first);
+    assert.deepEqual(posts, []);
+    assert.equal(sql.exec("SELECT outcome FROM reminder_days").one().outcome, "empty");
+    this.seed("due");
+    await command("set", "19:30");
+    const second = await daily();
+    assert.equal(second.time, first.time + 86400 + 1800);
+    sql.exec("UPDATE cards SET pending_id = 'still-rateable', pending_version = 1 WHERE id = 'due'");
+    const cards = sql.exec("SELECT * FROM cards ORDER BY id").toArray();
+    assert.match(this.gatewayStatus(), /asleep.*\nDue cards: 1/);
+
+    const dm = { type: 1, id: "123456789012345678" };
+    let blocked = false;
+    let hold;
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      posts.push([url, body]);
+      if (hold) {
+        hold.started.resolve();
+        await hold.release.promise;
+      }
+      if (blocked) return new Response(null, { status: 403 });
+      return Response.json(dm);
+    };
+    await fire(second);
+    await this.dailyReminder(second.payload);
+    assert.equal(posts.length, 2);
+    assert.deepEqual(posts[0][1], { recipient_id: "owner" });
+    assert.match(posts[1][1].content, /1 card due/);
+    assert.equal(posts[1][1].nonce, "cloudrays:2032-01-16");
+    assert.equal(sockets.length, 1);
+    assert.deepEqual(sql.exec("SELECT * FROM cards ORDER BY id").toArray(), cards);
+
+    // Updating the time does not buy a second notification on the same local day.
+    const replaced = await daily();
+    await command("set", "20:00");
+    const third = await daily();
+    assert.equal(third.time, second.time + 86400 + 1800);
+    blocked = true;
+    now = third.time * 1000;
+    await this.dailyReminder(replaced.payload);
+    assert.equal(posts.length, 2);
+    await fire(third);
+    assert.equal(posts.length, 3);
+    assert.equal(sql.exec("SELECT outcome FROM reminder_days WHERE day = '2032-01-17'").one().outcome, "failed");
+    const fourth = await daily();
+    assert.equal(fourth.time, third.time + 86400);
+
+    // A callback arriving tomorrow before check time waits; after check time it catches up once.
+    blocked = false;
+    await fire(fourth, 86400000 - 300000);
+    assert.equal(posts.length, 3);
+    const fifth = await daily();
+    assert.equal(fifth.time, fourth.time + 86400);
+    await fire(fifth, 86400000 + 300000);
+    assert.equal(posts.length, 5);
+    assert.equal(posts.at(-1)[1].nonce, "cloudrays:2032-01-20");
+    const seventh = await daily();
+    assert.equal(seventh.time, fifth.time + 2 * 86400);
+
+    // Disabling during DM setup fences the send, old alarms and replayed opt-ins.
+    hold = { started: Promise.withResolvers(), release: Promise.withResolvers() };
+    const pending = fire(seventh);
+    await hold.started.promise;
+    await this.startSession();
+    const previousId = String(sequence);
+    assert.match(await command("off"), /off/);
+    hold.release.resolve();
+    await pending;
+    assert.match(await command("set", "20:00", "Asia/Kolkata", previousId), /superseded/);
+    await this.dailyReminder(seventh.payload);
+    assert.equal(posts.length, 6);
+    assert.match(this.gatewayStatus(), /connected.*\nDue cards: 1.*off/);
+    await this.expiry();
+    assert.deepEqual(sql.exec("SELECT * FROM cards ORDER BY id").toArray(), cards);
+    await this.sleepGateway("cleanup");
+    assert.deepEqual(await this.listSchedules(), []);
+
+    // The fixed-name agent survives secret rotation. Its owner's consent does not transfer.
+    await command("set");
+    const oldOwnerJob = await daily();
+    this.env.DISCORD_OWNER_ID = "replacement";
+    assert.match(await command("show"), /off/);
+    assert.match(this.gatewayStatus(), /Reminders: off.*Next job: none/);
+    assert.match(await this.reminders({ schedule: "off" }, String(++sequence), now + 300000, "stale", "owner"), /owner changed/);
+    await fire(oldOwnerJob);
+    assert.equal(posts.length, 6);
+    assert.deepEqual(await this.listSchedules(), []);
+    assert.match(await command("set"), /19:00 Asia\/Kolkata/);
+    await fire(await daily());
+    assert.deepEqual(posts.at(-2)[1], { recipient_id: "replacement" });
+    await command("off");
   }
 
   /** Insert cards only in the isolated test Worker, never via a Discord action. */
@@ -619,7 +762,7 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(resumed.sent[0], 6);
     resumed.dispatch("RESUMED", {});
     // Neither the in-memory cutoff nor the persisted job should move.
-    assert.equal(this.gatewayStatus(), before);
+    assert.equal(this.gatewayStatus(), before.replace("Due cards: 0", "Due cards: 1"));
     const resumedJob = await this.expiry();
     assert.equal(resumedJob.time, first.time);
     assert.equal(resumedJob.payload, first.payload);

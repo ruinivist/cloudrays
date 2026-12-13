@@ -47,10 +47,15 @@ export class Repositories {
   }
 
   /** Return the last complete revision even when a later sync failed. */
-  status() {
-    const repos = this.#storage.sql.exec<Repo>("SELECT * FROM repos ORDER BY full_name");
-    return repos.toArray().map(({ full_name, revision, outcome }) =>
+  status(budget = 2000) {
+    const repos = this.#storage.sql.exec<Repo>("SELECT * FROM repos ORDER BY full_name").toArray();
+    const full = repos.map(({ full_name, revision, outcome }) =>
       `\`${full_name}\` ${revision.slice(0, 7)}: ${outcome}`
+    ).join("\n");
+    if (full.length <= budget) return full;
+    // Keep every result visible alongside both schedules. /repo list has full details.
+    return repos.map(({ full_name, revision, outcome }) =>
+      `\`${full_name}\` ${revision.slice(0, 7)}: ${outcome.startsWith("Failed:") ? "Failed" : outcome}`
     ).join("\n");
   }
 

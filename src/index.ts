@@ -40,17 +40,27 @@
  * pending rating lives in SQLite and does not need a connected Gateway.
  *
  *   /repo -> Repositories -> GitHub snapshot -> SQLite full-text index
- *   /status reads the mirror even while the channel session is asleep.
+ *   /schedule set -> SDK job -> arm next date -> count due -> claim day -> DM
+ *             off -> invalidate version before canceling the pending job
+ *
+ * The opt-in belongs to the signed owner, not the fixed-name object.
+ * The signed interaction ID orders schedule changes. Stale callbacks and
+ * retries recheck that version, independently of the Gateway lease. Claim
+ * the local date before network I/O: prefer a missed DM over a duplicate
+ * after a crash. /status reads both schedules even when chat is asleep.
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply, type ReviewRating, type StudyAction } from "./discord";
+import { handleDiscord, postChannelReply, type ReminderCommand, type ReviewRating, type StudyAction } from "./discord";
 import { DiscordGateway, type StudyChannel } from "./gateway";
 import { generateStudyReply, practiceFeedback, type Practice } from "./model";
+import { sendReminder } from "./reminder-dm";
+import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
+type Reminder = { owner: string; version: string; time: string; zone: string; job: string; next: number };
 type Candidate = Practice & { id: string };
 type ChannelSession = StudyChannel & {
   id: string;
@@ -95,6 +105,15 @@ export class StudyAgent extends Agent<StudyEnv> {
     super(ctx, env);
     initStudy(ctx.storage.sql);
     this.#repos = new Repositories(ctx.storage);
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS reminder (
+        singleton INTEGER PRIMARY KEY CHECK (singleton = 1), owner TEXT NOT NULL, version TEXT NOT NULL,
+        time TEXT NOT NULL, zone TEXT NOT NULL, job TEXT NOT NULL, next INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS reminder_days (
+        owner TEXT NOT NULL, day TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (owner, day)
+      );
+    `);
   }
 
   /** Manage the owner's manual GitHub imports without starting a session. */
@@ -337,15 +356,113 @@ export class StudyAgent extends Agent<StudyEnv> {
     gateway.start();
   }
 
-  /** Report the channel and latest sync results without waking or extending it. */
+  /** An absent row or an empty job means off. Retain the version across opt-out. */
+  #reminder(): Reminder | undefined {
+    return this.ctx.storage.sql.exec<Reminder>("SELECT * FROM reminder WHERE owner = ?", this.env.DISCORD_OWNER_ID ?? "").toArray()[0];
+  }
+
+  /** Moving the check later or opting back in cannot reopen a completed local date. */
+  #nextCheck(owner: string, time: string, zone: string, now: number) {
+    let next = nextReminder(time, zone, now);
+    const sql = this.ctx.storage.sql;
+    while (sql.exec("SELECT 1 FROM reminder_days WHERE owner = ? AND day = ?", owner, reminderDay(zone, next)).toArray().length) {
+      next = nextReminder(time, zone, next);
+    }
+    return next;
+  }
+
+  /** Count only enrolled cards, without retiring pending ratings as /study does. */
+  #due() {
+    return this.ctx.storage.sql.exec<{ count: number }>("SELECT count(*) AS count FROM cards WHERE due <= ?", Date.now()).one().count;
+  }
+
+  /** Share one readout between /schedule show and /status. */
+  #reminderStatus(row = this.#reminder()) {
+    if (!row?.job) return "Reminders: off. Use /schedule set to enable.";
+    const next = row.next < Date.now() - 300_000 ? "overdue; use /schedule set to reset" : `<t:${row.next / 1000}:F>`;
+    return `Reminders: ${row.time} ${row.zone}. Next check: ${next}.`;
+  }
+
+  /** Publish a new job before retiring the old one. A newer signed command always wins. */
+  async reminders(command: ReminderCommand, version: string, expiresAt: number, runId: string, owner: string) {
+    if (!owner || owner !== this.env.DISCORD_OWNER_ID) return "The configured owner changed. Send the command again.";
+    if (command.schedule === "show") return this.#reminderStatus();
+    const stale = "Schedule command expired or superseded. Check /schedule show.";
+    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt || BigInt(version) <= BigInt(this.#reminder()?.version ?? 0)) return stale;
+
+    let time = "", zone = "", job = "", next = 0;
+    if (command.schedule === "set") {
+      if (!this.env.DISCORD_BOT_TOKEN) return "Reminders need a bot token.";
+      time = command.time;
+      zone = command.timezone;
+      try {
+        next = this.#nextCheck(owner, time, zone, Date.now());
+      } catch {
+        return "Use a 24-hour time and an IANA time zone, for example 19:00 and Asia/Kolkata.";
+      }
+      try {
+        job = (await this.schedule(new Date(next), "dailyReminder", { version, at: next })).id;
+      } catch {
+        console.warn({ event: "reminder.schedule_failed", runId });
+        return "Could not schedule reminders. Your previous setting is unchanged.";
+      }
+    }
+
+    const previous = this.ctx.storage.sql.exec<Reminder>("SELECT * FROM reminder").toArray()[0];
+    if (owner !== this.env.DISCORD_OWNER_ID || Date.now() > expiresAt || BigInt(version) <= BigInt(previous?.version ?? 0)) {
+      await this.#cancelJob(job, runId);
+      return stale;
+    }
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO reminder VALUES (1, ?, ?, ?, ?, ?, ?)", owner, version, time, zone, job, next);
+    console.log({ event: "reminder.changed", runId, next, enabled: !!job });
+    await this.#cancelJob(previous?.job, runId);
+    return this.#reminderStatus();
+  }
+
+  /** Rearm before Discord I/O, even on empty days and when DMs are blocked. */
+  async dailyReminder({ version, at }: { version: string; at: number }) {
+    const row = this.#reminder();
+    const now = Date.now();
+    if (!row?.job || row.version !== version || row.next !== at || now < at) return;
+
+    const runId = crypto.randomUUID();
+    const next = this.#nextCheck(row.owner, row.time, row.zone, now);
+    const job = await this.schedule(new Date(next), "dailyReminder", { version, at: next });
+    const sql = this.ctx.storage.sql;
+    const changed = sql.exec("UPDATE reminder SET job = ?, next = ? WHERE owner = ? AND version = ? AND next = ?",
+      job.id, next, this.env.DISCORD_OWNER_ID ?? "", version, at);
+    if (!changed.rowsWritten) {
+      await this.#cancelJob(job.id, runId);
+      return;
+    }
+
+    // A delayed alarm catches up only for today, and only after today's local check time.
+    const day = reminderDay(row.zone, now);
+    if (reminderDay(row.zone, next) === day || reminderDay(row.zone, Date.now()) !== day) return;
+    if (!sql.exec("INSERT OR IGNORE INTO reminder_days VALUES (?, ?, 'pending')", row.owner, day).rowsWritten) return;
+    const count = this.#due();
+    console.log({ event: "reminder.check", runId, day, count, next });
+    const token = this.env.DISCORD_BOT_TOKEN;
+    const outcome = !count ? "empty" : token ? await sendReminder(token, row.owner, day, count, () =>
+      this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day && this.#due() > 0,
+    ) : "failed";
+    sql.exec("UPDATE reminder_days SET outcome = ? WHERE owner = ? AND day = ?", outcome, row.owner, day);
+    console.log({ event: "reminder.delivery", runId, day, outcome });
+  }
+
+  /** Report both schedules and latest sync results without waking or extending chat. */
   gatewayStatus() {
     const session = this.#session;
     const state = this.#gateway?.state ?? "connecting";
     const channel = session
       ? `Channel session: ${state} in <#${session.channelId}>. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
       : "Channel session: asleep. Use /chat or /study in a server channel to wake it.";
-    const repos = this.#repos.status();
-    return repos ? `${channel}\n${repos}` : channel;
+    const reminder = this.#reminder();
+    const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "channel expiry" :
+      reminder?.next ? "reminder check" : "none";
+    const status = `${channel}\nDue cards: ${this.#due()}. ${this.#reminderStatus(reminder)} Next job: ${job}.`;
+    const repos = this.#repos.status(1999 - status.length);
+    return repos ? `${status}\n${repos}` : status;
   }
 
   /** Close the live channel session without touching any other scheduled task. */
@@ -382,25 +499,25 @@ export class StudyAgent extends Agent<StudyEnv> {
       return false;
     }
     if (this.#session !== session || session.expiryAttempt !== attempt) {
-      await this.#cancelExpiry(nextId, session.id, runId);
+      await this.#cancelJob(nextId, runId);
       return true;
     }
 
     // Cancellation is best-effort: a remaining stale job rechecks the lease.
     const previous = session.scheduleId;
     session.scheduleId = nextId;
-    await this.#cancelExpiry(previous, session.id, runId);
+    await this.#cancelJob(previous, runId);
     return true;
   }
 
   /** Clean up an old job without rolling back a newer deadline. */
-  async #cancelExpiry(scheduleId: string | undefined, sessionId: string, runId: string) {
+  async #cancelJob(scheduleId: string | undefined, runId: string) {
     if (!scheduleId) return;
 
     try {
       await this.cancelSchedule(scheduleId);
     } catch {
-      console.warn({ event: "gateway.expiry_cancel_failed", runId, sessionId });
+      console.warn({ event: "schedule.cancel_failed", runId, scheduleId });
     }
   }
 
@@ -414,7 +531,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     gateway?.stop();
     console.log({ event: "gateway.sleep", runId, sessionId: session.id, reason });
 
-    await this.#cancelExpiry(session.scheduleId, session.id, runId);
+    await this.#cancelJob(session.scheduleId, runId);
   }
 
   /** Extend the open lease, run one turn, and reply only if that lease is still current. */

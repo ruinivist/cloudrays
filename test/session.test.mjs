@@ -26,6 +26,10 @@ test("owner chat searches, reads and cites two current repositories", { timeout:
   await (await sessionAgent(t)).checkNotes();
 });
 
+test("opt-in daily jobs survive sleep, deduplicate by date and stop on opt-out", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkReminders();
+});
+
 test("temporary practice grades only delivered questions and never writes reviews", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkPractice();
 });

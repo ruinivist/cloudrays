@@ -19,7 +19,7 @@
  * deferred response. The fake Discord endpoint then returns a short 429
  * before accepting the retry. Review the assertions for the order of events,
  * the shared edit URL, and disabled mentions. No Discord request is sent.
- * Repository commands edit only the private reply through the repo RPC. The
+ * Repository and schedule commands edit only the private reply. The
  * signed server and channel select where the Agent listens. Enrollment and rating tests
  * sign a rendered button ID and reject malformed or unauthorized clicks.
  */
@@ -285,6 +285,63 @@ test("non-owner and malformed repo commands are denied privately before work", a
       ...[{ type: 4 }, { name: "prompt" }, { value: 42 }, { value: " " }, { value: "x".repeat(141) }]
         .map((change) => [{ ...add, options: [{ ...arg, ...change }] }]),
     ].map((options) => ({ ...valid, data: { ...data, options } })),
+  ]) {
+    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
+    const denial = await result.json();
+    assert.equal(denial.type, 4);
+    assert.equal(denial.data.flags, 64);
+    assert.deepEqual(denial.data.allowed_mentions, { parse: [] });
+  }
+});
+
+const time = { type: 3, name: "time", value: "09:30" };
+const timezone = { type: 3, name: "timezone", value: "America/New_York" };
+const set = { type: 1, name: "set", options: [timezone, time] };
+const schedule = { ...chat, id: "567890123456789012", data: { name: "schedule", options: [set] } };
+
+test("signed owner schedules defer privately and pass only reminder fields and signed metadata", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  const reminders = t.mock.fn(async () => "Reminder result");
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ reminders }) } };
+  const timestamp = Math.floor(Date.now() / 1000) - 60;
+
+  for (const sub of [{ type: 1, name: "show" }, set, { type: 1, name: "off", options: [] }]) {
+    const data = { name: "schedule", options: [sub] };
+    let background;
+    const result = await handleDiscord(await signedRequest({ ...schedule, data }, { timestamp }), env, {
+      /** Capture the deferred schedule operation. */
+      waitUntil(promise) { background = promise; },
+    });
+    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
+    await background;
+
+    const args = reminders.mock.calls.at(-1).arguments;
+    const command = sub === set ? { schedule: "set", time: time.value, timezone: timezone.value } : { schedule: sub.name };
+    assert.equal(typeof args[3], "string");
+    assert.deepEqual(args, [command, schedule.id, timestamp * 1000 + 300_000, args[3], owner]);
+    const [url, init] = fetch.mock.calls.at(-1).arguments;
+    assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
+    assert.equal(init.method, "PATCH");
+    assert.deepEqual(JSON.parse(init.body), { content: "Reminder result", allowed_mentions: { parse: [] } });
+  }
+  assert.equal(reminders.mock.callCount(), 3);
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("non-owner and malformed schedules are denied privately before work", async () => {
+  const invalidArgs = [
+    [], [time], [time, time], [timezone, timezone], [time, timezone, time], [null, timezone],
+    ...[{ type: 4 }, { name: "other" }, { options: [] }, { value: 12 }, { value: "9:30" },
+      { value: "24:00" }, { value: "23:60" }].map((change) => [{ ...time, ...change }, timezone]),
+    ...[null, "", "+05:00", "Bad Zone", "A//B", "x".repeat(65)].map((value) => [time, { ...timezone, value }]),
+  ];
+  for (const interaction of [
+    { ...schedule, user: { id: app } }, { ...schedule, id: undefined }, { ...schedule, id: "bad" },
+    ...[
+      undefined, [], [null], [set, set], [{ ...set, value: "bad" }], [{ ...set, type: 3 }],
+      ...["show", "off", "unknown"].map((name) => [{ ...set, name }]),
+      ...invalidArgs.map((options) => [{ ...set, options }]),
+    ].map((options) => ({ ...schedule, data: { name: "schedule", options } })),
   ]) {
     const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
     const denial = await result.json();

@@ -52,6 +52,14 @@ Repeat `/study` to see an unanswered question again. Moving or closing the sessi
 
 `src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
 
+## Daily reminders
+
+Reminders are off by default. Allow direct messages from the bot and use `/schedule set time:19:00 timezone:Asia/Kolkata` to enable or change the daily check. Use a 24-hour time and a named time zone. `/schedule show` displays the setting. `/schedule off` stops future checks without changing your cards or closing chat.
+
+If enrolled cards are due, the bot DMs you the count and a reminder to run `/study` in a server channel. Otherwise it stays silent. Changing the time after a check takes effect the next local day, even if nothing was due. A new Discord owner must opt in separately. `/status` shows the current due count, next reminder check and next scheduled job. Neither the check nor the DM uses AI or needs an open chat.
+
+`src/reminder-time.ts` keeps the check at the same local time. When clocks jump forward past that time, the check runs at the first valid minute. When clocks repeat it, only the first occurrence counts. `src/index.ts` schedules the next check before attempting delivery. It reserves the local date in SQLite, and `src/reminder-dm.ts` reuses a Discord nonce for short retries. A blocked DM or a crash during delivery can cost that day's reminder rather than risk a duplicate.
+
 ## Temporary practice
 
 Ask `/chat` or write in the active channel: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Answer in the channel to get AI feedback. **Your answer, feedback and buttons are visible to everyone in the channel.** Only you can use **Remember this** to enroll that question or **Next question** to continue privately.
