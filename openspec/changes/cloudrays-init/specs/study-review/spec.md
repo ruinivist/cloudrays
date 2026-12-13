@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the owner practice from notes in Discord, choose what to remember, review due cards, and track goals and reminders.
+Let the owner practice from notes in Discord, choose what to remember, review due cards, and schedule daily reminders.
 
 ## ADDED Requirements
 
@@ -80,15 +80,13 @@ An authorized rating SHALL apply one FSRS update to the card and record the revi
 - **WHEN** Discord retries a rating or the owner clicks another rating for the same prompt
 - **THEN** cloudrays leaves the saved review and due date unchanged
 
-### Requirement: Study goals
-The owner SHALL be able to create a study goal with `/goal add`, see goals and their status with `/goal list`, and mark a goal complete with `/goal done`.
-
-#### Scenario: Complete a listed goal
-- **WHEN** the owner marks an existing active goal done
-- **THEN** the goal appears as completed on the next listing
-
 ### Requirement: Daily due-card nudges
-The owner SHALL be able to view and set the daily nudge time and time zone with `/schedule`. At the scheduled time, cloudrays SHALL check for due cards and send one daily Discord REST nudge if any are due, including while the Gateway session is closed.
+Daily reminders SHALL be off by default. The owner SHALL be able to view the schedule with `/schedule show`, enable or change reminders with `/schedule set` by specifying a local time and time zone, and disable them with `/schedule off`. While enabled, cloudrays SHALL check for due cards at the scheduled time and send one daily Discord REST nudge if any are due, including while the Gateway session is closed.
+
+#### Scenario: Reminders are off
+- **WHEN** the owner has never enabled reminders or has run `/schedule off`
+- **THEN** cloudrays reports reminders as off, schedules no daily check, and sends no reminder even if cards are due
+- **AND** disabling reminders leaves cards, review schedules, and the active channel session unchanged
 
 #### Scenario: Nudge with the Gateway asleep
 - **WHEN** the scheduled time arrives with cards due and the Gateway session closed

@@ -56,7 +56,7 @@ The draft SQLite layout is:
 | Data | Identity and state |
 | --- | --- |
 | Cards and reviews | Candidate ID as card ID, prompt, answer, source references, due time, FSRS state. Review ID, card ID and version, rating, review time. Index due cards and use the review ID for deduplication. |
-| Goals and nudges | Goal ID, text, completion state. Daily local time, time zone, and per-date delivery status. |
+| Nudges | Daily local time, time zone, and per-date delivery status. |
 | Repos | `full_name` as the key, registration ID, last synchronized commit, and last sync outcome. |
 | Notes | Repo and normalized Markdown path as the key, content and source revision, with an FTS5 index updated alongside the mirror. |
 
