@@ -20,7 +20,7 @@
  * before accepting the retry. Review the assertions for the order of events,
  * the shared edit URL, and disabled mentions. No Discord request is sent.
  * Repository and schedule commands edit only the private reply. The
- * signed server and channel select where the Agent listens. Enrollment and rating tests
+ * signed owner DM selects where the agent listens. Enrollment and rating tests
  * sign a rendered button ID and reject malformed or unauthorized clicks.
  */
 
@@ -66,9 +66,8 @@ async function signedRequest(data, options = {}) {
 const chat = {
   type: 2,
   application_id: app,
-  guild_id: guildId,
-  channel: { id: channelId },
-  app_permissions: String((1n << 10n) | (1n << 11n)),
+  context: 1,
+  channel: { id: channelId, type: 1 },
   user: { id: owner },
   token: "test-token",
   data: { name: "chat", options: [{ name: "prompt", value: "a question" }] },
@@ -118,6 +117,33 @@ test("only owner commands with a valid prompt can start a model turn", async () 
   assert.equal((await invalid.json()).data.content, "Send a prompt of 1 to 1,000 characters.");
 });
 
+const start = { ...chat, type: 3, data: { component_type: 2, custom_id: "start_studying" } };
+
+test("commands and buttons require a signed owner bot DM before any work", async () => {
+  for (const action of [chat, start]) {
+    for (const change of [
+      { user: { id: app } }, { user: undefined, member: { user: chat.user } },
+      { context: 0 }, { context: 2 }, { context: undefined }, { guild_id: guildId },
+      { member: { user: chat.user } }, { channel_id: app }, { channel: undefined, channel_id: channelId },
+      { channel: { id: channelId } }, { channel: { id: channelId, type: 3 } },
+      { channel: { id: "bad", type: 1 } }, { channel: { id: 123456789012345678, type: 1 } },
+    ]) {
+      const request = await signedRequest({ ...action, ...change });
+      const denial = await (await handleDiscord(request, blocked, noBackground)).json();
+      assert.equal(denial.type, 4);
+      assert.equal(denial.data.flags, 64);
+    }
+  }
+});
+
+test("only the exact Start studying button can wake study", async () => {
+  for (const change of [{ component_type: 3 }, { custom_id: "start_studying:extra" }]) {
+    const request = await signedRequest({ ...start, data: { ...start.data, ...change } });
+    const result = await handleDiscord(request, blocked, noBackground);
+    assert.equal((await result.json()).type, 4);
+  }
+});
+
 test("an owner chat defers and retries a short rate limit on the original reply", async (t) => {
   // Hold the model response until Discord is acknowledged.
   const finished = Promise.withResolvers();
@@ -140,11 +166,13 @@ test("an owner chat defers and retries a short rate limit on the original reply"
         return {
           /** Chat receives the signed channel so it can bind practice to the new lease. */
           chat(prompt, runId, target) {
-            assert.deepEqual(target, { guildId, channelId });
+            assert.equal(target, channelId);
             assert.equal(prompt, "a question");
             chatRunId = runId;
             return finished.promise;
           },
+          /** Keep the same session alive across both attempts. */
+          canDeliverSession(id) { return id === "open"; },
         };
       },
     },
@@ -159,7 +187,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   assert.equal(typeof chatRunId, "string");
   assert.equal(fetch.mock.callCount(), 0);
 
-  finished.resolve("an answer");
+  finished.resolve({ content: "an answer", sessionId: "open" });
   await background;
 
   // Both attempts target the original message.
@@ -169,6 +197,31 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
   assert.equal(init.method, "PATCH");
   assert.deepEqual(JSON.parse(init.body), { content: "an answer", allowed_mentions: { parse: [] } });
+});
+
+test("sleep and a fresh wake in the same DM cancel rate-limited chat and study replies", async (t) => {
+  let session;
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    session = "reopened";
+    return new Response(null, { status: 429, headers: { "Retry-After": "0.001" } });
+  });
+  /** Return the session that produced the answer, not just the DM channel. */
+  const answer = async () => ({ content: "old answer", sessionId: session });
+  const canDeliverSession = t.mock.fn(id => session === id);
+  const agent = { chat: answer, study: answer, canDeliverSession };
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => agent } };
+
+  for (const interaction of [chat, { ...chat, data: { name: "study" } }, start]) {
+    session = "original";
+    let background;
+    await handleDiscord(await signedRequest(interaction), env, {
+      /** Wait through the retry delay. */
+      waitUntil(promise) { background = promise; },
+    });
+    await background;
+  }
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.deepEqual(canDeliverSession.mock.calls.map(call => call.result), [true, false, true, false, true, false]);
 });
 
 test("study wakes, status inspects, and sleep closes without starting a model turn", async (t) => {
@@ -187,8 +240,10 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
           async study(target, runId) {
             assert.equal(typeof runId, "string");
             commands.push(["study", target]);
-            return "A due card";
+            return { content: "A due card", sessionId: "open" };
           },
+          /** The study question still belongs to the open DM. */
+          canDeliverSession(id) { return id === "open"; },
           /** Read the socket state without waking it. */
           gatewayStatus() { commands.push("status"); return "Channel session: connected."; },
           /** Record a request to close the channel session. */
@@ -199,13 +254,8 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
   };
 
   for (const interaction of [
-    { ...chat, channel: undefined, channel_id: channelId, data: { name: "study" } },
-    { ...chat, guild_id: undefined, data: { name: "study" } },
-    { ...chat, channel: { id: channelId, type: 12 }, data: { name: "study" } },
-    {
-      ...chat, channel: { id: channelId, type: 12 },
-      app_permissions: String((1n << 10n) | (1n << 38n)), data: { name: "study" },
-    },
+    { ...chat, channel_id: channelId, data: { name: "study" } },
+    start,
     { ...chat, data: { name: "status" } },
     { ...chat, data: { name: "sleep" } },
   ]) {
@@ -218,13 +268,11 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
     await background;
   }
 
-  assert.deepEqual(commands, [["study", { guildId, channelId }], ["study", { guildId, channelId }], "status", "sleep"]);
+  assert.deepEqual(commands, [["study", channelId], ["study", channelId], "status", "sleep"]);
   assert.deepEqual(
     fetch.mock.calls.map(({ arguments: [, init] }) => JSON.parse(init.body).content),
     [
       "A due card",
-      "Use this command in a server channel to start a channel session.",
-      "Cloudrays needs View Channel and Send Messages in Threads to answer plain text here.",
       "A due card",
       "Channel session: connected.",
       "Channel session closed.",
@@ -277,7 +325,7 @@ test("non-owner and malformed repo commands are denied privately before work", a
   for (const interaction of [
     { ...chat, data },
     { ...valid, id: "bad" },
-    { ...valid, member: { user: { id: app } } },
+    { ...valid, user: { id: app } },
     { ...valid, type: 3 },
     ...[
       undefined, [], [null], [add, add], [{ ...add, type: 3 }], [{ ...add, name: "unknown" }],
@@ -436,7 +484,7 @@ test("only signed owner controls can preview or confirm the displayed selection"
     else assert.equal(result.content, "Confirmed");
   }
   assert.deepEqual(studyAction.mock.calls.map(call => call.arguments.slice(0, 3)),
-    ["all", "preview", "practice", "remember"].map(action => [{ guildId, channelId }, id, action]));
+    ["all", "preview", "practice", "remember"].map(action => [channelId, id, action]));
   assert.equal(agent.practiceDelivered.mock.callCount(), 1);
 });
 
@@ -462,7 +510,7 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
     });
     assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
     await background;
-    assert.deepEqual(studyAction.mock.calls.at(-1).arguments.slice(0, 3), [{ guildId, channelId }, id, "next"]);
+    assert.deepEqual(studyAction.mock.calls.at(-1).arguments.slice(0, 3), [channelId, id, "next"]);
     assert.deepEqual(practiceDelivered.mock.calls.at(-1).arguments, ["new", sent]);
   }
   assert.deepEqual(practiceDelivered.mock.calls.map(call => call.arguments[1]), [false, true, true]);
@@ -494,7 +542,7 @@ test("non-owner and malformed rating clicks are denied privately without work", 
   const data = { component_type: 2, custom_id: `review:${id}:Good` };
   const click = { ...chat, type: 3, data };
   for (const interaction of [
-    { ...click, member: { user: { id: app } } },
+    { ...click, user: { id: app } },
     { ...click, type: 2 },
     { ...click, data: { ...data, component_type: 3, name: "study" } },
     ...[

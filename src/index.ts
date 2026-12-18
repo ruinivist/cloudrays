@@ -11,7 +11,7 @@
  *                                                 |
  *                     +------------------ StudyAgent ----------------+
  *                     |                                              |
- *            model reply via env.LLM                active channel + expiry
+ *            model reply via env.LLM                private DM + expiry
  *                                                                 |
  *                                                       outbound Discord Gateway
  *
@@ -21,11 +21,10 @@
  * The run ID connects ingress, model, and Discord delivery logs without
  * recording raw prompts or Discord tokens.
  *
- * One Gateway connection follows the latest authorized study channel.
- * Moving channels creates a new lease without opening another socket.
+ * One Gateway connection belongs to one owner DM session.
  * The scheduler job and model replies only act on their original lease.
  * An owner message can extend the lease until the expiry job closes it.
- * No socket is recreated on eviction; the next slash command wakes it.
+ * After eviction, /chat, /study or Start studying can wake it.
  * See gateway.ts for heartbeats, filtering, and reconnects.
  *
  *   /study -> one unanswered question on the lease -> next owner message
@@ -36,7 +35,7 @@
  *   set -> Preview / Practice only: same candidates, no regeneration
  *       -> Add all / Remember this: current signed selection -> SQLite
  *
- * Moving or closing discards unanswered questions. Once answered, the
+ * Closing discards unanswered questions. Once answered, the
  * pending rating lives in SQLite and does not need a connected Gateway.
  *
  *   /repo -> Repositories -> GitHub snapshot -> SQLite full-text index
@@ -52,7 +51,7 @@
 
 import { Agent } from "agents";
 import { handleDiscord, postChannelReply, type ReminderCommand, type ReviewRating, type StudyAction } from "./discord";
-import { DiscordGateway, type StudyChannel } from "./gateway";
+import { DiscordGateway } from "./gateway";
 import { generateStudyReply, practiceFeedback, type Practice } from "./model";
 import { sendReminder } from "./reminder-dm";
 import { nextReminder, reminderDay } from "./reminder-time";
@@ -62,7 +61,8 @@ import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, 
 type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
 type Reminder = { owner: string; version: string; time: string; zone: string; job: string; next: number };
 type Candidate = Practice & { id: string };
-type ChannelSession = StudyChannel & {
+type ChannelSession = {
+  channelId: string;
   id: string;
   openedAt: number;
   deadline: number;
@@ -121,29 +121,28 @@ export class StudyAgent extends Agent<StudyEnv> {
     return this.#repos.run(action, name, runId, interactionId, expiresAt);
   }
 
-  /** Keep one unanswered card on this lease, never on a replacement channel. */
-  async study(target: StudyChannel, runId: string) {
-    const warning = await this.wakeGateway(target, runId);
-    if (warning) return warning;
-
+  /** Both /study and the reminder button select from the current due cards. */
+  async study(channelId: string, runId: string) {
+    const waking = this.wakeGateway(channelId, runId);
     const session = this.#session;
-    if (!session || session.guildId !== target.guildId || session.channelId !== target.channelId) {
-      return "The channel session changed. Run /study again.";
-    }
+    const warning = await waking;
+    if (warning) return warning;
+    if (!session || session !== this.#session) return "The DM session closed. Run /study again.";
 
     if (!session.question) {
       const card = get_due_cards(this.ctx.storage.sql);
       if (card) session.question = { ...card, selectedAt: Date.now() };
     }
     console.log({ event: "study.question", runId, due: !!session.question });
-    if (!session.question) return "No cards are due. Use /status to check the channel session.";
+    if (!session.question) return { sessionId: session.id, content: "No cards are due." };
 
     const notice = session.practice ? "Practice ended. This is a scheduled review.\n\n" : "";
     session.practice = undefined;
     session.set = undefined;
     session.latestChat = undefined;
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected before answering. ";
-    return `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Answer in this channel. Your answer and feedback will be visible here.`;
+    const content = `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Reply here with your answer.`;
+    return { sessionId: session.id, content };
   }
 
   /** Apply a signed owner rating without waking or extending the channel. */
@@ -155,25 +154,25 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Bind a potential practice request to the exact lease that started the turn. */
-  async chat(prompt: string, runId: string, target?: StudyChannel) {
+  async chat(prompt: string, runId: string, channelId: string) {
     // wakeGateway installs the lease synchronously, before its scheduling await.
-    const waking = target ? this.wakeGateway(target, runId) : null;
-    const session = target && this.#session?.guildId === target.guildId && this.#session.channelId === target.channelId
-      ? this.#session : undefined;
-    if (session) session.latestChat = runId;
+    const waking = this.wakeGateway(channelId, runId);
+    const session = this.#session;
+    if (session?.channelId === channelId) session.latestChat = runId;
     const warning = await waking;
-    if (!warning && session !== undefined && session !== this.#session) {
-      return "Channel session changed. Ask again in the active channel.";
-    }
+    if (warning) return warning;
+    if (!session || session !== this.#session) return "DM session closed. Run /chat again.";
     const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql);
-    if (typeof reply === "string") return warning ? `${warning}\n\n${reply}` : reply;
-    if (!session || warning) return warning ?? "Start practice with /chat in a server channel.";
-    if (session.question) return "Answer your scheduled review in this channel before starting practice.";
+    if (session !== this.#session) return "DM session closed. Run /chat again.";
+    if (typeof reply === "string") return { sessionId: session.id, content: reply };
+    if (session.question) return { sessionId: session.id, content: "Answer your scheduled review before starting practice." };
     expireDelivery(session);
-    if (session.practice && session.practice.phase !== "answered") return "Finish the current practice question first.";
-    if (this.#session !== session || session.latestChat !== runId) return "The practice session changed. Ask again.";
+    if (session.practice && session.practice.phase !== "answered") {
+      return { sessionId: session.id, content: "Finish the current practice question first." };
+    }
+    if (session.latestChat !== runId) return { sessionId: session.id, content: "The practice session changed. Ask again." };
     if (Array.isArray(reply)) {
-      if (!reply.every(item => this.#allowed(item))) return "A source was removed. Ask again.";
+      if (!reply.every(item => this.#allowed(item))) return { sessionId: session.id, content: "A source was removed. Ask again." };
       const items = reply.map(item => ({ ...item, id: crypto.randomUUID() }));
       const id = crypto.randomUUID();
       session.practice = undefined;
@@ -197,8 +196,13 @@ export class StudyAgent extends Agent<StudyEnv> {
     }
     session.practice = { ...item, phase: "delivering", selectedAt: Date.now() };
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected. ";
-    const content = `${item.question}\n\n[Source](<${item.url}>)\n${wait}Answer in this channel. Your answer and feedback will be visible here.`;
+    const content = `${item.question}\n\n[Source](<${item.url}>)\n${wait}Reply here with your answer.`;
     return { content, practiceId: item.id };
+  }
+
+  /** Closing and reopening the same DM invalidates outstanding interaction replies. */
+  canDeliverSession(sessionId: string) {
+    return this.#session?.id === sessionId;
   }
 
   /** Each opaque ID belongs to exactly one question on one channel lease. */
@@ -231,10 +235,10 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Resolve signed controls against the live selection; button data never supplies card text. */
-  studyAction(target: StudyChannel, id: string, action: StudyAction, runId: string) {
+  studyAction(channelId: string, id: string, action: StudyAction, runId: string) {
     const session = this.#session;
     const stale = "This question or study set is no longer active.";
-    if (!session || session.channelId !== target.channelId || session.guildId !== target.guildId) return stale;
+    if (!session || session.channelId !== channelId) return stale;
     if (action === "next" || action === "remember") {
       const item = session.practice;
       if (item?.id !== id || item.phase !== "answered" || !this.#allowed(item)) return stale;
@@ -300,56 +304,46 @@ export class StudyAgent extends Agent<StudyEnv> {
     return this.#offer(session, runId, { ...reply, id: crypto.randomUUID() });
   }
 
-  /** Wake or move the active channel; return a warning only on failure. */
-  async wakeGateway(target: StudyChannel, runId: string): Promise<string | null> {
-    const previous = this.#session;
-    if (previous?.guildId === target.guildId && previous.channelId === target.channelId) return null;
+  /** Reuse the owner's open DM without extending the idle deadline. */
+  async wakeGateway(channelId: string, runId: string): Promise<string | null> {
+    if (this.#session) return this.#session.channelId === channelId ? null : "Run /sleep before reopening chat.";
 
     const { DISCORD_BOT_TOKEN: token, DISCORD_OWNER_ID: ownerId } = this.env;
-    if (!token || !ownerId) return "Channel sessions need the Discord bot token and owner ID.";
+    if (!token || !ownerId) return "DM sessions need the Discord bot token and owner ID.";
 
-    // Switch the filter immediately; the new expiry replaces the old job.
     const openedAt = Date.now();
     const session: ChannelSession = {
-      ...target,
+      channelId,
       id: crypto.randomUUID(),
       openedAt,
       deadline: openedAt + idleMs,
-      scheduleId: previous?.scheduleId,
     };
     this.#session = session;
-    console.log({ event: previous ? "gateway.move" : "gateway.wake", runId, sessionId: session.id });
+    console.log({ event: "gateway.wake", runId, sessionId: session.id });
 
     try {
-      if (!(await this.#armExpiry(session, runId))) return "Could not schedule the channel session timeout.";
-      if (this.#session !== session) return "The channel session moved or closed before it was ready.";
-
-      // An open or reconnecting socket already follows the latest channel.
-      if (!this.#gateway) this.#connectGateway(token, ownerId, runId);
+      if (!(await this.#armExpiry(session, runId))) return "Could not schedule the DM session timeout.";
+      if (this.#session !== session) return "The DM session closed before it was ready.";
+      this.#connectGateway(session, token, ownerId, runId);
       return null;
     } catch {
       await this.#endSession(session, "wake_failed", runId);
-      return "Could not start the channel session. You can still use /chat.";
+      return "Could not start the DM session. Try again later.";
     }
   }
 
-  /** Start one socket with callbacks that follow the current channel lease. */
-  #connectGateway(token: string, ownerId: string, runId: string) {
+  /** Bind this socket and its callbacks to one lease, including after reconnect. */
+  #connectGateway(session: ChannelSession, token: string, ownerId: string, runId: string) {
     const gateway = new DiscordGateway({
       token, ownerId, runId,
-      /** Get the active channel only for this connection. */
-      activeChannel: () => this.#gateway === gateway ? this.#session : undefined,
-      /** Capture the current lease before handing it to an async turn. */
+      channelId: session.channelId, openedAt: session.openedAt,
+      /** The turn checks its lease before processing and delivery. */
       onMessage: (prompt, writtenAt) => {
-        const session = this.#session;
-        if (this.#gateway === gateway && session) {
-          this.ctx.waitUntil(this.#answerInChannel(session, token, prompt, writtenAt));
-        }
+        this.ctx.waitUntil(this.#answerInChannel(session, token, prompt, writtenAt));
       },
       /** Close the current lease if this connection cannot recover. */
       onFailure: () => {
-        const session = this.#session;
-        if (this.#gateway === gateway && session) this.ctx.waitUntil(this.#endSession(session, "connection_failure", runId));
+        this.ctx.waitUntil(this.#endSession(session, "connection_failure", runId));
       },
     });
     this.#gateway = gateway;
@@ -455,10 +449,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     const session = this.#session;
     const state = this.#gateway?.state ?? "connecting";
     const channel = session
-      ? `Channel session: ${state} in <#${session.channelId}>. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
-      : "Channel session: asleep. Use /chat or /study in a server channel to wake it.";
+      ? `DM session: ${state}. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
+      : "DM session: asleep. Use /chat or /study to wake it.";
     const reminder = this.#reminder();
-    const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "channel expiry" :
+    const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "DM expiry" :
       reminder?.next ? "reminder check" : "none";
     const status = `${channel}\nDue cards: ${this.#due()}. ${this.#reminderStatus(reminder)} Next job: ${job}.`;
     const repos = this.#repos.status(1999 - status.length);
@@ -468,10 +462,10 @@ export class StudyAgent extends Agent<StudyEnv> {
   /** Close the live channel session without touching any other scheduled task. */
   async sleepGateway(runId: string) {
     const session = this.#session;
-    if (!session) return "The channel session is already asleep.";
+    if (!session) return "The DM session is already asleep.";
 
     await this.#endSession(session, "sleep", runId);
-    return "Channel session closed.";
+    return "DM session closed.";
   }
 
   /** Close only the matching session if its current idle deadline has passed. */
@@ -581,20 +575,20 @@ export class StudyAgent extends Agent<StudyEnv> {
         reply = result.error ?? "Try answering again.";
       }
     } else {
-      reply = feedback?.content ?? await this.chat(prompt, runId, session);
+      reply = feedback?.content ?? await this.chat(prompt, runId, session.channelId);
     }
     if (this.#session !== session) return;
 
     // Post only in the original channel, and only for its still-current lease.
     const content = typeof reply === "string" ? reply : reply.content;
-    const pending = typeof reply === "string" ? undefined : reply.practiceId;
+    const pending = typeof reply !== "string" && "practiceId" in reply ? reply.practiceId : undefined;
     const current = () => this.#session === session && (!pending || this.canDeliverPractice(pending)) &&
       (!nextId || session.practice?.id === nextId);
     if (!current()) return;
     let sent = false;
     try {
       const controls = nextId ? { id: nextId, proposal: false } :
-        typeof reply !== "string" && "proposal" in reply ? { id: reply.practiceId, proposal: true } : undefined;
+        pending && typeof reply !== "string" && "proposal" in reply ? { id: pending, proposal: true } : undefined;
       const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, controls);
       sent = status >= 200 && status < 300;
       if (sent) {

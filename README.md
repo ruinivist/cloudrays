@@ -1,6 +1,6 @@
 # Cloudrays
 
-A personal Discord study assistant on Cloudflare Workers Free.
+A personal study assistant that works only in your direct messages with the Discord bot. Runs on Cloudflare Workers Free.
 
 ## Review map
 
@@ -31,24 +31,25 @@ The tests use local SQLite and do not call Workers AI or Discord. The build is a
 
 ## Discord setup
 
-Use a Workers Free account with no payment method. Log in with `npx wrangler login`, then deploy with `npx wrangler deploy`. Set the Discord app's public key and your Discord user ID as Worker secrets:
+Use a Workers Free account with no payment method. Log in with `npx wrangler login`, then deploy with `npx wrangler deploy`. Set the Discord app's public key, your Discord user ID and the bot token as Worker secrets:
 
 ```sh
 npx wrangler secret put DISCORD_PUBLIC_KEY
 npx wrangler secret put DISCORD_OWNER_ID
+npx wrangler secret put DISCORD_BOT_TOKEN
 ```
 
-Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions` URL. Install the app where you plan to use it. Run `npm run register:discord` with `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` set in your shell. Keep the bot token out of Git and chat.
+Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions` URL. In the Discord Developer Portal, enable **User Install** only, with the `applications.commands` scope. Open the install link and choose **Add to My Apps**. No shared server or privileged Message Content Intent is needed.
 
-To enable free-text channel sessions, install the app in the server with the `bot` and `applications.commands` scopes. Set `DISCORD_BOT_TOKEN` on the Worker with `npx wrangler secret put DISCORD_BOT_TOKEN` and enable **Message Content Intent** on the app's **Bot** page. Grant **View Channel** and **Send Messages** where you want it to answer. In threads, sending requires **Send Messages in Threads** instead.
+Run `npm run register:discord` with `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` set in your shell. This updates all six commands for the bot DM only. Keep the bot token out of Git and chat.
 
-Run `/chat` or `/study` in a server channel. Once `/status` shows the Gateway is connected and the channel is active, send plain text there. The bot answers only the configured owner. Anyone who can read the channel can see those replies. Run either wake command in another channel to move the session, or `/sleep` to close it. After about ten idle minutes or after a deployment closes it, use a slash command to wake it again.
+Open the bot's DM and run `/chat` with a question or `/study` for due cards. Once `/status` shows the Gateway is connected, send ordinary text. Only the configured owner can use the bot. `/sleep` closes the connection. After about ten idle minutes or a deployment, wake it again with either command or the **Start studying** button. Ordinary messages alone cannot wake it.
 
 ## Study reviews
 
-`/study` shows a due question privately. Your next plain-text message in the active channel is your answer. **Anyone who can read the channel can see your answer, the reference answer and the rating buttons.** Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date privately.
+`/study` shows a due question. Your next plain-text DM is your answer. Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date.
 
-Repeat `/study` to see an unanswered question again. Moving or closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
+Repeat `/study` to see an unanswered question again. Closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
 
 `src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
 
@@ -56,15 +57,17 @@ Repeat `/study` to see an unanswered question again. Moving or closing the sessi
 
 Reminders are off by default. Allow direct messages from the bot and use `/schedule set time:19:00 timezone:Asia/Kolkata` to enable or change the daily check. Use a 24-hour time and a named time zone. `/schedule show` displays the setting. `/schedule off` stops future checks without changing your cards or closing chat.
 
-If enrolled cards are due, the bot DMs you the count and a reminder to run `/study` in a server channel. Otherwise it stays silent. Changing the time after a check takes effect the next local day, even if nothing was due. A new Discord owner must opt in separately. `/status` shows the current due count, next reminder check and next scheduled job. Neither the check nor the DM uses AI or needs an open chat.
+If enrolled cards are due, the bot DMs you the count and a **Start studying** button. Otherwise it stays silent. The button works like `/study`: it wakes chat and checks what's due when you click. Sending the reminder itself doesn't wake chat or use AI.
+
+Changing the time after a check takes effect the next local day, even if nothing was due. A new Discord owner must opt in separately. `/status` shows the current due count, next reminder check and next scheduled job.
 
 `src/reminder-time.ts` keeps the check at the same local time. When clocks jump forward past that time, the check runs at the first valid minute. When clocks repeat it, only the first occurrence counts. `src/index.ts` schedules the next check before attempting delivery. It reserves the local date in SQLite, and `src/reminder-dm.ts` reuses a Discord nonce for short retries. A blocked DM or a crash during delivery can cost that day's reminder rather than risk a duplicate.
 
 ## Temporary practice
 
-Ask `/chat` or write in the active channel: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Answer in the channel to get AI feedback. **Your answer, feedback and buttons are visible to everyone in the channel.** Only you can use **Remember this** to enroll that question or **Next question** to continue privately.
+Ask `/chat` or write in an open DM session: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Reply to get AI feedback. Use **Remember this** to enroll that question or **Next question** to continue.
 
-Practice never changes the review schedule. Moving channels, sleeping, or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
+Practice never changes the review schedule. Sleeping or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
 
 ## Study sets
 
@@ -78,7 +81,7 @@ Only the current selection is active. A new practice question or set replaces th
 
 ## GitHub notes
 
-Use a public GitHub repository whose default branch is `main`. Enter `owner/repo` in the `repo` field, not a URL. These owner-only commands reply privately and do not wake the channel.
+Use a public GitHub repository whose default branch is `main`. Enter `owner/repo` in the `repo` field, not a URL. These commands do not wake chat.
 
 | Command | Result |
 | --- | --- |
@@ -89,7 +92,7 @@ Use a public GitHub repository whose default branch is `main`. Enter `owner/repo
 
 `src/github.ts` checks repository metadata and resolves `main`. If the commit changed, it downloads one GitHub source archive pinned to that commit. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no GitHub credentials or AI.
 
-In an active channel, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted. These links and answers are visible to the channel.
+In an open DM session, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
 Chat allows three Workers AI calls in 18 seconds, with up to six lookups across the first two calls. Each search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 

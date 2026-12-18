@@ -1,7 +1,7 @@
 /*
  * Exercise the Gateway protocol without Discord or real time.
  *
- *   mock WebSocket -> Hello / READY / replay / channel message -> callbacks
+ *   mock WebSocket -> Hello / READY / replay / DM -> callbacks
  *   fake clock -----> heartbeat and reconnect timers
  *
  * Inspect outgoing frames and verify rejected traffic and stale sockets do
@@ -14,7 +14,7 @@ import { DiscordGateway } from "../src/gateway.ts";
 
 const official = "wss://gateway.discord.gg/?v=10&encoding=json";
 const message = {
-  type: 0, guild_id: "guild", channel_id: "study", author: { id: "owner" },
+  type: 0, channel_id: "dm", author: { id: "owner" },
   timestamp: "2026-12-12T12:00:01.000Z",
   content: "  Study this  ",
 };
@@ -25,7 +25,6 @@ function setup(t) {
   const prompts = [];
   const failures = [];
   const logs = [];
-  let channel = { guildId: "guild", channelId: "study", openedAt: Date.parse("2026-12-12T12:00:00Z") };
 
   /** Stand in for the native outbound WebSocket without dialing anything. */
   class Socket extends EventTarget {
@@ -87,8 +86,7 @@ function setup(t) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const gateway = new DiscordGateway({
     token: "test-token", ownerId: "owner", runId: "run",
-    /** Read the current channel without rebuilding the socket. */
-    activeChannel: () => channel,
+    channelId: "dm", openedAt: Date.parse("2026-12-12T12:00:00Z"),
     onMessage: (prompt) => prompts.push(prompt),
     onFailure: () => failures.push(true),
   });
@@ -96,19 +94,17 @@ function setup(t) {
   gateway.start();
   return {
     gateway, sockets, prompts, failures, logs, tick: (ms) => t.mock.timers.tick(ms),
-    /** Simulate the Agent choosing a different active channel. */
-    moveTo(next) { channel = next; },
   };
 }
 
-test("identifies for guild text and heartbeats with jitter, sequences and ACKs", (t) => {
+test("identifies for DMs only and heartbeats with jitter, sequences and ACKs", (t) => {
   const { gateway, sockets: [socket], tick } = setup(t);
   assert.equal(gateway.state, "connecting");
   assert.equal(socket.url, official);
   assert.deepEqual(socket.sent, []);
   socket.hello();
   assert.equal(socket.sent[0].op, 2);
-  assert.equal(socket.sent[0].d.intents, (1 << 9) | (1 << 15));
+  assert.equal(socket.sent[0].d.intents, 1 << 12);
   tick(499);
   assert.equal(socket.sent.length, 1);
   tick(1);
@@ -131,7 +127,7 @@ test("identifies for guild text and heartbeats with jitter, sequences and ACKs",
   assert.deepEqual(socket.closes, [4000]);
 });
 
-test("only accepts bounded owner text and replies in the active server channel", (t) => {
+test("only accepts bounded owner text and replies in the active DM", (t) => {
   const { sockets: [socket], prompts, logs } = setup(t);
   socket.hello();
   socket.dispatch("MESSAGE_CREATE", 0, message);
@@ -143,7 +139,7 @@ test("only accepts bounded owner text and replies in the active server channel",
     { author: { id: "owner", system: true } },
     { channel_id: "another-channel" },
     { guild_id: "another-guild" },
-    { guild_id: undefined },
+    { guild_id: null },
     { webhook_id: "webhook" },
     { type: 1 },
     { content: " \n " },
@@ -159,26 +155,14 @@ test("only accepts bounded owner text and replies in the active server channel",
   assert.doesNotMatch(JSON.stringify(logs), /test-token|Study this|session/);
 });
 
-test("a channel move changes the filter without reopening the Gateway", (t) => {
-  const { sockets, prompts, moveTo } = setup(t);
-  const [socket] = sockets;
+test("rejects DM text without a valid timestamp strictly after opening", (t) => {
+  const { sockets: [socket], prompts } = setup(t);
   socket.hello();
   socket.ready();
-  socket.dispatch("MESSAGE_CREATE", 2, message);
-
-  moveTo({ guildId: "guild", channelId: "next", openedAt: Date.parse("2026-12-12T12:00:02Z") });
-  socket.dispatch("MESSAGE_CREATE", 3, message);
-  socket.dispatch("MESSAGE_CREATE", 4, { ...message, channel_id: "next", content: "Older replay" });
-  socket.dispatch("MESSAGE_CREATE", 5, {
-    ...message, channel_id: "next", timestamp: "2026-12-12T12:00:02.000Z", content: "Same millisecond",
-  });
-  socket.dispatch("MESSAGE_CREATE", 6, {
-    ...message, channel_id: "next", timestamp: "2026-12-12T12:00:03.000Z", content: "New channel",
-  });
-
-  assert.deepEqual(prompts, ["Study this", "New channel"]);
-  assert.equal(sockets.length, 1);
-  assert.deepEqual(socket.closes, []);
+  for (const [i, timestamp] of [
+    undefined, "invalid", "2026-12-12T11:59:59Z", "2026-12-12T12:00:00Z",
+  ].entries()) socket.dispatch("MESSAGE_CREATE", i + 2, { ...message, timestamp });
+  assert.deepEqual(prompts, []);
 });
 
 test("resumes on a trusted host, accepts replay, and closes intentionally without further work", (t) => {

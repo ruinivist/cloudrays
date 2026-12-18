@@ -18,7 +18,9 @@ Use `wrangler.jsonc` as requested, with one SQLite migration for `StudyAgent`, t
 
 ### Gateway connection and scheduling
 
-Open a standard outbound Gateway WebSocket from `StudyAgent` when the owner runs `/study` or `/chat` in a server channel. Read the server and channel IDs from the signed slash interaction, and filter guild message events by both IDs and the configured owner before opening a model turn. Enable Discord's Message Content Intent for unmentioned text. Moving channels replaces the in-memory session but reuses the socket. Drop pending answers if their session was replaced. Handle protocol heartbeats and disconnects. Cancel the expiry job and stop the heartbeat on `/sleep` or expiry. `/status` reports the active channel and live socket state.
+Register global commands with User Install and BOT_DM only. Require a signed bot DM context and owner before dispatching commands or buttons. No server installation, channel switching or privileged Message Content Intent is needed. Route **Start studying** to `/study` using the current due state, not the reminder count.
+
+Open or reuse one outbound Gateway WebSocket from `StudyAgent` for `/chat` or study. Subscribe only to DIRECT_MESSAGES. Match the configured owner and signed DM channel ID before accepting text. Handle heartbeats and reconnect/resume. On `/sleep` or expiry, stop heartbeats, close the socket and suppress pending replies. `/status` reports session and socket state.
 
 Use the Agents SDK scheduler for the expiry and daily nudge jobs. It stores both deadlines and schedules the underlying DO alarm for the next job. The idle deadline makes a session eligible for closure; it does not block accepted channel messages while the session is open. The expiry callback rechecks the current session and deadline before closing the socket so an outdated callback cannot close a refreshed or replaced session. Compute the next nudge from the configured local time and time zone. Send nudges via Discord REST using a per-date delivery record and a stable Discord nonce for bounded retries. [Agents scheduling](https://developers.cloudflare.com/agents/agent-class/schedule-tasks/) · [Discord Gateway](https://docs.discord.com/developers/events/gateway) · [Discord Create Message](https://docs.discord.com/developers/resources/message#create-message)
 
@@ -45,7 +47,7 @@ owner practice request -> retrieve relevant passages -> AI questions and feedbac
 
 Index ordinary Markdown as written. Never run question generation during import. Use the bounded Workers AI turn to generate questions and reference answers on request. Attach links to the imported GitHub revision using the retrieved passages. If sources are missing or generation exceeds the free quota, explain why and leave the queue unchanged.
 
-Keep the proposed set and current practice question in the active channel session. Preview and practice use the same candidates. Route an answer to only one question at a time. Keep `/study` for due reviews and distinguish practice feedback from the four review ratings. Moving channels, sleeping, or expiring the session discards unconfirmed candidates.
+Keep the proposed set and current practice question in the DM session. Preview and practice use the same candidates. Route an answer to only one question at a time. Keep `/study` for due reviews and distinguish practice feedback from the four review ratings. Sleeping or expiring the session discards unconfirmed candidates.
 
 Use opaque button IDs to identify the proposed set or question. After signature and owner checks, resolve the ID against the current session and check that the sources are still allowed. Only the confirmation handler can enroll candidates. Insert the confirmed selection in one SQLite transaction, deduplicating by candidate ID. Never take card content from a button or give the model an enrollment or rating tool.
 

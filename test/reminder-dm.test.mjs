@@ -43,10 +43,16 @@ test("retries each endpoint once and reuses the mentionless daily message", asyn
     if (url === open) {
       assert.deepEqual(body, { recipient_id: owner });
     } else {
-      assert.match(body.content, /3 cards due.*\/study/);
-      assert.deepEqual(body.allowed_mentions, { parse: [] });
-      assert.equal(body.nonce, "cloudrays:2026-12-13");
-      assert.equal(body.enforce_nonce, true);
+      assert.deepEqual(body, {
+        content: "You have 3 cards due.",
+        components: [{
+          type: 1,
+          components: [{ type: 2, style: 1, custom_id: "start_studying", label: "Start studying" }],
+        }],
+        allowed_mentions: { parse: [] },
+        nonce: "cloudrays:2026-12-13",
+        enforce_nonce: true,
+      });
     }
   }
   assert.equal(calls[2].options.body, calls[3].options.body);

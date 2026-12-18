@@ -7,7 +7,7 @@
  *                     |                      |                   |
  *               HTTP requests           two lookups         real chat RPC
  *                     |                      |                   |
- *            404 / PONG / 401           one SQLite store    AI fallback
+ *            404 / PONG / 401           one SQLite store    missing bot token
  *
  * The test starts the real Worker and uses its production Durable Object
  * binding and SQLite migration. It drops only the AI binding because the
@@ -21,7 +21,7 @@
  * The first agent lookup creates a table and stores a value. The second
  * lookup independently resolves the agent and reads the value back. That
  * catches a lookup that accidentally chooses a different instance. The last
- * assertion calls the real agent method and checks the reply with AI absent.
+ * checks confirm that missing credentials leave the DM session asleep.
  * The test closes the local harness when it finishes.
  */
 
@@ -74,14 +74,12 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
   await first.exec("INSERT INTO scaffold_check VALUES (42)");
   assert.deepEqual(await (await storage()).exec("SELECT value FROM scaffold_check"), [{ value: 42 }]);
 
-  // Exercise the real RPC with no network AI binding.
+  // Missing bot credentials must stop a wake before model work.
   const agent = getStudyAgent(await worker.getEnv());
-  assert.equal(await agent.chat("test question", "local-test"), "Workers AI could not complete this request. Try again later.");
+  assert.match(await agent.chat("test question", "local-test", "234567890123456789"), /need the Discord bot token/);
 
   // Inspection and sleep do not open a session or need a bot token.
-  assert.match(await agent.gatewayStatus(), /Channel session: asleep/);
+  assert.match(await agent.gatewayStatus(), /DM session: asleep/);
   assert.match(await agent.sleepGateway("local-test"), /already asleep/);
-  const target = { guildId: "123456789012345678", channelId: "234567890123456789" };
-  assert.match(await agent.wakeGateway(target, "local-test"), /need the Discord bot token/);
-  assert.match(await agent.gatewayStatus(), /Channel session: asleep/);
+  assert.match(await agent.gatewayStatus(), /DM session: asleep/);
 });

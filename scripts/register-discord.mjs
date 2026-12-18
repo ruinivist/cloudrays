@@ -56,8 +56,8 @@ const commands = [
     }],
   },
   { name: "study", description: "Practice due study cards" },
-  { name: "status", description: "Check the study assistant's active channel" },
-  { name: "sleep", description: "Close the study assistant's channel session" },
+  { name: "status", description: "Check the study assistant's DM session" },
+  { name: "sleep", description: "Close the study assistant's DM session" },
   {
     name: "schedule",
     description: "Manage daily study reminders",
@@ -90,7 +90,11 @@ for (const command of commands) {
   const reply = await fetch(`https://discord.com/api/v10/applications/${DISCORD_APPLICATION_ID}/commands`, {
     method: "POST",
     headers: { Authorization: `Bot ${DISCORD_BOT_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(command),
+    body: JSON.stringify({
+      ...command,
+      contexts: [1], // BOT_DM
+      integration_types: [1], // USER_INSTALL
+    }),
     signal: AbortSignal.timeout(10_000),
   });
 

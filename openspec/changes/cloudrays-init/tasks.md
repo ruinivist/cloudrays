@@ -7,17 +7,20 @@
 - [x] 1.3 Use `createAI` for a single model call on an eligible prompt and return the result to Discord. Verify an owner can send a slash command with a prompt, receive a reply, and see a useful error when the model quota is exhausted.
 - [x] 1.4 Add correlated command and model logs and a basic owner-only status reply. Deploy on Workers Free and verify one slash command can be followed from ingress through the model to the Discord reply, with sensitive request content absent from logs.
 
-## 2. Wake-on-slash Gateway and expiry alarm
+## 2. Private DM Gateway and expiry alarm
 
-- [ ] 2.1 Open or reuse a Gateway socket when `/study` or `/chat` selects a server channel. Verify the deployed bot exchanges heartbeats and replies only to owner text in the selected channel. Move the session and check that the same connection accepts text in the new channel and drops old traffic and pending replies.
+- [x] 2.0 Restrict commands and buttons to the owner's bot DM with User Install only. Delete server routing, permissions, channel moves and obsolete tests. Check rejection of other contexts and use only DIRECT_MESSAGES.
+- [ ] 2.1 Verify the deployed bot without a shared server: `/study` and `/chat` open or reuse one socket, exchange heartbeats and reply only to owner DM text. Verify pending replies stop on closure.
 - [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
-- [ ] 2.3 Add Gateway state, active channel, and expiry to `/status` and connection events to the logs. Check status during a live session, run an active session beyond 15 minutes, and verify disconnect recovery and a new wake after closure.
+- [ ] 2.3 Check DM Gateway state and expiry in `/status` and connection events in logs during a live session. Run an active session beyond 15 minutes and verify disconnect recovery and a new wake after closure.
 
 ## 3. FSRS cards, four-button reviews, and daily nudges
 
 - [x] 3.1 Add SQLite cards and review state, test-only seeded cards, and `get_due_cards`. Verify `/study` selects a due card or reports none, repeats the unanswered card in the same session, and selects anew after closure without changing the unanswered card's due date. Verify an answer produces feedback with all four rating buttons.
 - [x] 3.2 Implement `record_fsrs_review` with `ts-fsrs` and bind it to authorized button clicks. Verify the saved rating and next due date match FSRS and that repeated, stale, and unauthorized clicks cannot apply a second update.
-- [x] 3.4 Implement `/schedule show`, `/schedule set`, `/schedule off`, the recurring due-card check, and Discord REST nudges. Verify reminders start off and disabling them stops future checks and DMs without changing the channel session or cards. Verify nudges count only enrolled cards, never temporary practice or proposed sets. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and changing or closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
+- [x] 3.4 Implement `/schedule show`, `/schedule set`, `/schedule off`, the recurring due-card check, and Discord REST nudges. Verify reminders start off and disabling them stops future checks and DMs without changing the DM session or cards. Verify nudges count only enrolled cards, never temporary practice or proposed sets. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
+- [x] 3.5 Add **Start studying** to reminder DMs and test signed owner clicks through the `/study` flow.
+- [ ] 3.6 Verify a delayed live reminder without mutual servers and start a review from its button while chat is asleep.
 
 ## 4. Public GitHub notes, FTS5, and web tools
 

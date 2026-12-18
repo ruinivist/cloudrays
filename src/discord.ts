@@ -14,9 +14,9 @@
  *           +-- signed PING ----------> PONG, no owner check
  *           |
  *           v
- *        owner check -----------------> non-owner gets a private denial
+ *        owner + bot DM check --------> private denial on failure
  *           |
- *           +-- slash command or rating -> private deferred reply
+ *           +-- slash command or button -> private deferred reply
  *                         |
  *                         +-- waitUntil -> StudyAgent -> PATCH original reply
  *
@@ -26,10 +26,10 @@
  * handleDiscord() parses it only after the check passes.
  *
  * PING just checks that Discord can reach us. For commands, handleDiscord()
- * checks the user ID so only the owner can run them.
+ * requires the signed owner identity and a one-to-one bot DM.
  *
- * Commands acknowledge without waiting for the Durable Object. /chat and
- * /study select the server channel from the signed interaction. /status
+ * Commands acknowledge without waiting for the Durable Object. /chat,
+ * /study and Start studying select the signed DM. /status
  * reads the current channel session and /sleep closes it. Study controls
  * use the signed channel and opaque ID, never a model-supplied answer.
  * Only owner clicks on Remember this or Add all can request enrollment.
@@ -49,7 +49,6 @@ import {
   MessageComponentTypes,
   verifyKey,
 } from "discord-interactions";
-import type { StudyChannel } from "./gateway";
 import { getStudyAgent } from "./study-agent-binding.ts";
 
 type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
@@ -68,10 +67,10 @@ type Interaction = {
   guild_id?: string;
   channel_id?: string;
   channel?: { id?: string; type?: number };
-  app_permissions?: string;
+  context?: number;
   token?: string;
   user?: { id?: string };
-  member?: { user?: { id?: string } };
+  member?: unknown;
   data?: {
     name?: string;
     options?: CommandOption[];
@@ -94,7 +93,7 @@ export type StudyAction = keyof typeof studyLabels;
 type StudyClick = { studyAction: StudyAction; id: string };
 type Preview = { content: string; previewId: string; embeds: { title: string; description: string }[] };
 
-/** Both private slash responses and public channel messages use identical opaque controls. */
+/** Both private slash responses and DM messages use identical opaque controls. */
 function studyButtons(id: string, proposal: boolean) {
   const actions: StudyAction[] = proposal ? ["all", "preview", "practice"] : ["remember", "next"];
   return [{
@@ -148,9 +147,11 @@ function reminderCommand(options?: CommandOption[]): ReminderCommand | undefined
   return { schedule, time, timezone };
 }
 
-/** Accept only opaque IDs and exact button actions emitted by postChannelReply. */
+/** Accept the exact wake button or an opaque practice or rating control. */
 function buttonClick(data: Interaction["data"]) {
   if (data?.component_type !== MessageComponentTypes.BUTTON || typeof data.custom_id !== "string") return;
+
+  if (data.custom_id === "start_studying") return "study" as const;
 
   const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):([A-Za-z]+)$/.exec(data.custom_id);
   if (!match) return;
@@ -208,25 +209,6 @@ function message(content: string) {
     type: InteractionResponseType.CHANNEL_MESSAGE_WITH_SOURCE,
     data: { content, flags: InteractionResponseFlags.EPHEMERAL, allowed_mentions: mentionless },
   });
-}
-
-/** Explain missing channel permissions without affecting private slash replies. */
-function channelPermissionWarning(interaction: Interaction) {
-  const value = interaction.app_permissions;
-  if (typeof value !== "string" || !/^\d{1,20}$/.test(value)) {
-    return "Could not verify Cloudrays' permissions in this channel.";
-  }
-
-  // Threads require a separate send permission from their parent channel.
-  const type = interaction.channel?.type;
-  const thread = type === 10 || type === 11 || type === 12;
-  const permissions = BigInt(value);
-  const administrator = 1n << 3n;
-  const required = (1n << 10n) | (thread ? 1n << 38n : 1n << 11n);
-  if ((permissions & administrator) !== 0n || (permissions & required) === required) return null;
-
-  const send = thread ? "Send Messages in Threads" : "Send Messages";
-  return `Cloudrays needs View Channel and ${send} to answer plain text here.`;
 }
 
 /** Update the original deferred reply, with at most one retry within the deadline. */
@@ -337,12 +319,23 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   if (interaction?.type === InteractionType.PING) return Response.json({ type: InteractionResponseType.PONG });
 
   // Owner check before command dispatch.
-  const caller = interaction?.member?.user?.id ?? interaction?.user?.id;
-  if (caller !== env.DISCORD_OWNER_ID) {
+  const caller = interaction?.user?.id;
+  if (!interaction || caller !== env.DISCORD_OWNER_ID) {
     console.warn({ event: "discord.not_owner", runId });
     return message("This command is only available to the owner.");
   }
-  if (interaction?.type !== InteractionType.APPLICATION_COMMAND && interaction?.type !== InteractionType.MESSAGE_COMPONENT) {
+
+  // Require both BOT_DM context and a one-to-one DM channel.
+  const channelId = interaction.channel?.id;
+  if (
+    interaction.context !== 1 || interaction.channel?.type !== 1 ||
+    typeof channelId !== "string" || !snowflake.test(channelId) ||
+    interaction.guild_id !== undefined || interaction.member !== undefined ||
+    (interaction.channel_id !== undefined && interaction.channel_id !== channelId)
+  ) {
+    return message("Use this interaction in a direct message with the bot.");
+  }
+  if (interaction.type !== InteractionType.APPLICATION_COMMAND && interaction.type !== InteractionType.MESSAGE_COMPONENT) {
     return message("This interaction is not supported.");
   }
 
@@ -386,15 +379,6 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     query = prompt.trim();
   }
 
-  // Trust the channel only as part of the signed server interaction.
-  const guildId = interaction.guild_id;
-  const channelId = interaction.channel?.id ?? interaction.channel_id;
-  const target: StudyChannel | undefined =
-    typeof guildId === "string" && snowflake.test(guildId) &&
-    typeof channelId === "string" && snowflake.test(channelId)
-      ? { guildId, channelId }
-      : undefined;
-
   // Discord identifiers for editing the original reply.
   const { application_id, token } = interaction;
   if (
@@ -412,23 +396,18 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   ctx.waitUntil((async () => {
     // A practice question stays inert until the private follow-up succeeds.
-    let reply: string | { content: string; practiceId: string; proposal?: boolean } | Preview;
+    let reply: string | { content: string; sessionId: string } | { content: string; practiceId: string; proposal?: boolean } | Preview;
     let agent: ReturnType<typeof getStudyAgent> | undefined;
     try {
       agent = getStudyAgent(env);
-      const noTarget = "Use this command in a server channel to start a channel session.";
 
       switch (command) {
-        case "chat": {
-          const warning = target ? channelPermissionWarning(interaction) : noTarget;
-          const answer = await agent.chat(query, runId, warning ? undefined : target);
-          reply = warning && typeof answer === "string" ? `${warning}\n\n${answer}` : answer;
+        case "chat":
+          reply = await agent.chat(query, runId, channelId);
           break;
-        }
-        case "study": {
-          reply = target ? channelPermissionWarning(interaction) ?? await agent.study(target, runId) : noTarget;
+        case "study":
+          reply = await agent.study(channelId, runId);
           break;
-        }
         case "status":
           reply = await agent.gatewayStatus();
           break;
@@ -441,7 +420,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
             break;
           }
           if ("studyAction" in command) {
-            reply = target ? await agent.studyAction(target, command.id, command.studyAction, runId) : noTarget;
+            reply = await agent.studyAction(channelId, command.id, command.studyAction, runId);
             break;
           }
           reply = "action" in command
@@ -459,6 +438,10 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       let status;
       if (typeof reply === "string") {
         status = await editReply(application_id, token, reply, deadline);
+      } else if ("sessionId" in reply) {
+        const { content, sessionId } = reply;
+        status = await editReply(application_id, token, content, deadline,
+          async () => await agent?.canDeliverSession(sessionId) ?? false);
       } else {
         const result = reply;
         const preview = "previewId" in result;

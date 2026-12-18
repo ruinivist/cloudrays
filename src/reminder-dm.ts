@@ -48,7 +48,11 @@ export async function sendReminder(
   }
 
   const message = await post(`/channels/${channel.id}/messages`, {
-    content: `You have ${count} ${count === 1 ? "card" : "cards"} due. Run /study to review.`,
+    content: `You have ${count} ${count === 1 ? "card" : "cards"} due.`,
+    components: [{
+      type: 1,
+      components: [{ type: 2, style: 1, custom_id: "start_studying", label: "Start studying" }],
+    }],
     allowed_mentions: { parse: [] },
     nonce: `cloudrays:${date}`,
     enforce_nonce: true,

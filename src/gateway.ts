@@ -1,14 +1,13 @@
 /*
  * Discord Gateway transport for one live StudyAgent session.
  *
- *   Hello -> Identify -> READY ------------> owner in active channel -> onMessage
+ *   Hello -> Identify -> READY ------------> owner in active DM -> onMessage
  *         \-> Resume ---> replay -> RESUMED -----/
  *   missed ACK / disconnect -> bounded reconnect -> onFailure if exhausted
  *   stop -> clear timers and close, without reconnect
  *
- * StudyAgent chooses the active server channel and owns expiry and replies.
- * The filter reads that choice for each message, so moving channels does
- * not restart the socket. This class never logs frame contents.
+ * StudyAgent owns expiry and replies. Reconnects retain the original DM
+ * and opening time. This class never logs frame contents.
  */
 
 const gatewayUrl = "wss://gateway.discord.gg/?v=10&encoding=json";
@@ -16,12 +15,11 @@ const handshakeMs = 15_000;
 const retryMs = 5_000;
 const maxRetries = 3;
 
-export type StudyChannel = { guildId: string; channelId: string };
-
 type Options = {
   token: string;
   ownerId: string;
-  activeChannel: () => (StudyChannel & { openedAt: number }) | undefined;
+  readonly channelId: string;
+  readonly openedAt: number;
   runId: string;
   onMessage: (prompt: string, writtenAt: number) => void;
   onFailure: () => void;
@@ -69,7 +67,7 @@ export class DiscordGateway {
 
   /** Capture the owner and callbacks for one connection. */
   constructor(options: Options) {
-    this.#options = options;
+    this.#options = { ...options };
   }
 
   /** Report the current transport state while the owner holds this instance. */
@@ -182,8 +180,7 @@ export class DiscordGateway {
         if (this.#session) {
           if (send(6, { token, session_id: this.#session.id, seq: this.#session.sequence })) phase = "resume";
         } else {
-          // Receive guild messages and access unmentioned plain text.
-          const intents = (1 << 9) | (1 << 15);
+          const intents = 1 << 12; // DIRECT_MESSAGES
           if (send(2, { token, intents, properties: { os: "cloudflare", browser: "cloudrays", device: "cloudrays" } })) phase = "identify";
         }
         return;
@@ -222,19 +219,18 @@ export class DiscordGateway {
     });
   }
 
-  /** Forward the owner's plain text and replies in the active server channel. */
+  /** Forward the owner's plain text and replies in the active DM. */
   #message(message: Record<string, unknown>) {
     const author = record(message.author);
-    const { ownerId, activeChannel, onMessage } = this.#options;
-    const target = activeChannel();
+    const { ownerId, channelId, openedAt, onMessage } = this.#options;
     const content = message.content;
     const writtenAt = typeof message.timestamp === "string" ? Date.parse(message.timestamp) : NaN;
 
     // Replayed messages must belong to the current channel lease too.
     if (
       (message.type !== 0 && message.type !== 19) ||
-      !target || message.channel_id !== target.channelId || message.guild_id !== target.guildId ||
-      !Number.isFinite(writtenAt) || writtenAt <= target.openedAt ||
+      message.channel_id !== channelId || message.guild_id !== undefined ||
+      !Number.isFinite(writtenAt) || writtenAt <= openedAt ||
       message.webhook_id !== undefined || message.system === true || author?.id !== ownerId ||
       author.bot === true || author.system === true ||
       typeof content !== "string" || content.length > 1000

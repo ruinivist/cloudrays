@@ -46,14 +46,14 @@ test("only a current rating commits the FSRS card and review together", { timeou
   await (await sessionAgent(t)).checkRatings();
 });
 
-test("moving reuses the socket and suppresses pending and future old-channel replies", { timeout: 15_000 }, async (t) => {
-  await (await sessionAgent(t)).checkMove();
+test("repeat wakes reuse the socket and sleep suppresses pending replies across DM sessions", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkPendingReply();
 });
 
 test("a late owner message beats delayed expiry, but only a new wake reopens a closed lease", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkExpiry();
 });
 
-test("a Gateway reconnect resumes the same channel without resetting expiry", { timeout: 15_000 }, async (t) => {
+test("a Gateway reconnect resumes the same DM without resetting expiry", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkResume();
 });
