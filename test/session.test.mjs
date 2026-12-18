@@ -46,6 +46,10 @@ test("only a current rating commits the FSRS card and review together", { timeou
   await (await sessionAgent(t)).checkRatings();
 });
 
+test("slash commands refresh the timer without replacing the pending review", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkCommandWake();
+});
+
 test("repeat wakes reuse the socket and sleep suppresses pending replies across DM sessions", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkPendingReply();
 });

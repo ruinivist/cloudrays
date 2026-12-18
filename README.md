@@ -43,7 +43,9 @@ Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions`
 
 Run `npm run register:discord` with `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` set in your shell. This updates all six commands for the bot DM only. Keep the bot token out of Git and chat.
 
-Open the bot's DM and run `/chat` with a question or `/study` for due cards. Once `/status` shows the Gateway is connected, send ordinary text. Only the configured owner can use the bot. `/sleep` closes the connection. After about ten idle minutes or a deployment, wake it again with either command or the **Start studying** button. Ordinary messages alone cannot wake it.
+In the bot's DM, **any slash command except `/sleep` wakes chat**. For example, after `/repo add` you can type “Quiz me on my notes” without running `/chat` first. Only the configured owner can use the bot.
+
+Each command, **Start studying** click or accepted text message restarts the ten-minute idle timer. `/status` refreshes the timer and shows the connection state and new cutoff. If it's still connecting, wait until connected before sending ordinary text. `/sleep` closes chat immediately. Ordinary messages alone cannot wake it.
 
 ## Study reviews
 
@@ -81,7 +83,7 @@ Only the current selection is active. A new practice question or set replaces th
 
 ## GitHub notes
 
-Cloudrays accepts public and private repositories owned by `ruinivist` with `main` as the default branch. Enter `ruinivist/repo` in the `repo` field, not a URL. These commands do not wake chat.
+Cloudrays accepts public and private repositories owned by `ruinivist` with `main` as the default branch. Enter `ruinivist/repo` in the `repo` field, not a URL. Repository and schedule commands still work if chat cannot connect.
 
 Create a fine-grained GitHub personal access token for `ruinivist` with **Contents: Read-only** and **Metadata: Read-only**. Select only the repositories you need. Set the Worker secret once, and repeat when rotating the token:
 

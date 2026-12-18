@@ -40,7 +40,12 @@ cloudrays SHALL register global commands for User Install and BOT_DM only. It SH
 - **THEN** cloudrays leaves the session deadline unchanged and starts no model turn
 
 ### Requirement: Wake on explicit owner action
-Only `/study`, `/chat` or **Start studying** SHALL open or reuse the single DM Gateway connection. The session SHALL use a soft ten-minute idle timeout, measured from opening or the last accepted owner text. `/sleep` SHALL close the session and cancel its expiry job.
+Every accepted owner slash command except `/sleep` SHALL open or reuse the single DM Gateway connection. **Start studying** SHALL do the same; other buttons SHALL NOT wake or refresh chat. The soft ten-minute idle timeout SHALL restart on each wake action and each accepted owner text. `/sleep` SHALL close the session and cancel its expiry job without first opening it.
+
+#### Scenario: Owner runs a management command
+- **WHEN** the owner runs `/status`, any `/repo` subcommand or any `/schedule` subcommand
+- **THEN** cloudrays opens or refreshes chat without starting a model turn or clearing pending questions
+- **AND** if chat cannot start, cloudrays still runs the command and reports the wake failure
 
 #### Scenario: Owner continues a session
 - **WHEN** the owner sends text in the active DM
@@ -74,7 +79,7 @@ cloudrays SHALL correlate structured events for Discord, scheduled jobs, model s
 
 #### Scenario: Owner inspects an active session
 - **WHEN** the owner invokes `/status` while the Gateway is connected
-- **THEN** cloudrays reports the DM session and schedule state without changing the expiry deadline
+- **THEN** cloudrays reports the DM session and schedule state with the refreshed idle deadline
 
 #### Scenario: Owner investigates a reply
 - **WHEN** a tool-enabled model turn completes or fails

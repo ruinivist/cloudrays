@@ -10,15 +10,16 @@
 ## 2. Private DM Gateway and expiry alarm
 
 - [x] 2.0 Restrict commands and buttons to the owner's bot DM with User Install only. Delete server routing, permissions, channel moves and obsolete tests. Check rejection of other contexts and use only DIRECT_MESSAGES.
-- [ ] 2.1 Verify the deployed bot without a shared server: `/study` and `/chat` open or reuse one socket, exchange heartbeats and reply only to owner DM text. Verify pending replies stop on closure.
+- [ ] 2.1 Verify the deployed bot without a shared server: every slash command except `/sleep` opens or refreshes one socket. Verify heartbeats, owner-only DM text and suppression of pending replies on closure.
 - [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
 - [ ] 2.3 Check DM Gateway state and expiry in `/status` and connection events in logs during a live session. Run an active session beyond 15 minutes and verify disconnect recovery and a new wake after closure.
+- [x] 2.4 Wake or refresh chat on every accepted owner slash command except `/sleep`. Test routing, timer extension, socket reuse, and continued management operations after wake failure.
 
 ## 3. FSRS cards, four-button reviews, and daily nudges
 
 - [x] 3.1 Add SQLite cards and review state, test-only seeded cards, and `get_due_cards`. Verify `/study` selects a due card or reports none, repeats the unanswered card in the same session, and selects anew after closure without changing the unanswered card's due date. Verify an answer produces feedback with all four rating buttons.
 - [x] 3.2 Implement `record_fsrs_review` with `ts-fsrs` and bind it to authorized button clicks. Verify the saved rating and next due date match FSRS and that repeated, stale, and unauthorized clicks cannot apply a second update.
-- [x] 3.4 Implement `/schedule show`, `/schedule set`, `/schedule off`, the recurring due-card check, and Discord REST nudges. Verify reminders start off and disabling them stops future checks and DMs without changing the DM session or cards. Verify nudges count only enrolled cards, never temporary practice or proposed sets. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
+- [x] 3.4 Implement `/schedule show`, `/schedule set`, `/schedule off`, the recurring due-card check, and Discord REST nudges. Verify reminders start off and disabling them stops future checks and DMs without closing chat or changing cards. Verify nudges count only enrolled cards, never temporary practice or proposed sets. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
 - [x] 3.5 Add **Start studying** to reminder DMs and test signed owner clicks through the `/study` flow.
 - [ ] 3.6 Verify a delayed live reminder without mutual servers and start a review from its button while chat is asleep.
 

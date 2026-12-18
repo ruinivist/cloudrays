@@ -23,8 +23,8 @@
  *
  * One Gateway connection belongs to one owner DM session.
  * The scheduler job and model replies only act on their original lease.
- * An owner message can extend the lease until the expiry job closes it.
- * After eviction, /chat, /study or Start studying can wake it.
+ * Owner text refreshes an open lease. Every slash command except /sleep
+ * and the Start studying button can also open one after eviction.
  * See gateway.ts for heartbeats, filtering, and reconnects.
  *
  *   /study -> one unanswered question on the lease -> next owner message
@@ -116,7 +116,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     `);
   }
 
-  /** Manage the owner's manual GitHub imports without starting a session. */
+  /** Keep manual GitHub imports independent of Gateway availability. */
   repo(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number) {
     return this.#repos.run(action, name, runId, interactionId, expiresAt, this.env.GITHUB_TOKEN);
   }
@@ -304,27 +304,25 @@ export class StudyAgent extends Agent<StudyEnv> {
     return this.#offer(session, runId, { ...reply, id: crypto.randomUUID() });
   }
 
-  /** Reuse the owner's open DM without extending the idle deadline. */
+  /** Refresh the current DM in place, or connect once for a new lease. */
   async wakeGateway(channelId: string, runId: string): Promise<string | null> {
-    if (this.#session) return this.#session.channelId === channelId ? null : "Run /sleep before reopening chat.";
-
     const { DISCORD_BOT_TOKEN: token, DISCORD_OWNER_ID: ownerId } = this.env;
     if (!token || !ownerId) return "DM sessions need the Discord bot token and owner ID.";
 
-    const openedAt = Date.now();
-    const session: ChannelSession = {
-      channelId,
-      id: crypto.randomUUID(),
-      openedAt,
-      deadline: openedAt + idleMs,
-    };
-    this.#session = session;
-    console.log({ event: "gateway.wake", runId, sessionId: session.id });
+    const now = Date.now();
+    if (this.#session) {
+      if (this.#session.channelId !== channelId) return "Run /sleep before reopening chat.";
+      this.#session.deadline = now + idleMs;
+    } else {
+      this.#session = { channelId, id: crypto.randomUUID(), openedAt: now, deadline: now + idleMs };
+      console.log({ event: "gateway.wake", runId, sessionId: this.#session.id });
+    }
+    const session = this.#session;
 
     try {
       if (!(await this.#armExpiry(session, runId))) return "Could not schedule the DM session timeout.";
       if (this.#session !== session) return "The DM session closed before it was ready.";
-      this.#connectGateway(session, token, ownerId, runId);
+      if (!this.#gateway) this.#connectGateway(session, token, ownerId, runId);
       return null;
     } catch {
       await this.#endSession(session, "wake_failed", runId);
@@ -444,13 +442,13 @@ export class StudyAgent extends Agent<StudyEnv> {
     console.log({ event: "reminder.delivery", runId, day, outcome });
   }
 
-  /** Report both schedules and latest sync results without waking or extending chat. */
+  /** Read the schedules after the slash handler's wake attempt. */
   gatewayStatus() {
     const session = this.#session;
     const state = this.#gateway?.state ?? "connecting";
     const channel = session
       ? `DM session: ${state}. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
-      : "DM session: asleep. Use /chat or /study to wake it.";
+      : "DM session: asleep. Any slash command except /sleep wakes chat.";
     const reminder = this.#reminder();
     const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "DM expiry" :
       reminder?.next ? "reminder check" : "none";
@@ -532,9 +530,7 @@ export class StudyAgent extends Agent<StudyEnv> {
   async #answerInChannel(session: ChannelSession, token: string, prompt: string, writtenAt: number) {
     if (this.#session !== session) return;
 
-    // An accepted message may win the race against a delayed expiry job.
     const runId = crypto.randomUUID();
-    session.deadline = Date.now() + idleMs;
     console.log({ event: "gateway.owner_message", runId, sessionId: session.id });
 
     // A replay from before selection is chat. Claim a real answer before yielding.
@@ -554,7 +550,9 @@ export class StudyAgent extends Agent<StudyEnv> {
       }
     }
 
-    if (!(await this.#armExpiry(session, runId)) || this.#session !== session) return;
+    // Ordinary text refreshes through chat below. Answers bypass chat.
+    if ((practicing || feedback) && await this.wakeGateway(session.channelId, runId)) return;
+    if (this.#session !== session) return;
 
     let reply;
     let nextId: string | undefined;

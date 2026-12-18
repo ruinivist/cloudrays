@@ -28,13 +28,13 @@
  * PING just checks that Discord can reach us. For commands, handleDiscord()
  * requires the signed owner identity and a one-to-one bot DM.
  *
- * Commands acknowledge without waiting for the Durable Object. /chat,
- * /study and Start studying select the signed DM. /status
- * reads the current channel session and /sleep closes it. Study controls
+ * Commands acknowledge without waiting for the Durable Object. All slash
+ * commands except /sleep wake the signed DM. /chat and /study bind their
+ * replies to the lease; management commands also work offline. Study controls
  * use the signed channel and opaque ID, never a model-supplied answer.
  * Only owner clicks on Remember this or Add all can request enrollment.
- * Confirm private question delivery before routing any answers. Rating buttons,
- * /repo and /schedule commands route privately without waking a channel.
+ * Confirm private question delivery before routing any answers. Only the
+ * Start studying button wakes chat, through the same route as /study.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
  * editReply() puts the result in the same private Discord message.
  * For Gateway replies, StudyAgent passes the channel from that turn's
@@ -401,6 +401,19 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     try {
       agent = getStudyAgent(env);
 
+      // Chat and study wake inside their own RPC to capture the exact lease.
+      let warning: string | null = null;
+      if (interaction.type === InteractionType.APPLICATION_COMMAND &&
+          command !== "sleep" && command !== "chat" && command !== "study") {
+        try {
+          warning = await agent.wakeGateway(channelId, runId);
+        } catch {
+          // A thrown RPC can invalidate the stub for all subsequent calls.
+          agent = getStudyAgent(env);
+          warning = "Could not start DM chat. Try again later.";
+        }
+      }
+
       switch (command) {
         case "chat":
           reply = await agent.chat(query, runId, channelId);
@@ -427,6 +440,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
             ? await agent.repo(command.action, command.name, runId, command.id, verified.expiresAt)
             : await agent.rateReview(command.reviewId, command.label, runId);
       }
+      if (warning && typeof reply === "string") reply = `${warning}\n${reply}`;
     } catch {
       console.warn({ event: "discord.agent_unavailable", runId });
       reply = "The study agent could not complete this request. Try again later.";

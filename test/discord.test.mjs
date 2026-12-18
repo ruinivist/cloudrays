@@ -224,7 +224,7 @@ test("sleep and a fresh wake in the same DM cancel rate-limited chat and study r
   assert.deepEqual(canDeliverSession.mock.calls.map(call => call.result), [true, false, true, false, true, false]);
 });
 
-test("study wakes, status inspects, and sleep closes without starting a model turn", async (t) => {
+test("status wakes before inspection and sleep only closes, without starting a model turn", async (t) => {
   const commands = [];
   let background;
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
@@ -244,10 +244,12 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
           },
           /** The study question still belongs to the open DM. */
           canDeliverSession(id) { return id === "open"; },
-          /** Read the socket state without waking it. */
-          gatewayStatus() { commands.push("status"); return "Channel session: connected."; },
+          /** Record management wakes separately from study's own wake. */
+          wakeGateway(target) { commands.push(["wake", target]); return null; },
+          /** Read the refreshed socket state. */
+          gatewayStatus() { commands.push("status"); return "DM session: connected."; },
           /** Record a request to close the channel session. */
-          sleepGateway() { commands.push("sleep"); return "Channel session closed."; },
+          sleepGateway() { commands.push("sleep"); return "DM session closed."; },
         };
       },
     },
@@ -268,26 +270,27 @@ test("study wakes, status inspects, and sleep closes without starting a model tu
     await background;
   }
 
-  assert.deepEqual(commands, [["study", channelId], ["study", channelId], "status", "sleep"]);
+  assert.deepEqual(commands, [["study", channelId], ["study", channelId], ["wake", channelId], "status", "sleep"]);
   assert.deepEqual(
     fetch.mock.calls.map(({ arguments: [, init] }) => JSON.parse(init.body).content),
     [
       "A due card",
       "A due card",
-      "Channel session: connected.",
-      "Channel session closed.",
+      "DM session: connected.",
+      "DM session closed.",
     ],
   );
 });
 
-test("owner repo commands route exact arguments and edit only the private reply", async (t) => {
+test("owner repo commands wake chat and edit only the private reply", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  const wakeGateway = t.mock.fn(async () => null);
   const repo = t.mock.fn(async () => "Repository result");
   const env = {
     ...blocked,
     STUDY_AGENT: {
-      /** Expose no model or Gateway methods. */
-      getByName() { return { repo }; },
+      /** Expose no model methods. */
+      getByName() { return { repo, wakeGateway }; },
     },
   };
 
@@ -306,6 +309,7 @@ test("owner repo commands route exact arguments and edit only the private reply"
     await background;
 
     const args = repo.mock.calls.at(-1).arguments;
+    assert.deepEqual(wakeGateway.mock.calls.at(-1).arguments, [channelId, args[2]]);
     assert.equal(typeof args[2], "string");
     assert.deepEqual(args, [action, action === "list" ? "" : value, args[2], id, timestamp * 1000 + 300_000]);
     const [url, init] = fetch.mock.calls.at(-1).arguments;
@@ -314,6 +318,7 @@ test("owner repo commands route exact arguments and edit only the private reply"
     assert.deepEqual(JSON.parse(init.body), { content: "Repository result", allowed_mentions: { parse: [] } });
   }
   assert.equal(repo.mock.callCount(), 4);
+  assert.equal(wakeGateway.mock.callCount(), 4);
   assert.equal(fetch.mock.callCount(), 4);
 });
 
@@ -347,10 +352,11 @@ const timezone = { type: 3, name: "timezone", value: "America/New_York" };
 const set = { type: 1, name: "set", options: [timezone, time] };
 const schedule = { ...chat, id: "567890123456789012", data: { name: "schedule", options: [set] } };
 
-test("signed owner schedules defer privately and pass only reminder fields and signed metadata", async (t) => {
+test("all schedule commands wake chat and pass only reminder fields and signed metadata", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
   const reminders = t.mock.fn(async () => "Reminder result");
-  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ reminders }) } };
+  const wakeGateway = t.mock.fn(async () => null);
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ reminders, wakeGateway }) } };
   const timestamp = Math.floor(Date.now() / 1000) - 60;
 
   for (const sub of [{ type: 1, name: "show" }, set, { type: 1, name: "off", options: [] }]) {
@@ -364,6 +370,7 @@ test("signed owner schedules defer privately and pass only reminder fields and s
     await background;
 
     const args = reminders.mock.calls.at(-1).arguments;
+    assert.deepEqual(wakeGateway.mock.calls.at(-1).arguments, [channelId, args[3]]);
     const command = sub === set ? { schedule: "set", time: time.value, timezone: timezone.value } : { schedule: sub.name };
     assert.equal(typeof args[3], "string");
     assert.deepEqual(args, [command, schedule.id, timestamp * 1000 + 300_000, args[3], owner]);
@@ -373,7 +380,32 @@ test("signed owner schedules defer privately and pass only reminder fields and s
     assert.deepEqual(JSON.parse(init.body), { content: "Reminder result", allowed_mentions: { parse: [] } });
   }
   assert.equal(reminders.mock.callCount(), 3);
+  assert.equal(wakeGateway.mock.callCount(), 3);
   assert.equal(fetch.mock.callCount(), 3);
+});
+
+test("a wake failure does not block disabling reminders", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  const reminders = t.mock.fn(async () => "Reminders: off.");
+  const data = { name: "schedule", options: [{ name: "off", type: 1 }] };
+  for (const broken of [false, true]) {
+    const first = broken
+      ? { wakeGateway: async () => { throw new Error("private"); } }
+      : { wakeGateway: async () => "Chat unavailable.", reminders };
+    const stubs = [first, { reminders }];
+    const env = { ...blocked, STUDY_AGENT: { getByName: () => stubs.shift() } };
+    let background;
+    await handleDiscord(await signedRequest({ ...schedule, data }), env, {
+      /** Capture the deferred response. */
+      waitUntil(promise) { background = promise; },
+    });
+    await background;
+    assert.equal(stubs.length, broken ? 0 : 1);
+    const [, init] = fetch.mock.calls.at(-1).arguments;
+    const warning = broken ? "Could not start DM chat. Try again later." : "Chat unavailable.";
+    assert.equal(JSON.parse(init.body).content, `${warning}\nReminders: off.`);
+  }
+  assert.equal(reminders.mock.callCount(), 2);
 });
 
 test("non-owner and malformed schedules are denied privately before work", async () => {

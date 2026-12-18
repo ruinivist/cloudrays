@@ -84,17 +84,6 @@ export class StudyAgent extends ProductionAgent {
   turns = [];
   prompts = [];
 
-  /** Replace Workers AI with a controllable reply. */
-  async chat(prompt, runId, target) {
-    if (this.env.LLM) return super.chat(prompt, runId, target);
-    this.prompts.push(prompt);
-    if (this.pending) {
-      this.pending.started.resolve();
-      return this.pending.answer.promise;
-    }
-    return prompt;
-  }
-
   /** Exercise the actual AI adapter and SQLite tools through a Gateway message. */
   async checkNotes() {
     const socket = await this.startSession();
@@ -425,6 +414,17 @@ export class StudyAgent extends ProductionAgent {
     now ??= runtimeNow();
     assert.ok(now > 0);
     this.ctx.waitUntil = (turn) => this.turns.push(turn);
+    // Exercise real chat and expiry logic; stub only the provider.
+    this.env.LLM ??= {
+      run: async (_, input) => {
+        const prompt = input.messages.at(-1).content;
+        this.prompts.push(prompt);
+        this.pending?.started.resolve();
+        const content = this.pending ? await this.pending.answer.promise : prompt;
+        const message = { role: "assistant", content };
+        return Response.json({ choices: [{ index: 0, message, finish_reason: "stop" }] });
+      },
+    };
     assert.equal(await this.wakeGateway(channel, "wake"), null);
     const socket = sockets.at(-1);
     socket.receive({ op: 10, d: { heartbeat_interval: 60_000 } });
@@ -680,6 +680,29 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(sql.exec("SELECT * FROM reviews").toArray().length, 2);
   }
 
+  /** A management wake and /chat renew one lease without discarding the pending card. */
+  async checkCommandWake() {
+    const socket = await this.startSession();
+    this.seed("one");
+    const question = await this.study(channel, "study");
+    const first = await this.expiry();
+    now += 60_000;
+    const answer = await this.chat("hello", "chat", channel);
+    assert.equal(answer.content, "hello");
+    assert.equal(answer.sessionId, question.sessionId);
+    assert.equal((await this.expiry()).time, first.time + 60);
+
+    now += 60_000;
+    assert.equal(await this.wakeGateway(channel, "status"), null);
+    assert.ok(this.gatewayStatus().includes(`<t:${first.time + 120}:R>`));
+    assert.equal(sockets.length, 1);
+    socket.message(channel, "Paris");
+    await Promise.all(this.turns);
+    assert.match(posts.at(-1)[1], /Exact match/);
+    assert.equal((await this.expiry()).time, Math.ceil((now + 600_000) / 1000));
+    await this.sleepGateway("cleanup");
+  }
+
   /** A fresh wake in the same DM must not receive a previous session's answer. */
   async checkPendingReply() {
     const socket = await this.startSession();
@@ -690,9 +713,16 @@ export class StudyAgent extends ProductionAgent {
     await started.promise;
     const old = await this.expiry();
 
+    now += 60_000;
     assert.equal(await this.wakeGateway(channel, "repeat"), null);
     assert.equal(sockets.length, 1);
-    assert.deepEqual(await this.expiry(), old);
+    const refreshed = await this.expiry();
+    assert.equal(refreshed.payload, old.payload);
+    assert.equal(refreshed.time, old.time + 60);
+    assert.ok(this.gatewayStatus().includes(`<t:${refreshed.time}:R>`));
+    now = old.time * 1000;
+    await this.expireGateway(old.payload);
+    assert.equal(socket.readyState, 1);
     await this.sleepGateway("sleep");
     assert.equal(socket.readyState, 3);
     const fresh = await this.startSession();
@@ -752,7 +782,6 @@ export class StudyAgent extends ProductionAgent {
   async checkResume() {
     const socket = await this.startSession();
     const first = await this.expiry();
-    const before = this.gatewayStatus();
     now += 120_000;
     socket.receive({ op: 7 });
     assert.match(this.gatewayStatus(), /DM session: reconnecting/);
@@ -761,16 +790,17 @@ export class StudyAgent extends ProductionAgent {
     now += 1_000;
     this.seed("one");
     assert.match((await this.study(channel, "during reconnect")).content, /Question one/);
+    const renewed = await this.expiry();
+    assert.equal(renewed.time, first.time + 121);
+    assert.equal(renewed.payload, first.payload);
 
     const resumed = await reconnect.promise;
     resumed.receive({ op: 10, d: { heartbeat_interval: 60_000 } });
     assert.equal(resumed.sent[0], 6);
     resumed.dispatch("RESUMED", {});
-    // Neither the in-memory cutoff nor the persisted job should move.
-    assert.equal(this.gatewayStatus(), before.replace("Due cards: 0", "Due cards: 1"));
-    const resumedJob = await this.expiry();
-    assert.equal(resumedJob.time, first.time);
-    assert.equal(resumedJob.payload, first.payload);
+    // /study refreshed the lease, but resuming itself must not extend it again.
+    assert.ok(this.gatewayStatus().includes(`connected. Idle cutoff: <t:${renewed.time}:R>`));
+    assert.deepEqual(await this.expiry(), renewed);
 
     socket.message("study", "stale");
     resumed.message("study", "back", writtenAt);

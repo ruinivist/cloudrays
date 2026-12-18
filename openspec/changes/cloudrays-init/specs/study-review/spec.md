@@ -86,7 +86,7 @@ Daily reminders SHALL be off by default. The owner SHALL be able to view the sch
 #### Scenario: Reminders are off
 - **WHEN** the owner has never enabled reminders or has run `/schedule off`
 - **THEN** cloudrays reports reminders as off, schedules no daily check, and sends no reminder even if cards are due
-- **AND** disabling reminders leaves cards, review schedules, and the active DM session unchanged
+- **AND** `/schedule off` wakes or refreshes chat like other slash commands without changing cards or review schedules
 
 #### Scenario: Nudge with the Gateway asleep
 - **WHEN** the scheduled time arrives with cards due and the Gateway session closed
