@@ -4,11 +4,11 @@
  *   keywords -> quoted FTS5 terms -> short matches --+
  *   repo/path -> exact lookup -> focused passage ---+--> numbered sources
  *                                                       |
- *                                       Discord links to imported commits
+ *                                Discord links to imported commits and web pages
  *
  * Check the current allowlist and revision on every query. Never use model
- * text to build links. Bound work across parallel calls, and reserve space
- * for complete references before returning passages to the model.
+ * text to build links. Share the reference budget with verified web URLs.
+ * Only SQLite rows can populate passages for practice and enrollment.
  */
 
 import { jsonSchema, tool } from "ai";
@@ -22,6 +22,17 @@ export function noteTools(sql: SqlStorage) {
   let remaining = 6;
   let sourceChars = 0;
 
+  /** Number each verified URL once and reserve space for its complete link. */
+  function reference(url: string) {
+    let source = sources.get(url);
+    if (!source && sourceChars + url.length + 12 <= 1300) {
+      source = { id: sources.size + 1, passages: [] };
+      sources.set(url, source);
+      sourceChars += url.length + 12;
+    }
+    return source;
+  }
+
   /** Give the model only passages whose references fit the Discord reply. */
   function passages(rows: Passage[]) {
     const results = [];
@@ -29,13 +40,8 @@ export function noteTools(sql: SqlStorage) {
       const { repo, path, revision, text } = row;
       const encoded = path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
       const url = `https://github.com/${repo}/blob/${revision}/${encoded}`;
-      let source = sources.get(url);
-      if (!source) {
-        if (sourceChars + url.length + 12 > 1300) continue;
-        source = { id: sources.size + 1, passages: [] };
-        sources.set(url, source);
-        sourceChars += url.length + 12;
-      }
+      const source = reference(url);
+      if (!source) continue;
       source.passages.push(row);
       results.push({ source: source.id, repo, path, text });
     }
@@ -93,9 +99,9 @@ export function noteTools(sql: SqlStorage) {
   function cite(answer: string) {
     if (!sources.size) return answer;
     const links = Array.from(sources, ([url, { id }]) => `[${id}](<${url}>)`);
-    const footer = `\n\nNotes consulted: ${links.join(" ")}`;
+    const footer = `\n\nSources: ${links.join(" ")}`;
     return answer.slice(0, 2000 - footer.length) + footer;
   }
 
-  return { tools, sources, cite };
+  return { tools, sources, reference, cite };
 }

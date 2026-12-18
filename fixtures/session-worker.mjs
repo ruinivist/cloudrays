@@ -4,6 +4,7 @@
  *   fake socket -> Gateway -> StudyAgent -> real SQLite schedule
  *                                |
  *                 controlled chat or AI tools -> captured REST posts
+ *   mocked web search -> real monthly credit reservation -> bounded reply
  *   practice -> hidden reference -> feedback -> Next (no SQLite review)
  *   set -> preview or temporary practice -> signed selection -> due cards
  *   test-only cards -> owner answer -> captured buttons -> SQLite review
@@ -83,6 +84,43 @@ globalThis.WebSocket = class extends EventTarget {
 export class StudyAgent extends ProductionAgent {
   turns = [];
   prompts = [];
+
+  /** A failed last search still spends its reservation, but the next month can search. */
+  async checkSearchBudget() {
+    now = Date.parse("2032-01-31T23:58:00Z");
+    const sql = this.ctx.storage.sql;
+    sql.exec("INSERT INTO search_usage VALUES ('2032-01', 999)");
+    const requests = [];
+    globalThis.fetch = async (url, options) => {
+      requests.push([url, options.headers.Authorization === "Bearer fake-search"]);
+      if (requests.length === 1) return new Response(null, { status: 503 });
+      return Response.json({ results: [{ url: "https://developers.cloudflare.com/workers/", content: "Workers docs" }] });
+    };
+    this.env.LLM = {
+      /** Request a search, then summarize the result. */
+      async run(_, input) {
+        const search = input.messages.at(-1).role === "user";
+        const message = search ? {
+          role: "assistant", content: null, tool_calls: [{
+            type: "function", id: "lookup", function: { name: "web_search", arguments: '{"query":"Workers"}' },
+          }],
+        } : { role: "assistant", content: "Workers [1]." };
+        return Response.json({ choices: [{ index: 0, message, finish_reason: search ? "tool_calls" : "stop" }] });
+      },
+    };
+
+    assert.match((await this.chat("Search for Workers", "last", channel)).content, /search failed/);
+    assert.match((await this.chat("Search for Workers", "exhausted", channel)).content, /free search limit/);
+    assert.deepEqual(requests, [["https://api.tavily.com/search", true]]);
+    now += 120_000;
+    const result = await this.chat("Search for Workers", "new-month", channel);
+    assert.ok(result.content.includes("[1](<https://developers.cloudflare.com/workers/>)"));
+    assert.equal(requests.length, 2);
+    assert.deepEqual(sql.exec("SELECT * FROM search_usage ORDER BY month").toArray(), [
+      { month: "2032-01", attempts: 1000 }, { month: "2032-02", attempts: 1 },
+    ]);
+    await this.sleepGateway("cleanup");
+  }
 
   /** Exercise the actual AI adapter and SQLite tools through a Gateway message. */
   async checkNotes() {

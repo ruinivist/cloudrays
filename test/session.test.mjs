@@ -14,9 +14,9 @@ import { getStudyAgent } from "../src/study-agent-binding.ts";
 /** Start a local-only Worker with fake credentials and no AI binding. */
 async function sessionAgent(t) {
   const { ai, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
-  config.main = "./fixtures/session-worker.mjs";
-  config.vars = { DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token" };
-  const server = createTestHarness({ workers: [{ config }] });
+  config.main = "./session-worker.mjs";
+  config.vars = { DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token", TAVILY_API_KEY: "fake-search" };
+  const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
   return getStudyAgent(await server.getWorker().getEnv());
@@ -24,6 +24,10 @@ async function sessionAgent(t) {
 
 test("owner chat searches, reads and cites two current repositories", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkNotes();
+});
+
+test("Tavily attempts stop at the monthly free ceiling and reset in UTC", { timeout: 15_000 }, async (t) => {
+  await (await sessionAgent(t)).checkSearchBudget();
 });
 
 test("opt-in daily jobs survive sleep, deduplicate by date and stop on opt-out", { timeout: 15_000 }, async (t) => {

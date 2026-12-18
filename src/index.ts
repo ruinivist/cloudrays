@@ -58,7 +58,9 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
-type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string };
+type StudyEnv = Env & {
+  DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;
+};
 type Reminder = { owner: string; version: string; time: string; zone: string; job: string; next: number };
 type Candidate = Practice & { id: string };
 type ChannelSession = {
@@ -106,6 +108,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     initStudy(ctx.storage.sql);
     this.#repos = new Repositories(ctx.storage);
     ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS search_usage (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS reminder (
         singleton INTEGER PRIMARY KEY CHECK (singleton = 1), owner TEXT NOT NULL, version TEXT NOT NULL,
         time TEXT NOT NULL, zone TEXT NOT NULL, job TEXT NOT NULL, next INTEGER NOT NULL
@@ -162,7 +165,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     const warning = await waking;
     if (warning) return warning;
     if (!session || session !== this.#session) return "DM session closed. Run /chat again.";
-    const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql);
+    const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql, undefined, this.env.TAVILY_API_KEY);
     if (session !== this.#session) return "DM session closed. Run /chat again.";
     if (typeof reply === "string") return { sessionId: session.id, content: reply };
     if (session.question) return { sessionId: session.id, content: "Answer your scheduled review before starting practice." };

@@ -104,8 +104,18 @@ Paste the token at the prompt, never into Discord. A local `.env` does not confi
 
 In an open DM session, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
-Chat allows three Workers AI calls in 18 seconds, with up to six lookups across the first two calls. Each search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
+Chat allows three Workers AI calls in 18 seconds, with up to six note lookups across the first two calls. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
 The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes four. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
+
+## Web search and reading links
+
+Ask “Search the web for recent changes to QUIC” or “Compare https://www.rfc-editor.org/rfc/rfc9000.html with my networking notes.” No extra Discord command is needed. Numbered links identify the sources consulted. Only GitHub notes can ground practice questions and study sets.
+
+For search, use a [Tavily Free](https://docs.tavily.com/documentation/api-credits) account with **no payment method or pay-as-you-go**. Set `TAVILY_API_KEY` with `npx wrangler secret put TAVILY_API_KEY`. Reading a link does not require Tavily.
+
+`src/tools/web.ts` allows one Basic search per turn and returns up to three snippets. Cloudrays reserves at most 1,000 attempts per UTC month in SQLite, including failures. Tavily can enforce a lower remaining allowance if the account is used elsewhere. There are no retries or paid fallbacks. Search terms come from the first model step, before retrieved notes or pages are available. Don't put secrets in a search request or URL.
+
+`src/tools/page.ts` reads one link from your message or the current search results. It accepts public HTTP(S) DNS names on standard ports, checks up to three redirects and relies on [Workers' outbound IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/) at connection time. It rejects credentials, IP literals and local names. It reads at most 1 MiB of HTML or plain text and returns up to 8,000 UTF-8 bytes of cleaned text. It doesn't run page JavaScript. Search and page reads each have a five-second timeout within the chat deadline.
 
 If GitHub rate-limits the bot, retry later. A failed initial import needs another `/repo add`; an existing repository needs `/repo sync`.
