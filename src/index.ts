@@ -22,6 +22,7 @@
  * recording raw prompts or Discord tokens.
  *
  * One Gateway connection belongs to one owner DM session.
+ * Owner text and delivered replies stay on that lease, never in SQLite.
  * The scheduler job and model replies only act on their original lease.
  * Owner text refreshes an open lease. Every slash command except /sleep
  * and the Start studying button can also open one after eviction.
@@ -52,7 +53,7 @@
 import { Agent } from "agents";
 import { handleDiscord, postChannelReply, type ReminderCommand, type ReviewRating, type StudyAction } from "./discord";
 import { DiscordGateway } from "./gateway";
-import { generateStudyReply, practiceFeedback, type Practice } from "./model";
+import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice } from "./model";
 import { sendReminder } from "./reminder-dm";
 import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
@@ -68,6 +69,7 @@ type ChannelSession = {
   id: string;
   openedAt: number;
   deadline: number;
+  history: ChatMessage[];
   scheduleId?: string;
   expiryAttempt?: symbol;
   question?: Question & { selectedAt: number };
@@ -161,11 +163,17 @@ export class StudyAgent extends Agent<StudyEnv> {
     // wakeGateway installs the lease synchronously, before its scheduling await.
     const waking = this.wakeGateway(channelId, runId);
     const session = this.#session;
-    if (session?.channelId === channelId) session.latestChat = runId;
+    // Snapshot before yielding: overlapping turns see only messages already received.
+    const history = session?.history.slice();
+    if (session?.channelId === channelId) {
+      session.latestChat = runId;
+      session.history.push({ role: "user", content: prompt });
+    }
     const warning = await waking;
     if (warning) return warning;
     if (!session || session !== this.#session) return "DM session closed. Run /chat again.";
-    const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql, undefined, this.env.TAVILY_API_KEY);
+    const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql, undefined,
+      this.env.TAVILY_API_KEY, history);
     if (session !== this.#session) return "DM session closed. Run /chat again.";
     if (typeof reply === "string") return { sessionId: session.id, content: reply };
     if (session.question) return { sessionId: session.id, content: "Answer your scheduled review before starting practice." };
@@ -181,7 +189,7 @@ export class StudyAgent extends Agent<StudyEnv> {
       session.practice = undefined;
       session.set = { id, items, phase: "delivering", selectedAt: Date.now(), index: 0 };
       const content = `${describeSet(items).content}\nNothing saved yet. Preview privately or choose how to study.`;
-      return { content, practiceId: id, proposal: true as const };
+      return { content, sessionId: session.id, practiceId: id, proposal: true as const };
     }
     session.set = undefined;
     return this.#offer(session, runId, { ...reply, id: crypto.randomUUID() });
@@ -200,12 +208,18 @@ export class StudyAgent extends Agent<StudyEnv> {
     session.practice = { ...item, phase: "delivering", selectedAt: Date.now() };
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected. ";
     const content = `${item.question}\n\n[Source](<${item.url}>)\n${wait}Reply here with your answer.`;
-    return { content, practiceId: item.id };
+    return { content, sessionId: session.id, practiceId: item.id };
   }
 
   /** Closing and reopening the same DM invalidates outstanding interaction replies. */
   canDeliverSession(sessionId: string) {
     return this.#session?.id === sessionId;
+  }
+
+  /** Record only text Discord accepted for this exact lease, including its message limit. */
+  replyDelivered(sessionId: string, content: string) {
+    const session = this.#session;
+    if (session?.id === sessionId) session.history.push({ role: "assistant", content: content.slice(0, 2000) });
   }
 
   /** Each opaque ID belongs to exactly one question on one channel lease. */
@@ -317,7 +331,7 @@ export class StudyAgent extends Agent<StudyEnv> {
       if (this.#session.channelId !== channelId) return "Run /sleep before reopening chat.";
       this.#session.deadline = now + idleMs;
     } else {
-      this.#session = { channelId, id: crypto.randomUUID(), openedAt: now, deadline: now + idleMs };
+      this.#session = { channelId, id: crypto.randomUUID(), openedAt: now, deadline: now + idleMs, history: [] };
       console.log({ event: "gateway.wake", runId, sessionId: this.#session.id });
     }
     const session = this.#session;
@@ -554,7 +568,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     }
 
     // Ordinary text refreshes through chat below. Answers bypass chat.
-    if ((practicing || feedback) && await this.wakeGateway(session.channelId, runId)) return;
+    if (practicing || feedback) {
+      session.history.push({ role: "user", content: prompt });
+      if (await this.wakeGateway(session.channelId, runId)) return;
+    }
     if (this.#session !== session) return;
 
     let reply;
@@ -593,6 +610,7 @@ export class StudyAgent extends Agent<StudyEnv> {
       const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, controls);
       sent = status >= 200 && status < 300;
       if (sent) {
+        this.replyDelivered(session.id, content);
         console.log({ event: "gateway.channel_reply", runId, status });
       } else {
         console.warn({ event: "gateway.channel_reply_failed", runId, status });

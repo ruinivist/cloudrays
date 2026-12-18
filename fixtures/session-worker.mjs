@@ -263,6 +263,9 @@ export class StudyAgent extends ProductionAgent {
     assert.doesNotMatch(JSON.stringify(second), /hidden reference/);
     this.practiceDelivered(second.practiceId, false);
     assert.equal(await send("hello"), "Just chat.");
+    const visible = JSON.stringify(requests.at(-1).messages);
+    assert.match(visible, /Who votes\?.*a majority.*Correct: a majority/);
+    assert.doesNotMatch(visible, /hidden reference|Why a majority\?|majority votes/);
     assert.match(await this.studyAction(channel, id, "next", "stale"), /no longer active/);
 
     // Interleaving a newer turn must not allow the slow one to replace it.
@@ -309,10 +312,16 @@ export class StudyAgent extends ProductionAgent {
     assert.match((await this.study(channel, "due")).content, /Practice ended.*scheduled review/);
     assert.equal(this.canDeliverPractice(temporary.practiceId), false);
     this.practiceDelivered(temporary.practiceId, true);
+    this.replyDelivered(temporary.sessionId, temporary.content);
     fresh.message("study", "Paris");
     await Promise.all(this.turns);
     assert.match(posts.at(-1)[1], /Exact match/);
     assert.deepEqual(buttons.at(-1).map(b => b.label), ["Again", "Hard", "Good", "Easy"]);
+    responses.push("Recap.");
+    await this.chat("What did I just see?", "recap", channel);
+    const recap = requests.at(-1).messages.map(message => message.content);
+    assert.equal(recap.filter(text => text === temporary.content).length, 1);
+    assert.ok(recap.includes("Paris") && recap.includes(posts.at(-1)[1]));
     await this.sleepGateway("cleanup");
   }
 
@@ -456,6 +465,7 @@ export class StudyAgent extends ProductionAgent {
     this.env.LLM ??= {
       run: async (_, input) => {
         const prompt = input.messages.at(-1).content;
+        this.transcript = input.messages.filter(m => m.role !== "system").map(m => [m.role, m.content]);
         this.prompts.push(prompt);
         this.pending?.started.resolve();
         const content = this.pending ? await this.pending.answer.promise : prompt;
@@ -470,6 +480,34 @@ export class StudyAgent extends ProductionAgent {
     socket.dispatch("READY", { session_id: "session" });
     assert.match(this.gatewayStatus(), /DM session: connected/);
     return socket;
+  }
+
+  /** Replay both DM paths past ten exchanges, then discard the transcript on expiry. */
+  async checkHistory() {
+    const socket = await this.startSession();
+    const first = await this.chat("first question", "slash", channel);
+    this.replyDelivered(first.sessionId, "first answer");
+    const expected = [["user", "first question"], ["assistant", "first answer"]];
+    for (let i = 0; i < 12; i++) {
+      socket.message(channel, `message ${i}`);
+      await Promise.all(this.turns);
+      expected.push(["user", `message ${i}`]);
+      assert.deepEqual(this.transcript, expected);
+      expected.push(["assistant", `message ${i}`]);
+    }
+    await this.wakeGateway(channel, "status");
+    await this.chat("undelivered", "lost", channel);
+    await this.chat("follow up", "again", channel);
+    assert.deepEqual(this.transcript, [...expected, ["user", "undelivered"], ["user", "follow up"]]);
+
+    const job = await this.expiry();
+    now = job.time * 1000;
+    await this.expireGateway(job.payload);
+    await this.startSession();
+    this.replyDelivered(first.sessionId, "late reply");
+    await this.chat("fresh", "fresh", channel);
+    assert.deepEqual(this.transcript, [["user", "fresh"]]);
+    await this.sleepGateway("cleanup");
   }
 
   /** Check that the SDK holds exactly one expiry for the active session. */
@@ -774,6 +812,7 @@ export class StudyAgent extends ProductionAgent {
     fresh.message("study", "current");
     await Promise.all(this.turns);
     assert.deepEqual(this.prompts, ["pending", "current"]);
+    assert.deepEqual(this.transcript, [["user", "current"]]);
     assert.deepEqual(posts, [["https://discord.com/api/v10/channels/study/messages", "current"]]);
 
     await this.sleepGateway("sleep");
@@ -819,6 +858,8 @@ export class StudyAgent extends ProductionAgent {
   /** Let the real reconnect timer fire and resume the existing lease. */
   async checkResume() {
     const socket = await this.startSession();
+    const firstChat = await this.chat("before", "chat", channel);
+    this.replyDelivered(firstChat.sessionId, "before reconnect");
     const first = await this.expiry();
     now += 120_000;
     socket.receive({ op: 7 });
@@ -843,7 +884,7 @@ export class StudyAgent extends ProductionAgent {
     socket.message("study", "stale");
     resumed.message("study", "back", writtenAt);
     await Promise.all(this.turns);
-    assert.deepEqual(this.prompts, ["back"]);
+    assert.deepEqual(this.transcript, [["user", "before"], ["assistant", "before reconnect"], ["user", "back"]]);
     assert.deepEqual(posts, [["https://discord.com/api/v10/channels/study/messages", "back"]]);
     assert.equal(buttons.length, 0);
 

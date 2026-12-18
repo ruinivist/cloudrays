@@ -22,6 +22,10 @@ async function sessionAgent(t) {
   return getStudyAgent(await server.getWorker().getEnv());
 }
 
+test("chat replays the full live transcript without retaining expired or undelivered replies", { timeout: 15_000 }, async t => {
+  await (await sessionAgent(t)).checkHistory();
+});
+
 test("owner chat searches, reads and cites two current repositories", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkNotes();
 });

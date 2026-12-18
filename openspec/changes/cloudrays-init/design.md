@@ -26,6 +26,8 @@ Use the Agents SDK scheduler for the expiry and daily nudge jobs. It stores both
 
 ### Model harness and study state
 
+Keep ordered user and assistant text on the in-memory DM lease. Snapshot earlier messages at chat acceptance and append each visible reply after successful delivery to the same lease. Reconnects reuse the lease; closure drops it. Replay all prior turns as role-tagged messages, never as tool evidence. Report context overflow rather than pruning. With history present, require a verbatim search phrase from the current owner prompt; keep the fetch allowlist local to the current turn.
+
 Use a TypeScript turn handler inside `StudyAgent` with AI SDK `generateText` and Cloudflare `createAI`. Start with one call. When retrieval tools land, use the AI SDK's multi-step loop with an initial cap of three model calls per turn, bounded inputs and outputs, and a time limit. Provide tools appropriate to the current action. A nudge uses the database and Discord REST directly. [Cloudflare AI SDK provider](https://developers.cloudflare.com/agents/models/ai-sdk/) · [AI SDK tool calling](https://ai-sdk.dev/docs/ai-sdk-core/tools-and-tool-calling)
 
 Keep the unanswered card in the open session and reuse it on repeat `/study` calls. Clear it when the session closes without modifying the stored card. After an answer, store the pending review ID and card version used to render the buttons. Use `ts-fsrs` to calculate the next card state on the first valid owner rating, and update the card and review together in a SQLite transaction.

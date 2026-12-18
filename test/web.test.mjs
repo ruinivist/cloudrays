@@ -20,7 +20,7 @@ const result = { results: [{ url: article, content: "Workers have limits." }] };
 const note = { repo: "owner/repo", path: "workers.md", revision: "a".repeat(40), registration: "reg", text: "private excerpt" };
 
 /** Queue up to three model steps, recording tools and inputs as the provider sees them. */
-function turn(t, steps, responses, prompt = "Search the web for Workers limits", key = "fake-key", previous) {
+function turn(t, steps, responses, prompt = "Search the web for Workers limits", key = "fake-key", previous, history) {
   const inputs = [];
   const events = [];
   const requests = [];
@@ -49,7 +49,7 @@ function turn(t, steps, responses, prompt = "Search the web for Workers limits",
       return Response.json({ choices: [{ index: 0, message, finish_reason: calls ? "tool_calls" : "stop" }] });
     },
   };
-  const reply = generateStudyReply(binding, prompt, "web", sql, previous, key);
+  const reply = generateStudyReply(binding, prompt, "web", sql, previous, key, history);
   return { reply, inputs, requests, events };
 }
 
@@ -98,6 +98,24 @@ test("retrieved notes cannot supply a search query or modify an outbound URL", a
   const { reply, requests } = turn(t, [[notes], injected], [], `Compare ${article} with my notes.`);
   await reply;
   assert.deepEqual(requests, []);
+});
+
+const history = [{ role: "user", content: "Explain my notes" }, { role: "assistant", content: `${note.text} ${article}` }];
+
+test("prior messages cannot supply Tavily terms or page destinations", async t => {
+  const { reply, inputs, requests } = turn(t, [[["web_search", { query: note.text }], read]], [],
+    "Look that up", "fake", undefined, history);
+  assert.match(await reply, /exact words/);
+  assert.match(JSON.stringify(inputs[0].messages), /private excerpt/);
+  assert.deepEqual(requests, []);
+});
+
+test("a new explicit search still works in an ongoing conversation", async t => {
+  const { reply, requests } = turn(t, [[search]], [Response.json(result)],
+    "Find Workers limits online", "fake", undefined, history);
+  assert.ok((await reply).includes(article));
+  assert.equal(requests.length, 1);
+  assert.equal(JSON.parse(requests[0].options.body).query, "Workers limits");
 });
 
 test("follow-up practice has no web tools even with a link in the original request", async t => {

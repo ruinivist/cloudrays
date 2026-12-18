@@ -396,7 +396,8 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   ctx.waitUntil((async () => {
     // A practice question stays inert until the private follow-up succeeds.
-    let reply: string | { content: string; sessionId: string } | { content: string; practiceId: string; proposal?: boolean } | Preview;
+    let reply: string | { content: string; sessionId: string } |
+      { content: string; sessionId: string; practiceId: string; proposal?: boolean } | Preview;
     let agent: ReturnType<typeof getStudyAgent> | undefined;
     try {
       agent = getStudyAgent(env);
@@ -452,7 +453,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       let status;
       if (typeof reply === "string") {
         status = await editReply(application_id, token, reply, deadline);
-      } else if ("sessionId" in reply) {
+      } else if ("sessionId" in reply && !("practiceId" in reply)) {
         const { content, sessionId } = reply;
         status = await editReply(application_id, token, content, deadline,
           async () => await agent?.canDeliverSession(sessionId) ?? false);
@@ -479,6 +480,14 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
         } catch {
           console.warn({ event: "discord.practice_activation_failed", runId, attempt });
         }
+      }
+    }
+    // A delivered question remains visible even if /study replaced it during the PATCH.
+    if (sent && typeof reply !== "string" && "sessionId" in reply) {
+      try {
+        await agent?.replyDelivered(reply.sessionId, reply.content);
+      } catch {
+        console.warn({ event: "discord.reply_ack_failed", runId });
       }
     }
   })());

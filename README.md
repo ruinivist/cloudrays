@@ -47,6 +47,8 @@ In the bot's DM, **any slash command except `/sleep` wakes chat**. For example, 
 
 Each command, **Start studying** click or accepted text message restarts the ten-minute idle timer. `/status` refreshes the timer and shows the connection state and new cutoff. If it's still connecting, wait until connected before sending ordinary text. `/sleep` closes chat immediately. Ordinary messages alone cannot wake it.
 
+Ordinary DMs and `/chat` share the full conversation from the start of the open session, including delivered study questions and feedback. Commands and Gateway reconnects preserve it. Closing the session discards this in-memory history, not your notes or scheduled reviews. Longer conversations use more Workers AI tokens. If the conversation no longer fits, use `/sleep` then `/chat` to start fresh. Cloudrays doesn't summarize or drop older turns.
+
 ## Study reviews
 
 `/study` shows a due question. Your next plain-text DM is your answer. Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date.
@@ -115,6 +117,8 @@ Ask “Search the web for recent changes to QUIC” or “Compare https://www.rf
 For search, use a [Tavily Free](https://docs.tavily.com/documentation/api-credits) account with **no payment method or pay-as-you-go**. Set `TAVILY_API_KEY` with `npx wrangler secret put TAVILY_API_KEY`. Reading a link does not require Tavily.
 
 `src/tools/web.ts` allows one Basic search per turn and returns up to three snippets. Cloudrays reserves at most 1,000 attempts per UTC month in SQLite, including failures. Tavily can enforce a lower remaining allowance if the account is used elsewhere. There are no retries or paid fallbacks. Search terms come from the first model step, before retrieved notes or pages are available. Don't put secrets in a search request or URL.
+
+In an ongoing conversation, include the search phrase or link in the current message. Cloudrays checks that search terms come directly from that message so prior replies about private notes cannot become Tavily queries.
 
 `src/tools/page.ts` reads one link from your message or the current search results. It accepts public HTTP(S) DNS names on standard ports, checks up to three redirects and relies on [Workers' outbound IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/) at connection time. It rejects credentials, IP literals and local names. It reads at most 1 MiB of HTML or plain text and returns up to 8,000 UTF-8 bytes of cleaned text. It doesn't run page JavaScript. Search and page reads each have a five-second timeout within the chat deadline.
 

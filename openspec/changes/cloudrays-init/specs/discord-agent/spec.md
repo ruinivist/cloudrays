@@ -63,6 +63,21 @@ Every accepted owner slash command except `/sleep` SHALL open or reuse the singl
 - **WHEN** the owner sends ordinary text after the session has closed
 - **THEN** cloudrays does not process it or reopen the session
 
+### Requirement: Continuous conversation in an open session
+Each ordinary DM chat turn and `/chat` prompt SHALL receive the full conversation from the start of the open session, in order, without trimming older turns, summarizing or compacting. Include accepted owner text and delivered conversational replies, including visible study questions and feedback. Exclude unconfirmed deliveries, hidden answers, internal tool exchanges and management output. Conversation history SHALL NOT supply outbound search terms or new fetch destinations.
+
+#### Scenario: Owner follows up during the same session
+- **WHEN** the owner asks about an earlier exchange after more messages, a slash command, a deadline refresh or a Gateway reconnect
+- **THEN** the model still receives that exchange with the original speaker roles
+
+#### Scenario: Session closes and reopens
+- **WHEN** `/sleep`, idle expiry or another session closure ends the conversation and the owner wakes chat again
+- **THEN** the new conversation has no previous messages, including late completions from the closed session
+
+#### Scenario: The conversation exceeds the model context
+- **WHEN** Workers AI rejects the full conversation for exceeding the context window
+- **THEN** cloudrays tells the owner to use `/sleep` and start a new session rather than silently removing messages
+
 ### Requirement: Bounded model turns
 An accepted prompt SHALL start a bounded turn with tools selected for that action. A tool-enabled turn SHALL support multiple model steps and stop on a reply, failure, or configured limit. While the session is idle, cloudrays SHALL wait for an event before starting a model turn.
 

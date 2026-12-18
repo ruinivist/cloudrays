@@ -149,6 +149,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   const finished = Promise.withResolvers();
   let background;
   let chatRunId;
+  const replyDelivered = t.mock.fn();
 
   // First edit rate-limited; second edit succeeds.
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
@@ -173,6 +174,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
           },
           /** Keep the same session alive across both attempts. */
           canDeliverSession(id) { return id === "open"; },
+          replyDelivered,
         };
       },
     },
@@ -189,6 +191,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
 
   finished.resolve({ content: "an answer", sessionId: "open" });
   await background;
+  assert.deepEqual(replyDelivered.mock.calls.map(call => call.arguments), [["open", "an answer"]]);
 
   // Both attempts target the original message.
   assert.equal(fetch.mock.callCount(), 2);
@@ -244,6 +247,7 @@ test("status wakes before inspection and sleep only closes, without starting a m
           },
           /** The study question still belongs to the open DM. */
           canDeliverSession(id) { return id === "open"; },
+          replyDelivered: t.mock.fn(),
           /** Record management wakes separately from study's own wake. */
           wakeGateway(target) { commands.push(["wake", target]); return null; },
           /** Read the refreshed socket state. */
@@ -481,7 +485,8 @@ test("only signed owner controls can preview or confirm the displayed selection"
   const studyAction = t.mock.fn(async (_, key, action) => action === "preview"
     ? { content: "Sources", previewId: key, embeds } : "Confirmed");
   const agent = {
-    chat: async () => ({ content: "3 questions", proposal: true, practiceId: id }),
+    chat: async () => ({ content: "3 questions", sessionId: "open", proposal: true, practiceId: id }),
+    replyDelivered: t.mock.fn(),
     studyAction, canDeliverPractice: async () => true, practiceDelivered: t.mock.fn(),
   };
   const env = { ...blocked, STUDY_AGENT: { getByName: () => agent } };
@@ -527,10 +532,11 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
   const denied = await handleDiscord(await signedRequest({ ...click, user: { id: app } }), blocked, noBackground);
   assert.match((await denied.json()).data.content, /only available to the owner/);
 
-  const studyAction = t.mock.fn(async () => ({ content: "Next?", practiceId: "new" }));
+  const studyAction = t.mock.fn(async () => ({ content: "Next?", sessionId: "open", practiceId: "new" }));
+  const replyDelivered = t.mock.fn();
   const practiceDelivered = t.mock.fn();
   const canDeliverPractice = t.mock.fn(async () => true);
-  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ studyAction, practiceDelivered, canDeliverPractice }) } };
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ studyAction, practiceDelivered, canDeliverPractice, replyDelivered }) } };
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403 }));
   for (const sent of [false, true]) {
@@ -546,6 +552,7 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
     assert.deepEqual(practiceDelivered.mock.calls.at(-1).arguments, ["new", sent]);
   }
   assert.deepEqual(practiceDelivered.mock.calls.map(call => call.arguments[1]), [false, true, true]);
+  assert.deepEqual(replyDelivered.mock.calls.map(call => call.arguments), [["open", "Next?"]]);
 });
 
 test("a private practice retry cannot deliver a question replaced by a due review", async (t) => {

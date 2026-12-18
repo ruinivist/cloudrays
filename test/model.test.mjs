@@ -78,6 +78,20 @@ test("a model that keeps asking for tools stops at three calls without logging c
   assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
+test("context overflow asks for a fresh session without silently retrying shorter history", async () => {
+  for (const error of ["3006: Request is too large", "5000: maximum context length exceeded"]) {
+    let calls = 0;
+    const binding = {
+      /** Reject the complete request at the provider boundary. */
+      async run() { calls++; throw new Error(error); },
+    };
+    const reply = await generateStudyReply(binding, "Follow up", "overflow", undefined, undefined, undefined,
+      [{ role: "user", content: "Earlier message" }]);
+    assert.match(reply, /\/sleep.*\/chat/);
+    assert.equal(calls, 1);
+  }
+});
+
 test("daily Workers AI quota exhaustion is distinct from temporary capacity", async () => {
   /** Create a binding stub that fails with a chosen provider error code. */
   const unavailable = (code) => ({

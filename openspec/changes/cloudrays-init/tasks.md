@@ -14,6 +14,7 @@
 - [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
 - [ ] 2.3 Check DM Gateway state and expiry in `/status` and connection events in logs during a live session. Run an active session beyond 15 minutes and verify disconnect recovery and a new wake after closure.
 - [x] 2.4 Wake or refresh chat on every accepted owner slash command except `/sleep`. Test routing, timer extension, socket reuse, and continued management operations after wake failure.
+- [x] 2.5 Keep the full live DM conversation across turns, refreshes and reconnects. Verify delivery ordering, closure, context overflow guidance and web privacy without compaction.
 
 ## 3. FSRS cards, four-button reviews, and daily nudges
 

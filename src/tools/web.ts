@@ -4,7 +4,7 @@
  *   first model step -> reserve Basic credit -> Tavily snippets + links
  *   owner links or those search results -> one page -> numbered text
  *
- * Never let a model that has already read notes construct a search query.
+ * With prior messages, only an exact phrase from this DM can leave as a query.
  * Only fetch exact known URLs, not arbitrary strings derived from tool data.
  * Reserve before awaiting I/O so parallel calls and timeouts cannot overspend.
  */
@@ -21,6 +21,7 @@ const badPage = "I couldn't read that page. Send a public HTTP or HTTPS link to 
 export function webTools(
   prompt: string, key: string | undefined, sql: SqlStorage, signal: AbortSignal,
   reference: ReturnType<typeof noteTools>["reference"], firstStep: () => boolean,
+  hasHistory: boolean,
 ) {
   const links = new Set<string>();
   for (const match of prompt.matchAll(/https?:\/\/[^\s<>"`]+/gi)) {
@@ -44,7 +45,7 @@ export function webTools(
 
   const tools = {
     web_search: tool({
-      description: "Search the public web once, in the first step only. Use concise public keywords, never private data.",
+      description: "Search once in step one. Copy one exact public phrase from the latest user message, never history.",
       inputSchema: jsonSchema<{ query: string }>({
         type: "object", required: ["query"], additionalProperties: false,
         properties: { query: { type: "string", minLength: 1, maxLength: 300 } },
@@ -54,6 +55,9 @@ export function webTools(
         if (searched || !firstStep()) return "Search is only available once before reading sources.";
         if (typeof input?.query !== "string" || !input.query.trim() || input.query.length > 300) return "Invalid search query.";
         searched = true;
+        if (hasHistory && !prompt.includes(input.query.trim())) {
+          return fail("Please include the exact words to search for in your message. I won't send chat history to Tavily.");
+        }
         if (!key?.trim()) return fail("Set TAVILY_API_KEY in Workers to enable web search.");
         try {
           const month = new Date(Date.now()).toISOString().slice(0, 7);
