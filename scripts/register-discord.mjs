@@ -77,7 +77,7 @@ const commands = [
     name: "repo",
     description: "Manage GitHub repositories for study notes",
     options: [
-      { type: 1, name: "add", description: "Add a public repository and import notes", options: repoOptions },
+      { type: 1, name: "add", description: "Import notes from your public or private repository", options: repoOptions },
       { type: 1, name: "list", description: "List registered repositories" },
       { type: 1, name: "sync", description: "Refresh notes from main", options: repoOptions },
       { type: 1, name: "remove", description: "Remove a repository and its notes", options: repoOptions },

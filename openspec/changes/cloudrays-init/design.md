@@ -62,9 +62,11 @@ The draft SQLite layout is:
 | Repos | `full_name` as the key, registration ID, last synchronized commit, and last sync outcome. |
 | Notes | Repo and normalized Markdown path as the key, content and source revision, with an FTS5 index updated alongside the mirror. |
 
-### Public GitHub notes and web lookup
+### Authenticated GitHub notes and web lookup
 
-Import from GitHub on registration and `/repo sync`; there are no webhook or polling triggers. Accept only a GitHub `owner/repo` name. Use unauthenticated HTTPS GETs to check that the repo is public with `main` as its default branch and resolve `main` once. If that commit is already indexed, skip the download. Otherwise fetch one source archive from `codeload.github.com` pinned to the commit. This keeps the request count independent of the number of notes.
+Import only on registration and `/repo sync`. Restrict `owner/repo` to `ruinivist` independently of token permissions. Use the read-only `GITHUB_TOKEN` Worker secret for HTTPS GETs to `api.github.com`. Verify the returned name and owner, require `main` as default and resolve it once. Skip unchanged revisions. Missing or rejected credentials stop the import, not the agent.
+
+Request the commit's tarball from the authenticated API. Handle its 302 manually: validate the exact HTTPS `codeload.github.com` origin and repository/commit path, then fetch once without the authorization header. Private download URLs are temporary secrets. Never log or persist them. The full import takes four requests; an unchanged sync takes two. Private notes share the same SQLite index and may supply excerpts to Workers AI and the owner DM.
 
 Allow one import at a time per registration. Stream gzip decompression into a strict TAR reader. Bound compressed and expanded bytes, Markdown count and size, and elapsed time. Accept regular Markdown files under the archive root without following links. Reject incomplete archives and failed imports without replacing the existing snapshot. Check the registration ID before publishing so a removed and re-added repo cannot receive results from its old import. Publish notes, the FTS5 index, and the completed revision in one SQLite transaction. Remove mirrored notes and search entries when a repo is removed. Filter retrieval by the allowlist and link to files at the imported revision. [Durable Object SQLite and FTS5](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
 
@@ -78,7 +80,7 @@ Use structured Cloudflare logs with a run ID across Worker and DO operations and
 
 - An outbound socket prevents hibernation. A rolling session can exceed the connection's 15-minute eviction protection, so test an active session past that point with real Discord traffic. Verify recovery after a disconnect and explicit re-wake after a deployment. [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)
 - Retries and concurrent events can race a session refresh, a rating, or a sync. Recheck session identity and expiry, write reviews transactionally, and reconcile each repo against its current source revision.
-- Public GitHub requests and model calls can exhaust free quotas. Bound work and report unavailable results in Discord and `/status`. Notes reflect the last successful import until the owner refreshes them.
+- GitHub requests and model calls can exhaust free quotas. Bound work and report unavailable results in Discord and `/status`. Notes reflect the last successful import until the owner refreshes or removes them.
 
 ## Migration Plan
 

@@ -1,7 +1,7 @@
 /*
  * Local GitHub responses for the real StudyAgent and SQLite FTS5.
  *
- *   test -> agent.repo -> mock metadata / branch / commit archive
+ *   test -> agent.repo -> authenticated API -> temporary archive link
  *                |                              |
  *             SQLite <--- complete snapshot or blocked response
  *
@@ -15,7 +15,7 @@ import { StudyAgent as ProductionAgent } from "../src/index.ts";
 import { enrollCards } from "../src/tools/study.ts";
 export { default } from "../src/index.ts";
 
-const repo = "owner/notes";
+const repo = "ruinivist/notes";
 const main = "a".repeat(40);
 const next = "b".repeat(40);
 let revision = main;
@@ -25,19 +25,30 @@ let heldSignal;
 let failure;
 let requests = 0;
 
-globalThis.fetch = async (url, { signal }) => {
+globalThis.fetch = async (url, { signal, headers, redirect, method = "GET" }) => {
   requests++;
   const { hostname, pathname } = new URL(url);
+  const auth = new Headers(headers).get("Authorization");
+  assert.equal(method, "GET");
+  assert.equal(redirect, "manual");
   if (hostname === "api.github.com") {
+    assert.equal(auth, "Bearer fake");
     const name = pathname.split("/").slice(2, 4).join("/");
     if (pathname.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: revision } });
+    if (pathname === `/repos/${name}/tarball/${revision}`) {
+      return Response.redirect(`https://codeload.github.com/${name}/legacy.tar.gz/${revision}?token=fake`, 302);
+    }
+    assert.equal(pathname, `/repos/${name}`);
     return Response.json({
-      full_name: name, private: name === "owner/private", default_branch: name === "owner/other" ? "dev" : "main",
+      owner: { login: "ruinivist" }, full_name: name, private: name === "ruinivist/private",
+      default_branch: name === "ruinivist/other" ? "dev" : "main",
     });
   }
 
-  assert.equal(hostname, "codeload.github.com");
-  const root = `${pathname.split("/")[2]}-${revision}/`;
+  assert.equal(auth, null);
+  const name = pathname.split("/")[2];
+  assert.equal(String(url), `https://codeload.github.com/ruinivist/${name}/legacy.tar.gz/${revision}?token=fake`);
+  const root = `ruinivist-${name}-${revision.slice(0, 7)}/`;
   const tar = await packTar([
     { header: { name: root, type: "directory", size: 0 } },
     ...Object.entries(files).map(([path, text]) => {
@@ -78,7 +89,7 @@ export class StudyAgent extends ProductionAgent {
     const remaining = 5 * 1024 * 1024 - 999 * text.length;
     files["large.md"] = text.padEnd(remaining, " notes");
     assert.match(await this.repo("add", repo, "large"), /Indexed 1000/);
-    assert.equal(requests, 3);
+    assert.equal(requests, 4);
     assert.equal(this.matches("searchable").length, 1000);
     const row = this.ctx.storage.sql.exec("SELECT length(content) AS size FROM notes WHERE path = 'large.md'").one();
     assert.equal(row.size, remaining);
@@ -87,17 +98,17 @@ export class StudyAgent extends ProductionAgent {
   /** Check allowlisting, manual refresh, failure recovery, and card isolation. */
   async checkMirror() {
     const sql = this.ctx.storage.sql;
-    for (const bad of ["owner/..", "https://github.com/owner/notes", "owner/notes?ref=x", "owner/a/b"]) {
+    for (const bad of ["ruinivist/..", "https://github.com/ruinivist/notes", "ruinivist/notes?ref=x", "ruinivist/a/b"]) {
       assert.match(await this.repo("add", bad, "invalid"), /owner\/repo/);
     }
     assert.match(await this.repo("sync", repo, "unknown"), /not registered/);
+    assert.match(await this.repo("add", "foreign/notes", "foreign"), /owned by ruinivist/);
     assert.equal(requests, 0);
-    assert.match(await this.repo("add", "owner/private", "private"), /Not registered/);
-    assert.match(await this.repo("add", "owner/other", "branch"), /main/);
+    assert.match(await this.repo("add", "ruinivist/other", "branch"), /main/);
     assert.match(await this.repo("list", "", "empty"), /No repositories/);
 
-    assert.match(await this.repo("add", "Owner/Notes", "add"), /Indexed 2/);
-    assert.match(await this.repo("list", "", "list"), /owner\/notes/);
+    assert.match(await this.repo("add", "Ruinivist/Notes", "add"), /Indexed 2/);
+    assert.match(await this.repo("list", "", "list"), /ruinivist\/notes/);
     assert.deepEqual(this.matches("ordinary"), [{ repo, path: "one.md", revision: main }]);
     assert.deepEqual(sql.exec("SELECT * FROM cards").toArray(), []);
     const before = requests;
@@ -141,17 +152,35 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(sql.exec("SELECT * FROM reviews").one(), review);
 
     // Removing one mirror must not clear a second repository's index.
-    assert.match(await this.repo("add", "owner/second", "second"), /Indexed 2/);
+    assert.match(await this.repo("add", "ruinivist/second", "second"), /Indexed 2/);
     assert.match(await this.repo("remove", repo, "remove"), /Removed/);
-    assert.deepEqual(this.matches("revised"), [{ repo: "owner/second", path: "one.md", revision: next }]);
+    assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision: next }]);
     assert.deepEqual(sql.exec("SELECT * FROM notes WHERE repo = ?", repo).toArray(), []);
-    assert.doesNotMatch(this.gatewayStatus(), /owner\/notes/);
+    assert.doesNotMatch(this.gatewayStatus(), /ruinivist\/notes/);
 
     // A valid empty snapshot is different from an unchanged revision.
     revision = "e".repeat(40);
     files = {};
-    assert.match(await this.repo("sync", "owner/second", "empty"), /Indexed 0/);
+    assert.match(await this.repo("sync", "ruinivist/second", "empty"), /Indexed 0/);
     assert.deepEqual(sql.exec("SELECT * FROM notes").toArray(), []);
+  }
+
+  /** Losing the secret blocks imports but leaves local snapshots usable. */
+  async checkMissingToken() {
+    const privateRepo = "ruinivist/private";
+    assert.match(await this.repo("add", privateRepo, "private"), /Indexed 2/);
+    assert.equal(requests, 4);
+
+    this.env.GITHUB_TOKEN = undefined;
+    assert.match(await this.repo("add", repo, "missing-add"), /GITHUB_TOKEN/);
+    assert.match(await this.repo("sync", privateRepo, "missing-sync"), /GITHUB_TOKEN/);
+    const list = await this.repo("list", "", "list");
+    assert.match(list, /ruinivist\/private/);
+    assert.doesNotMatch(list, /ruinivist\/notes/);
+    assert.deepEqual(this.matches("ordinary"), [{ repo: privateRepo, path: "one.md", revision: main }]);
+    assert.match(await this.repo("remove", privateRepo, "remove"), /Removed/);
+    assert.deepEqual(this.matches("ordinary"), []);
+    assert.equal(requests, 4);
   }
 
   /** Release an older import only after the new registration has published. */

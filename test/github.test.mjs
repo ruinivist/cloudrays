@@ -1,5 +1,5 @@
 /*
- * Public snapshot contract
+ * Authenticated snapshot contract
  *
  *   queued fetch responses -> readSnapshot -> pinned notes / null / rejection
  *
@@ -14,10 +14,13 @@ import { packTar } from "modern-tar";
 import { GitHubError, readSnapshot } from "../src/github.ts";
 
 const revision = "a".repeat(40);
-const root = `Notes-${revision}/`;
+const repo = "ruinivist/notes";
+const token = "secret-token";
+const download = `https://codeload.github.com/ruinivist/Notes/legacy.tar.gz/${revision}?token=secret-link`;
+const root = `ruinivist-Notes-${revision.slice(0, 7)}/`;
 const directory = { header: { name: root, type: "directory", size: 0 } };
 const MiB = 1024 * 1024;
-const metadata = { private: false, full_name: "Owner/Notes", default_branch: "main" };
+const metadata = { owner: { login: "Ruinivist" }, private: false, full_name: "Ruinivist/Notes", default_branch: "main" };
 const branch = { name: "main", commit: { sha: revision } };
 const signal = new AbortController().signal;
 
@@ -50,7 +53,7 @@ async function archive(entries, options) {
   return new Response(gzipSync(await packTar([directory, ...entries]), options));
 }
 
-test("pins unauthenticated requests and skips non-Markdown, directories and links", async t => {
+test("pins private archives without forwarding API credentials and skips non-Markdown, directories and links", async t => {
   const long = `dir/${"雪".repeat(60)}.Markdown`;
   const entries = [
     file("one.MD", "é"), file(long), file("other.txt", Uint8Array.of(255)),
@@ -59,35 +62,37 @@ test("pins unauthenticated requests and skips non-Markdown, directories and link
       header: { name: root + type + ".md", type, linkname: root + "one.MD", size: 0 },
     })),
   ];
-  const calls = fixture(t, metadata, branch, await archive(entries));
-  assert.deepEqual(await readSnapshot("owner/notes", null, signal), {
+  const calls = fixture(t, { ...metadata, private: true }, branch, Response.redirect(download), await archive(entries));
+  assert.deepEqual(await readSnapshot(repo, null, signal, token), {
     revision, notes: [{ path: "one.MD", content: "é" }, { path: long, content: "ok" }],
   });
   assert.deepEqual(calls.map(call => call.url), [
-    "https://api.github.com/repos/owner/notes",
-    "https://api.github.com/repos/owner/notes/branches/main",
-    `https://codeload.github.com/owner/notes/tar.gz/${revision}`,
+    `https://api.github.com/repos/${repo}`,
+    `https://api.github.com/repos/${repo}/branches/main`,
+    `https://api.github.com/repos/${repo}/tarball/${revision}`,
+    download,
   ]);
-  for (const { options } of calls) {
+  for (const { url, options } of calls) {
     assert.equal(options.method, "GET");
     assert.equal(options.redirect, "manual");
     assert.equal(options.signal, signal);
     const headers = new Headers(options.headers);
     assert.ok(headers.get("user-agent"));
-    assert.equal(headers.has("authorization"), false);
+    assert.equal(headers.get("authorization"), url === download ? null : `Bearer ${token}`);
     assert.equal(headers.has("cookie"), false);
   }
 });
 
 test("unchanged main rechecks eligibility but skips codeload", async t => {
   const calls = fixture(t, metadata, branch);
-  assert.deepEqual(await readSnapshot("owner/notes", revision, signal), { revision, notes: null });
+  assert.deepEqual(await readSnapshot(repo, revision, signal, token), { revision, notes: null });
   assert.equal(calls.length, 2);
+  for (const { options } of calls) assert.equal(new Headers(options.headers).get("authorization"), `Bearer ${token}`);
 });
 
 test("an empty revision clears previous notes", async t => {
-  fixture(t, metadata, branch, await archive([]));
-  assert.deepEqual(await readSnapshot("owner/notes", null, signal), { revision, notes: [] });
+  fixture(t, metadata, branch, Response.redirect(download), await archive([]));
+  assert.deepEqual(await readSnapshot(repo, null, signal, token), { revision, notes: [] });
 });
 
 /** Generate distinct paths for the file count boundary. */
@@ -95,16 +100,34 @@ function files(count) {
   return Array.from({ length: count }, (_, i) => file(`${i}.md`));
 }
 
-test("1000 files totaling 5 MiB fit in three requests", async t => {
+test("1000 files totaling 5 MiB fit in four requests", async t => {
   const entries = files(999);
   entries.push(file("large.md", "x".repeat(5 * MiB - 2 * entries.length)));
-  const calls = fixture(t, metadata, branch, await archive(entries));
-  assert.equal((await readSnapshot("owner/notes", null, signal)).notes.length, 1000);
-  assert.equal(calls.length, 3);
+  const calls = fixture(t, metadata, branch, Response.redirect(download), await archive(entries));
+  assert.equal((await readSnapshot(repo, null, signal, token)).notes.length, 1000);
+  assert.equal(calls.length, 4);
+});
+
+test("missing credentials and other owners fail before any request", async t => {
+  const calls = fixture(t);
+  for (const missing of [undefined, "", " "]) {
+    await assert.rejects(readSnapshot(repo, null, signal, missing), /GITHUB_TOKEN/);
+  }
+  await assert.rejects(readSnapshot("someone/notes", null, signal, token), /ruinivist/);
+  assert.equal(calls.length, 0);
+});
+
+test("a rejected token stops sync with renewal guidance, without anonymous fallback", async t => {
+  const calls = fixture(t, metadata, new Response("secret", { status: 401 }));
+  await assert.rejects(readSnapshot(repo, revision, signal, token), error => {
+    assert.match(error.message, /GITHUB_TOKEN/);
+    return safe(error);
+  });
+  assert.equal(calls.length, 2);
 });
 
 for (const [name, responses] of [
-  ["private", [{ ...metadata, private: true }]],
+  ["different owner", [{ ...metadata, owner: { login: "other" } }]],
   ["renamed", [{ ...metadata, full_name: "secret/notes" }]],
   ["other default branch", [{ ...metadata, default_branch: "secret" }]],
   ["redirect", [Response.redirect("https://example.invalid/", 301)]],
@@ -113,12 +136,18 @@ for (const [name, responses] of [
   ["oversized metadata", [new Response(JSON.stringify(metadata).padEnd(131073))]],
   ["invalid commit", [metadata, { ...branch, commit: { ...branch.commit, sha: "secret" } }]],
   ["oversized branch", [metadata, new Response(JSON.stringify(branch).padEnd(131073))]],
-  ["invalid gzip", [metadata, branch, new Response("secret")]],
+  ["untrusted host", [metadata, branch, Response.redirect(download.replace(".com", ".com.example.invalid"))]],
+  ["insecure link", [metadata, branch, Response.redirect(download.replace("https:", "http:"))]],
+  ["URL credentials", [metadata, branch, Response.redirect(download.replace("//", "//secret@"))]],
+  ["different repo link", [metadata, branch, Response.redirect(download.replace("Notes", "Other"))]],
+  ["unpinned link", [metadata, branch, Response.redirect(download.replace(revision, "main"))]],
+  ["second redirect", [metadata, branch, Response.redirect(download), Response.redirect("https://example.invalid/")]],
+  ["invalid gzip", [metadata, branch, Response.redirect(download), new Response("secret")]],
   ["failed archive", [metadata, branch, new Response("secret", { status: 500 })]],
 ]) {
   test(`rejects ${name}`, async t => {
     const calls = fixture(t, ...responses);
-    await assert.rejects(readSnapshot("owner/notes", null, signal), safe);
+    await assert.rejects(readSnapshot(repo, null, signal, token), safe);
     assert.equal(calls.length, responses.length);
   });
 }
@@ -135,7 +164,7 @@ for (const [name, response] of [
     { header: { ...directory.header, name: `other-${revision}/` } },
   ])))],
   ["wrong revision", async () => new Response(gzipSync(await packTar([
-    { header: { ...directory.header, name: `Notes-${"b".repeat(40)}/` } },
+    { header: { ...directory.header, name: "ruinivist-Notes-bbbbbbb/" } },
   ])))],
   ["outside root", () => archive([{ header: { name: `other-${revision}/a.md`, size: 0 } }])],
   ["truncated TAR", async () => {
@@ -150,15 +179,15 @@ for (const [name, response] of [
   ...["../x.md", "/x.md", "a//x.md", "./x.md", "a\\x.md"].map(path => [path, () => archive([file(path)])]),
 ]) {
   test(`rejects ${name}`, async t => {
-    const calls = fixture(t, metadata, branch, await response());
-    await assert.rejects(readSnapshot("owner/notes", null, signal), safe);
-    assert.equal(calls.length, 3);
+    const calls = fixture(t, metadata, branch, Response.redirect(download), await response());
+    await assert.rejects(readSnapshot(repo, null, signal, token), safe);
+    assert.equal(calls.length, 4);
   });
 }
 
 test("rate limits give retry guidance without response text", async t => {
   fixture(t, new Response("secret", { status: 429 }));
-  await assert.rejects(readSnapshot("owner/notes", null, signal), error => {
+  await assert.rejects(readSnapshot(repo, null, signal, token), error => {
     assert.match(error.message, /retry later/i);
     return safe(error);
   });

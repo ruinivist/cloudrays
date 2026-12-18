@@ -2,20 +2,20 @@
 
 ## Purpose
 
-Make Markdown from allowlisted public GitHub repositories searchable in Discord. GitHub access is read-only.
+Make Markdown from the owner's allowlisted public and private GitHub repositories searchable in the owner DM. GitHub access is read-only.
 
 ## ADDED Requirements
 
 ### Requirement: Repository allowlist
-`/repo add`, `/repo list`, and `/repo remove` SHALL manage the owner's repository allowlist. An added repo SHALL be public on GitHub and use `main` as its default branch. Adding a repo SHALL start its initial import. Removing a repo SHALL exclude its notes from subsequent retrieval and prevent in-flight imports from restoring them.
+`/repo add`, `/repo list`, and `/repo remove` SHALL manage the owner's repository allowlist. Only public or private repositories owned by `ruinivist` with `main` as the default branch SHALL be eligible. Adding a repo SHALL start its initial import. Removing a repo SHALL exclude its notes from subsequent retrieval and prevent in-flight imports from restoring them.
 
 #### Scenario: Add an eligible repository
-- **WHEN** the owner adds a public GitHub repository whose default branch is `main`
+- **WHEN** the owner adds an accessible public or private repository they own whose default branch is `main`
 - **THEN** cloudrays lists it and starts importing its Markdown from `main`
 
-#### Scenario: Repository is not publicly accessible
-- **WHEN** the owner tries to add a private or inaccessible repository
-- **THEN** cloudrays leaves the allowlist unchanged and does not request GitHub credentials
+#### Scenario: Repository is inaccessible or belongs to someone else
+- **WHEN** the owner tries to add an inaccessible repository or another account's repository, even a public one
+- **THEN** cloudrays rejects the import and leaves the allowlist unchanged
 
 #### Scenario: Repository uses another default branch
 - **WHEN** the owner adds a repository whose default branch is different from `main`
@@ -26,14 +26,23 @@ Make Markdown from allowlisted public GitHub repositories searchable in Discord.
 - **THEN** its notes are excluded from search and direct reads, even if an import was already running
 
 ### Requirement: Read-only Markdown snapshots
-cloudrays SHALL fetch public Markdown snapshots over unauthenticated HTTPS on registration and on the owner's `/repo sync` command for an allowlisted repo. It SHALL publish only complete snapshots of a single `main` revision and report failures without replacing the last complete snapshot. GitHub pushes SHALL NOT trigger imports.
+cloudrays SHALL require `GITHUB_TOKEN` on registration and `/repo sync`, authenticate every GitHub API request and never fall back to anonymous access. It SHALL publish only complete snapshots of a single `main` revision and report failures without replacing the last complete snapshot. GitHub pushes SHALL NOT trigger imports.
+
+#### Scenario: Missing, expired or invalid token
+- **WHEN** authentication is unavailable or rejected
+- **THEN** cloudrays explains how to configure or renew the secret without revealing it and leaves existing notes, list, removal, chat, reviews and reminders available
+
+#### Scenario: Archive download
+- **WHEN** the authenticated tarball API redirects to a download
+- **THEN** cloudrays accepts only the HTTPS codeload link for that repository and exact commit, sends no API credentials there and follows no further redirects
+- **AND** neither credentials nor temporary download links appear in application logs, stored notes metadata or user replies
 
 #### Scenario: Owner refreshes a repository
 - **WHEN** the owner runs `/repo sync` after Markdown was added, changed, or deleted on `main`
 - **THEN** the repo's notes and keyword index reflect those changes after the refresh completes
 
 #### Scenario: Refresh cannot complete
-- **WHEN** a refresh fails, exceeds its limits, or the repo is no longer publicly accessible
+- **WHEN** a refresh fails, exceeds its limits, or the token loses access
 - **THEN** cloudrays reports the failure and leaves the last complete snapshot unchanged
 
 #### Scenario: GitHub changes without an owner refresh
@@ -44,7 +53,7 @@ cloudrays SHALL fetch public Markdown snapshots over unauthenticated HTTPS on re
 cloudrays SHALL index ordinary Markdown without requiring question and answer blocks, annotations, or a card template. Neither initial import nor manual sync SHALL generate practice questions, enroll cards, or change existing cards, review history, or due dates.
 
 #### Scenario: Import ordinary prose
-- **WHEN** the owner adds a public repository containing Markdown notes with no study markup
+- **WHEN** the owner adds an eligible repository containing Markdown notes with no study markup
 - **THEN** the imported text is searchable without generating questions or adding anything to `/study`
 
 #### Scenario: Refresh the source of an enrolled card

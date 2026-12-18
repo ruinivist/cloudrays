@@ -58,7 +58,7 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
-type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string };
+type StudyEnv = Env & { DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string };
 type Reminder = { owner: string; version: string; time: string; zone: string; job: string; next: number };
 type Candidate = Practice & { id: string };
 type ChannelSession = {
@@ -118,7 +118,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Manage the owner's manual GitHub imports without starting a session. */
   repo(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number) {
-    return this.#repos.run(action, name, runId, interactionId, expiresAt);
+    return this.#repos.run(action, name, runId, interactionId, expiresAt, this.env.GITHUB_TOKEN);
   }
 
   /** Both /study and the reminder button select from the current due cards. */

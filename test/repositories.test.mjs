@@ -13,8 +13,10 @@ import { getStudyAgent } from "../src/study-agent-binding.ts";
 /** Launch the test-only entry with no remote AI binding. */
 async function repoAgent(t) {
   const { ai, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
-  config.main = "./fixtures/repo-worker.mjs";
-  const server = createTestHarness({ workers: [{ config }] });
+  // Keep the project's real .env outside the fixture's secret lookup.
+  config.main = "./repo-worker.mjs";
+  config.vars = { GITHUB_TOKEN: "fake" };
+  const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
   return getStudyAgent(await server.getWorker().getEnv());
@@ -28,6 +30,10 @@ test("removal fences an unfinished sync from a new registration", { timeout: 15_
   await (await repoAgent(t)).checkRace();
 });
 
-test("one archive indexes 1,000 notes in three requests", { timeout: 15_000 }, async (t) => {
+test("missing token blocks imports but preserves private note access and removal", { timeout: 15_000 }, async (t) => {
+  await (await repoAgent(t)).checkMissingToken();
+});
+
+test("one archive indexes 1,000 notes in four requests", { timeout: 15_000 }, async (t) => {
   await (await repoAgent(t)).checkLargeArchive();
 });

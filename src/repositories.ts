@@ -60,7 +60,7 @@ export class Repositories {
   }
 
   /** Run a verified owner command without opening a Gateway or model turn. */
-  async run(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number) {
+  async run(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number, token: string | undefined) {
     if (action === "list") return this.status() || "No repositories yet. Use /repo add.";
     if (!fullName.test(name)) return "Use a GitHub owner/repo name, not a URL or path.";
 
@@ -104,7 +104,7 @@ export class Repositories {
     const discarded = `Discarded the import because ${repo} was removed.`;
     console.log({ event: "repo.import", action, repo, runId });
     try {
-      const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal);
+      const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal, token);
       if (this.#imports.get(repo) !== controller) return discarded;
       signal.throwIfAborted();
 

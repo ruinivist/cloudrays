@@ -1,9 +1,12 @@
 /*
- * Read a complete public GitHub snapshot without credentials.
+ * Import one public or private repository owned by ruinivist.
  *
  *   metadata -> main -> unchanged? -> null notes
  *                 |
- *                 +-> commit.tar.gz -> gzip -> strict TAR -> Markdown
+ *                 +-> API tarball -> checked 302 -> gzip -> strict TAR -> Markdown
+ *
+ * Only API requests carry the read-only token. The short-lived codeload
+ * link can itself grant access: never log it or follow another redirect.
  *
  * Limit both the download and expanded archive, including skipped entries.
  * Never extract to disk or follow links. Only return notes once the whole
@@ -70,33 +73,45 @@ async function markdownFiles(body: ReadableStream<Uint8Array>, root: string) {
   });
 }
 
-/** Resolve main once, skipping the archive if the commit is already indexed. */
-export async function readSnapshot(repo: string, previous: string | null, signal: AbortSignal) {
-  /** Send only public GETs to the fixed API and archive hosts. */
-  async function get(url: string) {
-    const response = await fetch(url, {
-      method: "GET", redirect: "manual", signal, headers: { "User-Agent": "cloudrays" },
-    });
-    if (response.status === 200 && response.body) return response.body;
+/** Never include GitHub response text, headers or download links in a failure. */
+async function rejectResponse(response: Response): Promise<never> {
+  await response.body?.cancel();
+  if (response.status === 401) throw new GitHubError("Invalid or expired GITHUB_TOKEN. Replace it in Workers.");
+  if (response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0") {
+    throw new GitHubError("GitHub access limited. Retry later.");
+  }
+  if (response.status === 403 || response.status === 404) {
+    throw new GitHubError("Check repo name and GITHUB_TOKEN Contents read access.");
+  }
+  throw new GitHubError("GitHub request failed. Check repository access or retry later.");
+}
 
-    await response.body?.cancel();
-    if (response.status === 429 || response.status === 403) {
-      throw new GitHubError("GitHub access limited. Retry later.");
-    }
-    throw new GitHubError("GitHub request failed. Check public access or retry later.");
+/** Resolve main once, skipping the archive if the commit is already indexed. */
+export async function readSnapshot(repo: string, previous: string | null, signal: AbortSignal, token: string | undefined) {
+  if (!repo.startsWith("ruinivist/")) throw new GitHubError("Only repositories owned by ruinivist are supported.");
+  if (!token?.trim()) throw new GitHubError("Set GITHUB_TOKEN in Workers before importing.");
+
+  /** Build authenticated requests only on the fixed API origin. */
+  function api(path: string) {
+    return fetch(`https://api.github.com/repos/${repo}${path}`, {
+      method: "GET", redirect: "manual", signal,
+      headers: { "User-Agent": "cloudrays", Authorization: `Bearer ${token}` },
+    });
   }
 
   /** Bound metadata and branch responses separately from archive traffic. */
   async function json(path: string) {
-    const body = await get(`https://api.github.com/repos/${repo}${path}`);
-    const bytes = await new Response(body.pipeThrough(limitBytes(128 * 1024))).arrayBuffer();
+    const response = await api(path);
+    if (response.status !== 200 || !response.body) return rejectResponse(response);
+    const bytes = await new Response(response.body.pipeThrough(limitBytes(128 * 1024))).arrayBuffer();
     return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
   }
 
   try {
     const metadata = await json("");
-    if (metadata?.private !== false || metadata.full_name?.toLowerCase() !== repo) {
-      throw new GitHubError("Expected a matching public GitHub repository.");
+    if (metadata?.owner?.login?.toLowerCase() !== "ruinivist" || metadata.full_name?.toLowerCase() !== repo ||
+        typeof metadata.private !== "boolean") {
+      throw new GitHubError("Expected a matching repository owned by ruinivist.");
     }
     if (metadata.default_branch !== "main") throw new GitHubError("Default branch must be main.");
 
@@ -107,8 +122,19 @@ export async function readSnapshot(repo: string, previous: string | null, signal
     }
     if (revision === previous) return { revision, notes: null };
 
-    const body = await get(`https://codeload.github.com/${repo}/tar.gz/${revision}`);
-    const notes = await markdownFiles(body, `${repo.split("/")[1]}-${revision}/`);
+    const archive = await api(`/tarball/${revision}`);
+    if (archive.status !== 302) return rejectResponse(archive);
+    await archive.body?.cancel();
+    const url = new URL(archive.headers.get("location") ?? "");
+    if (url.origin !== "https://codeload.github.com" || url.username || url.password || url.hash ||
+        url.pathname.toLowerCase() !== `/${repo}/legacy.tar.gz/${revision}`) throw new GitHubError(invalid);
+
+    const download = await fetch(url.href, {
+      method: "GET", redirect: "manual", signal, headers: { "User-Agent": "cloudrays" },
+    });
+    if (download.status !== 200 || !download.body) return rejectResponse(download);
+    // GitHub's tarball endpoint names its root with the owner and abbreviated SHA.
+    const notes = await markdownFiles(download.body, `${repo.replace("/", "-")}-${revision.slice(0, 7)}/`);
     return { revision, notes };
   } catch (error) {
     signal.throwIfAborted();

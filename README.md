@@ -81,7 +81,15 @@ Only the current selection is active. A new practice question or set replaces th
 
 ## GitHub notes
 
-Use a public GitHub repository whose default branch is `main`. Enter `owner/repo` in the `repo` field, not a URL. These commands do not wake chat.
+Cloudrays accepts public and private repositories owned by `ruinivist` with `main` as the default branch. Enter `ruinivist/repo` in the `repo` field, not a URL. These commands do not wake chat.
+
+Create a fine-grained GitHub personal access token for `ruinivist` with **Contents: Read-only** and **Metadata: Read-only**. Select only the repositories you need. Set the Worker secret once, and repeat when rotating the token:
+
+```sh
+npx wrangler secret put GITHUB_TOKEN
+```
+
+Paste the token at the prompt, never into Discord. A local `.env` does not configure production. Without a valid token, imports and syncs fail rather than retry anonymously. Already indexed notes remain available until you remove the repository. Private Markdown is stored in Cloudflare SQLite; relevant excerpts can reach Workers AI and the owner's DM. Removing an index does not delete enrolled cards.
 
 | Command | Result |
 | --- | --- |
@@ -90,12 +98,12 @@ Use a public GitHub repository whose default branch is `main`. Enter `owner/repo
 | `/repo sync` | Refresh one repository manually. Pushing to GitHub does not trigger a sync. |
 | `/repo remove` | Remove the registration and indexed notes. Leave study cards and review history alone. |
 
-`src/github.ts` checks repository metadata and resolves `main`. If the commit changed, it downloads one GitHub source archive pinned to that commit. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no GitHub credentials or AI.
+`src/github.ts` authenticates only to `api.github.com`, verifies ownership and resolves `main`. For a changed commit it requests a tarball and checks the temporary `codeload.github.com` link against the repository and full commit before downloading without the API token. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no AI.
 
 In an open DM session, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
 Chat allows three Workers AI calls in 18 seconds, with up to six lookups across the first two calls. Each search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
-The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes three. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
+The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes four. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
 
 If GitHub rate-limits the bot, retry later. A failed initial import needs another `/repo add`; an existing repository needs `/repo sync`.
