@@ -62,3 +62,7 @@ npx wrangler secret put DISCORD_OWNER_ID
 # Some limitations
 
 I wanted this flow => I do @ mention of the bot and then it comes up online and after some idle timeout it goes back to sleep. The mention would be an alternative of the /chat. This flow seems more natural but apparently I would need the gateway to be enabled always for this so this is deferred.
+
+## DM only flow
+
+- changing it all to be entirely dm only and remove any server handling, we still need slash commands as I cannot have a worker instance always up. slash commands send via an http request which ups a workers from sleep.
