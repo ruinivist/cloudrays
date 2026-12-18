@@ -36,7 +36,7 @@ test("retries each endpoint once and reuses the mentionless daily message", asyn
   assert.deepEqual(calls.map(call => call.url), [open, open, send, send]);
   for (const { url, options } of calls) {
     assert.equal(options.method, "POST");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.headers.Authorization, "Bot test-token");
     assert.ok(options.signal instanceof AbortSignal);
     const body = JSON.parse(options.body);
@@ -67,6 +67,15 @@ for (const stop of [0, 1, 2, 3]) {
     assert.equal(calls.length, stop);
   });
 }
+
+test("rejects redirects without retrying either authenticated POST", async (t) => {
+  const calls = script(t, Response.redirect("https://example.invalid/", 302),
+    channel, Response.redirect("https://example.invalid/", 307));
+  assert.equal(await sendReminder(...args, () => true), "failed");
+  assert.equal(calls.length, 1);
+  assert.equal(await sendReminder(...args, () => true), "failed");
+  assert.equal(calls.length, 3);
+});
 
 test("stops after a second transient failure", async (t) => {
   const calls = script(t, channel, new Response(null, {

@@ -22,7 +22,7 @@ export async function sendReminder(
         method: "POST",
         headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
         body,
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(4_000),
       }).catch(() => null);
       if (!response) continue;

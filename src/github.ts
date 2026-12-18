@@ -75,7 +75,7 @@ export async function readSnapshot(repo: string, previous: string | null, signal
   /** Send only public GETs to the fixed API and archive hosts. */
   async function get(url: string) {
     const response = await fetch(url, {
-      method: "GET", redirect: "error", signal, headers: { "User-Agent": "cloudrays" },
+      method: "GET", redirect: "manual", signal, headers: { "User-Agent": "cloudrays" },
     });
     if (response.status === 200 && response.body) return response.body;
 

@@ -70,7 +70,7 @@ test("pins unauthenticated requests and skips non-Markdown, directories and link
   ]);
   for (const { options } of calls) {
     assert.equal(options.method, "GET");
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     assert.equal(options.signal, signal);
     const headers = new Headers(options.headers);
     assert.ok(headers.get("user-agent"));
@@ -107,7 +107,7 @@ for (const [name, responses] of [
   ["private", [{ ...metadata, private: true }]],
   ["renamed", [{ ...metadata, full_name: "secret/notes" }]],
   ["other default branch", [{ ...metadata, default_branch: "secret" }]],
-  ["redirect", [new Response("secret", { status: 301 })]],
+  ["redirect", [Response.redirect("https://example.invalid/", 301)]],
   ["missing", [new Response("secret", { status: 404 })]],
   ["malformed JSON", [new Response("secret")]],
   ["oversized metadata", [new Response(JSON.stringify(metadata).padEnd(131073))]],
