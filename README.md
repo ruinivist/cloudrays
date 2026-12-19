@@ -18,7 +18,7 @@ Start with `src/discord.ts` for the signature and owner checks. `src/index.ts` a
 
 ## Local checks
 
-Use Node.js 22.18 or later.
+Use Node.js 24 or later.
 
 ```sh
 npm ci

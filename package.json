@@ -2,7 +2,7 @@
   "name": "cloudrays",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18.0" },
+  "engines": { "node": ">=24.0.0" },
   "scripts": {
     "build": "wrangler deploy --dry-run",
     "check": "wrangler types && tsc --noEmit",
@@ -10,15 +10,15 @@
     "test": "node --test"
   },
   "dependencies": {
-    "@ai-sdk/provider": "4.0.40",
-    "agents": "0.35.1",
-    "ai": "7.1.1",
+    "@ai-sdk/provider": "4.0.43",
+    "agents": "0.37.1",
+    "ai": "7.1.15",
     "discord-interactions": "4.4.0",
     "modern-tar": "0.8.7",
-    "ts-fsrs": "5.4.2"
+    "ts-fsrs": "6.0.1"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "wrangler": "4.172.0"
+    "typescript": "7.1.2",
+    "wrangler": "4.176.0"
   }
 }
