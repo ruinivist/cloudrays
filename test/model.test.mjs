@@ -29,7 +29,7 @@ test("the Workers AI provider returns a model reply in one call", async () => {
     /** Simulate a successful Workers AI response without a network call. */
     async run(model, input) {
       calls++;
-      assert.ok(model.startsWith("@cf/"));
+      assert.equal(model, "@cf/openai/gpt-oss-120b");
       assert.equal(input.max_tokens, 2048);
       return Response.json({
         choices: [{ index: 0, message: { role: "assistant", content: "An answer." }, finish_reason: "stop" }],
