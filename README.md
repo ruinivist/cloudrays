@@ -124,6 +124,8 @@ Paste the token at the prompt, never into Discord. A local `.env` does not confi
 
 In an open DM session, ask “Which repos have you indexed?” for note counts or “Give me a list of topics” for a numbered menu of up to eight notes. Each entry links to its imported revision. Ask for more or specify a folder to narrow the list.
 
+Cloudrays infers your goal from the conversation. “Let’s learn congestion control” starts a guided discussion with one question at a time. Ask for a hint, a full explanation, a recap or a quiz as you go. Guided questions stay in chat and do not start a graded practice session.
+
 For a recap, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
 Chat allows up to 32 Workers AI calls with up to 8,192 output tokens each. Regular DMs have 36 seconds for generation. Slash commands and buttons keep an 18-second generation deadline to leave time for Discord delivery. The first 31 calls share 64 note lookups. The last call is reserved for the answer or study questions. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
