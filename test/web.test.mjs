@@ -129,7 +129,7 @@ test("follow-up practice has no web tools even with a link in the original reque
 test("web snippets alone cannot ground an enrollable question", async t => {
   const proposal = ["practice_question", { source: 1, question: "Limits?", answer: "Yes", quote: "Workers have limits." }];
   const { reply } = turn(t, [[search], [proposal]], [Response.json(result)]);
-  assert.match(await reply, /couldn't ground/);
+  assert.match(await reply, /need a passage/);
 });
 
 for (const [status, guidance] of [[432, /free search limit/], [433, /free search limit/],

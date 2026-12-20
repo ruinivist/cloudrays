@@ -355,9 +355,15 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await send("What about removed/notes?"), /No notes matched/);
     assert.equal(requests.length, 3);
 
+    // A choice carries its menu into the next turn and reads the selected note afresh.
+    responses.push({ name: "read_note", args: { repo: "a/notes", path: "raft.md" } }, "Raft uses votes [1].");
+    assert.match(await send("Recap number 1"), /Raft uses votes.*\[1\]/);
+    assert.match(JSON.stringify(requests.at(-2).messages), /raft\.md.*Recap number 1/);
+    assert.match(JSON.stringify(requests.at(-1).messages), /majority votes/);
+
     responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), "quota");
-    assert.match(await send(request), /couldn't ground/);
-    assert.match(await send(request), /couldn't ground/);
+    assert.match(await send(request), /need a passage.*list of indexed notes/);
+    assert.match(await send(request), /found notes.*couldn't verify/);
     assert.match(await send(request), /allowance is exhausted/);
 
     responses.push(search, ask("Who votes?"), "quota", "Correct: a majority.");

@@ -65,7 +65,9 @@ test("a model that keeps asking for tools stops at three calls without logging c
   };
 
   const reply = await generateStudyReply(binding, "private prompt", "bounded", sql);
-  assert.match(reply, /turn limit/);
+  assert.match(reply, /turn limit.*sources/i);
+  assert.match(reply, /github\.com\/a\/b\/blob/);
+  assert.doesNotMatch(reply, /private excerpt/);
   assert.equal(calls, 3);
   assert.equal(queries, 2);
   const steps = events.filter(event => event.event === "model.step");
@@ -157,7 +159,10 @@ test("one invalid item or truncated output rejects the whole study set", async t
     [first, null], [first, { ...second, question: " WHO VOTES? " }], [first, { ...second, source: 2 }],
     [first, { ...second, quote: "invented" }], [first, { ...second, answer: " " }],
     [first, { ...second, answer: "x".repeat(801) }], [first, { ...second, url: "invented" }]]) {
-    assert.match(await propose({ items }), /couldn't ground/);
+    assert.match(await propose({ items }), /couldn't verify/);
   }
-  assert.match(await propose({ items: [first, second] }, "study_set", undefined, "length"), /couldn't ground/);
+  const rejected = await propose({ items: [first, second] }, "study_set", undefined, "length");
+  assert.match(rejected, /found notes.*couldn't verify/);
+  assert.match(rejected, /github\.com\/a\/b\/blob/);
+  assert.doesNotMatch(rejected, /sync|Private peers/);
 });
