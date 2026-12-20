@@ -17,7 +17,7 @@ import { turns, type Turn } from "./turn.ts";
 const tools = new Set(["list_repos", "list_notes", "search_notes", "read_note", "web_search", "fetch_url", "practice_question", "study_set"]);
 const metadata = new Set(["gen_ai.operation.name", "gen_ai.agent.name", "gen_ai.conversation.id",
   "gen_ai.request.model", "gen_ai.provider.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
-  "cloudrays.path"]);
+  "gen_ai.usage.reasoning.output_tokens", "cloudrays.path"]);
 
 const content = new Set(["gen_ai.input.messages", "gen_ai.output.messages", "gen_ai.system_instructions",
   "gen_ai.tool.definitions", "gen_ai.tool.call.arguments", "gen_ai.tool.call.result"]);
@@ -50,6 +50,9 @@ function safePayload(payload: OTLPTraceRequest, turn: Turn, path: string, env: T
         const tool = span.attributes.find(attribute => attribute.key === "gen_ai.tool.name")?.value;
         const known = tool && "stringValue" in tool && tools.has(tool.stringValue);
         const attributes = span.attributes.filter(({ key }) => metadata.has(key) || (known && key === "gen_ai.tool.name"));
+        if (turn.thinking !== undefined && span.name.startsWith("chat ")) {
+          attributes.push({ key: "cloudrays.thinking", value: { boolValue: turn.thinking } });
+        }
         for (const { key, value } of span.attributes) {
           if (content.has(key) && "stringValue" in value) {
             attributes.push({ key, value: { stringValue: redact(value.stringValue, env) } });

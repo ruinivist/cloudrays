@@ -37,15 +37,20 @@ import { noteTools } from "./tools/notes.ts";
 import { webTools } from "./tools/web.ts";
 import { turns } from "./turn.ts";
 
-/** Record inputs and outputs only through the turn's filtered Agent exporter. */
-function telemetry() {
-  const integrations = turns.getStore()?.integration;
-  return integrations && { integrations };
+/** Keep the trace label aligned with the thinking mode sent to Workers AI. */
+function inference(binding: Ai, thinking: boolean) {
+  const turn = turns.getStore();
+  if (turn) turn.thinking = thinking;
+
+  return {
+    model: createAI({ binding })(model, { chatTemplateKwargs: { enable_thinking: thinking } }),
+    telemetry: turn?.integration && { integrations: turn.integration },
+  };
 }
 
 const maxSteps = 32;
 const maxOutputTokens = 8192;
-const model = "@cf/openai/gpt-oss-120b";
+const model = "@cf/google/gemma-4-26b-a4b-it";
 const missing = "I need a passage from your notes to make a practice question. Ask for a list of indexed notes to pick one.";
 
 type Proposal = { question: string; answer: string; source: number; quote: string };
@@ -174,11 +179,8 @@ export async function generateStudyReply(
 
   try {
     // Direct Workers AI binding; no external provider.
-    const ai = createAI({ binding });
-
     const { text, totalUsage: usage, finishReason, steps } = await generateText({
-      model: ai(model),
-      telemetry: telemetry(),
+      ...inference(binding, false),
       messages: previous
         ? [{ role: "user", content: `Ask another question for this request: ${previous.request}\nDo not repeat: ${previous.question}` }]
         : [...history, { role: "user", content: prompt.slice(0, 4000) }],
@@ -297,8 +299,7 @@ export async function practiceFeedback(binding: Ai, item: Practice, response: st
   const started = Date.now();
   try {
     const { text, usage, finishReason } = await generateText({
-      model: createAI({ binding })(model),
-      telemetry: telemetry(),
+      ...inference(binding, true),
       system: "Speak directly to the learner in 1–3 short sentences without grading headings. " +
         "Solve the question independently using its stated assumptions and supporting evidence. " +
         "Check the reference answer against that result. It can be wrong. Never penalize a valid solution " +

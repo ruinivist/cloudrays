@@ -21,16 +21,17 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { generateStudyReply } from "../src/model.ts";
+import { generateStudyReply, practiceFeedback } from "../src/model.ts";
 
-test("the Workers AI provider returns a model reply in one call", async () => {
+test("Gemma uses direct chat and enables thinking for practice feedback", async () => {
   let calls = 0;
   const binding = {
     /** Simulate a successful Workers AI response without a network call. */
     async run(model, input) {
       calls++;
-      assert.equal(model, "@cf/openai/gpt-oss-120b");
+      assert.equal(model, "@cf/google/gemma-4-26b-a4b-it");
       assert.equal(input.max_tokens, 8192);
+      assert.equal(input.chat_template_kwargs.enable_thinking, calls === 2);
       return Response.json({
         choices: [{ index: 0, message: { role: "assistant", content: "An answer." }, finish_reason: "stop" }],
         usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 },
@@ -40,6 +41,9 @@ test("the Workers AI provider returns a model reply in one call", async () => {
 
   assert.equal(await generateStudyReply(binding, "A prompt", "one-call"), "An answer.");
   assert.equal(calls, 1);
+  const item = { question: "Who votes?", answer: "Peers", quote: "Peers vote." };
+  assert.deepEqual(await practiceFeedback(binding, item, "Peers", "feedback"), { feedback: "An answer." });
+  assert.equal(calls, 2);
 });
 
 test("a model that keeps asking for tools stops at 32 calls without logging content", async (t) => {

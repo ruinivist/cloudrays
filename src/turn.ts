@@ -15,6 +15,7 @@ export type Turn = {
   started: number;
   outcome: "completed" | "delivered" | "failed" | "suppressed";
   integration?: Telemetry;
+  thinking?: boolean;
   attempts?: string[];
   rpcs?: string[];
 };

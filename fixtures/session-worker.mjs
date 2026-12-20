@@ -245,7 +245,10 @@ export class StudyAgent extends ProductionAgent {
             type: "function", id: `call${requests.length}${i}`, function: { name, arguments: JSON.stringify(args) },
           })),
         } : { role: "assistant", content: "Both sources [1] [2]." + " more".repeat(400) };
-        return Response.json({ choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }] });
+        return Response.json({
+          choices: [{ index: 0, message, finish_reason: calls.length ? "tool_calls" : "stop" }],
+          usage: { prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 0 } },
+        });
       },
     };
     socket.message("study", "Compare my notes on congestion. test-token fake-search " +
@@ -277,6 +280,8 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(spans.filter(span => span.name === "execute_tool read_note").length, 3);
     assert.ok(spans.every(span => span.traceId === root.traceId && span.startMs <= span.endMs));
     const chats = spans.filter(span => span.name.startsWith("chat "));
+    assert.ok(chats.every(span => span.attributes["cloudrays.thinking"] === false));
+    assert.equal(Number(chats[0].attributes["gen_ai.usage.reasoning.output_tokens"]), 0);
     const input = chats[0].attributes["gen_ai.input.messages"];
     assert.match(input, /earlier question/);
     assert.match(input, /earlier answer/);
