@@ -5,7 +5,7 @@
  *           |
  *           +-- successful answer  -> one call, returned text
  *           +-- retrieved evidence -> one question or an all-or-nothing set
- *           +-- repeated searches  -> four steps, limit guidance
+ *           +-- repeated searches  -> eight steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
  *           +-- provider code 3040 -> temporary capacity guidance
  *
@@ -27,9 +27,10 @@ test("the Workers AI provider returns a model reply in one call", async () => {
   let calls = 0;
   const binding = {
     /** Simulate a successful Workers AI response without a network call. */
-    async run(model) {
+    async run(model, input) {
       calls++;
       assert.ok(model.startsWith("@cf/"));
+      assert.equal(input.max_tokens, 2048);
       return Response.json({
         choices: [{ index: 0, message: { role: "assistant", content: "An answer." }, finish_reason: "stop" }],
         usage: { prompt_tokens: 9, completion_tokens: 3, total_tokens: 12 },
@@ -41,7 +42,7 @@ test("the Workers AI provider returns a model reply in one call", async () => {
   assert.equal(calls, 1);
 });
 
-test("a model that keeps asking for tools stops at four calls without logging content", async (t) => {
+test("a model that keeps asking for tools stops at eight calls without logging content", async (t) => {
   const events = [];
   t.mock.method(console, "log", event => events.push(event));
   t.mock.method(console, "warn", event => events.push(event));
@@ -68,14 +69,14 @@ test("a model that keeps asking for tools stops at four calls without logging co
   assert.match(reply, /turn limit.*sources/i);
   assert.match(reply, /github\.com\/a\/b\/blob/);
   assert.doesNotMatch(reply, /private excerpt/);
-  assert.equal(calls, 4);
-  assert.equal(queries, 3);
+  assert.equal(calls, 8);
+  assert.equal(queries, 7);
   const steps = events.filter(event => event.event === "model.step");
-  assert.deepEqual(steps.map(event => event.step), [1, 2, 3, 4]);
+  assert.deepEqual(steps.map(event => event.step), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(steps[0].tools, ["search_notes"]);
   assert.deepEqual(steps[0].sources, [1]);
   assert.equal(events.at(-1).event, "model.limit");
-  assert.equal(events.at(-1).step, 4);
+  assert.equal(events.at(-1).step, 8);
   assert.ok(events.every(event => event.runId === "bounded"));
   assert.doesNotMatch(JSON.stringify(events), /private|https:|note\.md/);
 });
@@ -114,9 +115,9 @@ const second = { question: "Who wins?", answer: "The leader", source: 1, quote: 
 function propose(input, name = "study_set", previous, finish = "tool_calls") {
   let step = 0;
   const binding = {
-    /** Use all three lookup rounds to exercise the restricted final tool list. */
+    /** Use all seven lookup rounds to exercise the restricted final tool list. */
     async run() {
-      const final = ++step === 4;
+      const final = ++step === 8;
       const message = { role: "assistant", content: null, tool_calls: [{
         id: `call${step}`, type: "function", function: {
           name: final ? name : "search_notes", arguments: JSON.stringify(final ? input : { query: "vote" }),
@@ -126,9 +127,9 @@ function propose(input, name = "study_set", previous, finish = "tool_calls") {
     },
   };
   const sql = {
-    /** Only the third lookup finds evidence for the final question. */
+    /** Only the seventh lookup finds evidence for the final question. */
     exec() {
-      return { toArray: () => step < 3 ? [] : [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
+      return { toArray: () => step < 7 ? [] : [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
         registration: "r", text: "peers vote; leader wins" }] };
     },
   };

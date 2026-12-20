@@ -26,7 +26,7 @@ function noteUrl({ repo, path, revision }: Passage) {
 /** Share a lookup budget and a deduplicated source list across model steps. */
 export function noteTools(sql: SqlStorage) {
   const sources = new Map<string, { id: number; passages: Passage[] }>();
-  let remaining = 6;
+  let remaining = 12;
   let sourceChars = 0;
 
   /** Number each verified URL once and reserve space for its complete link. */

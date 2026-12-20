@@ -167,7 +167,7 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Bind a potential practice request to the exact lease that started the turn. */
-  async #chat(prompt: string, runId: string, channelId: string) {
+  async #chat(prompt: string, runId: string, channelId: string, timeoutMs?: number) {
     // wakeGateway installs the lease synchronously, before its scheduling await.
     const waking = this.wakeGateway(channelId, runId);
     const session = this.#session;
@@ -181,7 +181,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (warning) return warning;
     if (!session || session !== this.#session) return "DM session closed. Run /chat again.";
     const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql, undefined,
-      this.env.TAVILY_API_KEY, history);
+      this.env.TAVILY_API_KEY, history, timeoutMs);
     if (session !== this.#session) return "DM session closed. Run /chat again.";
     if (typeof reply === "string") return { sessionId: session.id, content: reply };
     if (session.question) return { sessionId: session.id, content: "Answer your scheduled review before starting practice." };
@@ -603,7 +603,8 @@ export class StudyAgent extends Agent<StudyEnv> {
         reply = result.error ?? "Try answering again.";
       }
     } else {
-      reply = feedback?.content ?? await this.#chat(prompt, runId, session.channelId);
+      // Gateway messages bypass the 28-second deferred interaction deadline.
+      reply = feedback?.content ?? await this.#chat(prompt, runId, session.channelId, 36_000);
     }
     if (this.#session !== session) return;
 
