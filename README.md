@@ -126,7 +126,7 @@ In an open DM session, ask “Which repos have you indexed?” for note counts o
 
 For a recap, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
-Chat allows up to eight Workers AI calls with up to 2,048 output tokens each. Regular DMs have 36 seconds for generation. Slash commands and buttons keep an 18-second generation deadline to leave time for Discord delivery. The first seven calls share twelve note lookups. The last call is reserved for the answer or study questions. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
+Chat allows up to 32 Workers AI calls with up to 8,192 output tokens each. Regular DMs have 36 seconds for generation. Slash commands and buttons keep an 18-second generation deadline to leave time for Discord delivery. The first 31 calls share 64 note lookups. The last call is reserved for the answer or study questions. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
 The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes four. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
 

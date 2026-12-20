@@ -348,8 +348,8 @@ export class StudyAgent extends ProductionAgent {
     const cards = sql.exec("SELECT * FROM cards").toArray();
 
     // Inventory is rendered from the index in a single call, without model additions.
-    responses.push({ name: "list_repos", args: {} }, { name: "list_notes", args: { path: "RAFT" } },
-      { name: "list_notes", args: { repo: "removed/notes" } });
+    responses.push({ name: "list_repos", args: { display: true } }, { name: "list_notes", args: { display: true, path: "RAFT" } },
+      { name: "list_notes", args: { display: true, repo: "removed/notes" } });
     assert.match(await send("Which repos have you indexed?"), /a\/notes` — 1 note/);
     assert.match(await send("Give me a list to choose from"), /1\..*raft\.md.*blob\/a{40}\/raft.md/);
     assert.match(await send("What about removed/notes?"), /No notes matched/);
@@ -399,7 +399,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await this.studyAction(channel, id, "next", "stale"), /no longer active/);
 
     // Exhausted retries give the owner something to review without starting practice.
-    responses.push(search, ...Array(7).fill(ask("Bad?", "invented quote")));
+    responses.push(search, ...Array(31).fill(ask("Bad?", "invented quote")));
     const fallback = await send(request);
     assert.match(fallback, /passage to review/);
     assert.match(fallback, /majority votes/);

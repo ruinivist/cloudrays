@@ -1,7 +1,7 @@
 /*
  * Read-only tools for one chat turn
  *
- *   inventory -> current repos or linked note titles -> direct Discord reply
+ *   inventory -> current repos or linked note titles -> discovery or direct reply
  *   keywords -> quoted FTS5 terms -> short matches --+
  *   repo/path -> exact lookup -> focused passage ---+--> numbered sources
  *                                                       |
@@ -26,7 +26,7 @@ function noteUrl({ repo, path, revision }: Passage) {
 /** Share a lookup budget and a deduplicated source list across model steps. */
 export function noteTools(sql: SqlStorage) {
   const sources = new Map<string, { id: number; passages: Passage[] }>();
-  let remaining = 12;
+  let remaining = 64;
   let sourceChars = 0;
 
   /** Number each verified URL once and reserve space for its complete link. */
@@ -54,34 +54,36 @@ export function noteTools(sql: SqlStorage) {
   }
 
   // Render inventory directly so the model cannot add topics or rewrite names.
+  const display = { type: "boolean", description: "True only when the list itself is the complete reply." } as const;
   let inventory: string | undefined;
   const tools = {
     list_repos: tool({
-      description: "Finish with the indexed repositories and note counts. Use alone for repository inventory.",
-      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      description: "List indexed repositories and note counts for discovery or display.",
+      inputSchema: jsonSchema<{ display?: boolean }>({ type: "object", properties: { display }, additionalProperties: false }),
       /** Include registered repositories even when the last import had no Markdown. */
-      async execute() {
+      async execute({ display }) {
         if (remaining-- <= 0) return "Lookup limit reached.";
         const rows = sql.exec<{ name: string; total: number }>(`
           SELECT full_name AS name, count(notes.rowid) AS total FROM repos
           LEFT JOIN notes ON notes.repo = repos.full_name AND notes.revision = repos.revision
           GROUP BY full_name ORDER BY full_name`).toArray();
-        inventory = rows.map(({ name, total }) => `\`${name}\` — ${total} note${total === 1 ? "" : "s"}`).join("\n")
+        const result = rows.map(({ name, total }) => `\`${name}\` — ${total} note${total === 1 ? "" : "s"}`).join("\n")
           || "No repositories yet. Use /repo add.";
-        return inventory;
+        if (display === true) inventory = result;
+        return result;
       },
     }),
     list_notes: tool({
-      description: "Finish with a numbered menu of indexed notes. Use alone for topic choices. " +
+      description: "List indexed notes for discovery or display. " +
         "Optional owner/repo, literal path fragment, and zero-based offset for more results.",
-      inputSchema: jsonSchema<{ repo?: string; path?: string; offset?: number }>({
+      inputSchema: jsonSchema<{ repo?: string; path?: string; offset?: number; display?: boolean }>({
         type: "object", additionalProperties: false, properties: {
           repo: { type: "string", maxLength: 140 }, path: { type: "string", maxLength: 1300 },
-          offset: { type: "integer", minimum: 0, maximum: 8000 },
+          display, offset: { type: "integer", minimum: 0, maximum: 8000 },
         },
       }),
       /** Keep the path and first Markdown heading together with their pinned link. */
-      async execute({ repo = "", path = "", offset = 0 }) {
+      async execute({ repo = "", path = "", offset = 0, display }) {
         if (remaining-- <= 0) return "Lookup limit reached.";
         if (typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
             !Number.isInteger(offset) || offset < 0 || offset > 8000) return "Invalid note selection.";
@@ -98,10 +100,11 @@ export function noteTools(sql: SqlStorage) {
           if (lines.join("\n").length + line.length > 1900) break;
           lines.push(line);
         }
-        inventory = !rows.length ? "No notes matched this selection. Use /repo list to check indexed repositories."
+        const result = !rows.length ? "No notes matched this selection. Use /repo list to check indexed repositories."
           : !lines.length ? "This note link is too long for Discord. Try a more specific folder."
           : lines.join("\n") + (rows.length > lines.length ? `\nMore available after ${offset + lines.length}.` : "");
-        return inventory;
+        if (display === true) inventory = result;
+        return result;
       },
     }),
     search_notes: tool({

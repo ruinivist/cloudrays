@@ -164,3 +164,24 @@ test("oversized search responses fail without exposing any partial results", asy
   const { reply } = turn(t, [[search]], [Response.json({ ...result, extra: "x".repeat(128 * 1024) })]);
   assert.match(await reply, /search failed/);
 });
+
+test("inventory discovery can continue through reading and a verified quiz", async t => {
+  const proposal = ["practice_question", { source: 1, question: "What is private?", answer: "The excerpt", quote: note.text }];
+  const { reply, inputs } = turn(t, [[["list_repos", {}]], [["list_notes", { path: "" }]],
+    [["read_note", { repo: note.repo, path: note.path }]], [proposal]], [], "Quiz me on anything");
+  assert.equal((await reply).question, proposal[1].question);
+  assert.equal(inputs.length, 4);
+  assert.match(JSON.stringify(inputs[2].messages), /workers.md/);
+});
+
+test("a failed search leaves note retrieval available", async t => {
+  const { reply, requests } = turn(t, [[search], [notes]], [new Response(null, { status: 500 })]);
+  assert.match(await reply, /The answer.*\s+Sources: .*github\.com/);
+  assert.equal(requests.length, 1);
+});
+
+test("an unavailable citation cannot hijack a follow-up", async t => {
+  const { reply, requests } = turn(t, [[read]], [], "Why does that match?", "", undefined, history);
+  assert.equal(await reply, "The answer [1].");
+  assert.deepEqual(requests, []);
+});

@@ -108,7 +108,7 @@ export function webTools(
       async execute(input) {
         if (fetched) return "Page limit reached.";
         const url = typeof input?.url === "string" && publicUrl(input.url);
-        if (!url || !links.has(url)) return fail(badPage);
+        if (!url || !links.has(url)) return "URL unavailable. Use the conversation or indexed notes instead.";
         fetched = true;
         try {
           const page = await fetchPage(url, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
