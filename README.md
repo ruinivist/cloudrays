@@ -120,7 +120,9 @@ Paste the token at the prompt, never into Discord. A local `.env` does not confi
 
 `src/github.ts` authenticates only to `api.github.com`, verifies ownership and resolves `main`. For a changed commit it requests a tarball and checks the temporary `codeload.github.com` link against the repository and full commit before downloading without the API token. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no AI.
 
-In an open DM session, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
+In an open DM session, ask “Which repos have you indexed?” for note counts or “Give me a list of topics” for a numbered menu of up to eight notes. Each entry links to its imported revision. Ask for more or specify a folder to narrow the list.
+
+For a recap, ask “What do my notes say about congestion control?” or name a repository and file. `src/tools/notes.ts` searches keywords across snapshots and reads passages by repo and path. The bot appends numbered GitHub links to the imported commits it consulted.
 
 Chat allows three Workers AI calls in 18 seconds, with up to six note lookups across the first two calls. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 

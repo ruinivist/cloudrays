@@ -1,6 +1,7 @@
 /*
  * Read-only tools for one chat turn
  *
+ *   inventory -> current repos or linked note titles -> direct Discord reply
  *   keywords -> quoted FTS5 terms -> short matches --+
  *   repo/path -> exact lookup -> focused passage ---+--> numbered sources
  *                                                       |
@@ -15,6 +16,12 @@ import { jsonSchema, tool } from "ai";
 
 type Passage = { repo: string; path: string; revision: string; registration: string; text: string };
 const current = `FROM notes JOIN repos ON repos.full_name = notes.repo AND repos.revision = notes.revision`;
+
+/** Pin each link to the imported commit, including paths with Markdown punctuation. */
+function noteUrl({ repo, path, revision }: Passage) {
+  const encoded = path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
+  return `https://github.com/${repo}/blob/${revision}/${encoded}`;
+}
 
 /** Share a lookup budget and a deduplicated source list across model steps. */
 export function noteTools(sql: SqlStorage) {
@@ -37,10 +44,8 @@ export function noteTools(sql: SqlStorage) {
   function passages(rows: Passage[]) {
     const results = [];
     for (const row of rows) {
-      const { repo, path, revision, text } = row;
-      const encoded = path.split("/").map(encodeURIComponent).join("/").replaceAll("(", "%28").replaceAll(")", "%29");
-      const url = `https://github.com/${repo}/blob/${revision}/${encoded}`;
-      const source = reference(url);
+      const { repo, path, text } = row;
+      const source = reference(noteUrl(row));
       if (!source) continue;
       source.passages.push(row);
       results.push({ source: source.id, repo, path, text });
@@ -48,7 +53,57 @@ export function noteTools(sql: SqlStorage) {
     return results;
   }
 
+  // Render inventory directly so the model cannot add topics or rewrite names.
+  let inventory: string | undefined;
   const tools = {
+    list_repos: tool({
+      description: "Finish with the indexed repositories and note counts. Use alone for repository inventory.",
+      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      /** Include registered repositories even when the last import had no Markdown. */
+      async execute() {
+        if (remaining-- <= 0) return "Lookup limit reached.";
+        const rows = sql.exec<{ name: string; total: number }>(`
+          SELECT full_name AS name, count(notes.rowid) AS total FROM repos
+          LEFT JOIN notes ON notes.repo = repos.full_name AND notes.revision = repos.revision
+          GROUP BY full_name ORDER BY full_name`).toArray();
+        inventory = rows.map(({ name, total }) => `\`${name}\` — ${total} note${total === 1 ? "" : "s"}`).join("\n")
+          || "No repositories yet. Use /repo add.";
+        return inventory;
+      },
+    }),
+    list_notes: tool({
+      description: "Finish with a numbered menu of indexed notes. Use alone for topic choices. " +
+        "Optional owner/repo, literal path fragment, and zero-based offset for more results.",
+      inputSchema: jsonSchema<{ repo?: string; path?: string; offset?: number }>({
+        type: "object", additionalProperties: false, properties: {
+          repo: { type: "string", maxLength: 140 }, path: { type: "string", maxLength: 1300 },
+          offset: { type: "integer", minimum: 0, maximum: 8000 },
+        },
+      }),
+      /** Keep the path and first Markdown heading together with their pinned link. */
+      async execute({ repo = "", path = "", offset = 0 }) {
+        if (remaining-- <= 0) return "Lookup limit reached.";
+        if (typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
+            !Number.isInteger(offset) || offset < 0 || offset > 8000) return "Invalid note selection.";
+
+        const rows = sql.exec<Passage>(`
+          SELECT repo, path, notes.revision, registration, substr(content, 1, 1024) AS text ${current}
+          WHERE (? = '' OR repo = ?) AND instr(lower(path), lower(?)) > 0
+          ORDER BY repo, path LIMIT 9 OFFSET ?`, repo, repo.toLowerCase(), path, offset).toArray();
+        const lines: string[] = [];
+        for (const row of rows.slice(0, 8)) {
+          const title = row.text.match(/^#{1,6}[ \t]+(.+)$/m)?.[1].trim().slice(0, 80);
+          const label = [row.repo, row.path, title].filter(Boolean).join(" · ").replace(/[`\r\n]/g, " ");
+          const line = `${offset + lines.length + 1}. [\`${label}\`](<${noteUrl(row)}>)`;
+          if (lines.join("\n").length + line.length > 1900) break;
+          lines.push(line);
+        }
+        inventory = !rows.length ? "No notes matched this selection. Use /repo list to check indexed repositories."
+          : !lines.length ? "This note link is too long for Discord. Try a more specific folder."
+          : lines.join("\n") + (rows.length > lines.length ? `\nMore available after ${offset + lines.length}.` : "");
+        return inventory;
+      },
+    }),
     search_notes: tool({
       description: "Find notes matching all keywords across repositories. Returns numbered excerpts.",
       inputSchema: jsonSchema<{ query: string }>({
@@ -103,5 +158,9 @@ export function noteTools(sql: SqlStorage) {
     return answer.slice(0, 2000 - footer.length) + footer;
   }
 
-  return { tools, sources, reference, cite };
+  return {
+    tools, sources, reference, cite,
+    /** Stop generation as soon as the requested list is ready. */
+    get inventory() { return inventory; },
+  };
 }

@@ -347,6 +347,14 @@ export class StudyAgent extends ProductionAgent {
     this.seed("untouched");
     const cards = sql.exec("SELECT * FROM cards").toArray();
 
+    // Inventory is rendered from the index in a single call, without model additions.
+    responses.push({ name: "list_repos", args: {} }, { name: "list_notes", args: { path: "RAFT" } },
+      { name: "list_notes", args: { repo: "removed/notes" } });
+    assert.match(await send("Which repos have you indexed?"), /a\/notes` — 1 note/);
+    assert.match(await send("Give me a list to choose from"), /1\..*raft\.md.*blob\/a{40}\/raft.md/);
+    assert.match(await send("What about removed/notes?"), /No notes matched/);
+    assert.equal(requests.length, 3);
+
     responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), "quota");
     assert.match(await send(request), /couldn't ground/);
     assert.match(await send(request), /couldn't ground/);
