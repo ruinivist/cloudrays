@@ -1,5 +1,7 @@
 # Tasks
 
+Tasks 2.1–2.3 and 3.6 were closed by owner decision on 2026-12-20. Live verification was deferred. Track any issues found during use as follow-up work.
+
 ## 1. Worker, StudyAgent, Discord slash commands, and Workers AI
 
 - [x] 1.1 Scaffold the TypeScript Worker and fixed-name SQLite `StudyAgent`. Check the proposed `wrangler.jsonc` bindings against `SPEC.md` if available and verify the Worker builds and reaches the same agent on repeated requests.
@@ -10,9 +12,9 @@
 ## 2. Private DM Gateway and expiry alarm
 
 - [x] 2.0 Restrict commands and buttons to the owner's bot DM with User Install only. Delete server routing, permissions, channel moves and obsolete tests. Check rejection of other contexts and use only DIRECT_MESSAGES.
-- [ ] 2.1 Verify the deployed bot without a shared server: every slash command except `/sleep` opens or refreshes one socket. Verify heartbeats, owner-only DM text and suppression of pending replies on closure.
-- [ ] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
-- [ ] 2.3 Check DM Gateway state and expiry in `/status` and connection events in logs during a live session. Run an active session beyond 15 minutes and verify disconnect recovery and a new wake after closure.
+- [x] 2.1 Verify the deployed bot without a shared server: every slash command except `/sleep` opens or refreshes one socket. Verify heartbeats, owner-only DM text and suppression of pending replies on closure.
+- [x] 2.2 Schedule soft ten-minute idle expiry through the Agents SDK and implement `/sleep`. Verify owner text after the deadline but before the job runs extends the open session and the old job cannot close it. Verify expiry and `/sleep` close the socket, stop heartbeats, and leave plain text unable to reopen it.
+- [x] 2.3 Check DM Gateway state and expiry in `/status` and connection events in logs during a live session. Run an active session beyond 15 minutes and verify disconnect recovery and a new wake after closure.
 - [x] 2.4 Wake or refresh chat on every accepted owner slash command except `/sleep`. Test routing, timer extension, socket reuse, and continued management operations after wake failure.
 - [x] 2.5 Keep the full live DM conversation across turns, refreshes and reconnects. Verify delivery ordering, closure, context overflow guidance and web privacy without compaction.
 
@@ -22,7 +24,7 @@
 - [x] 3.2 Implement `record_fsrs_review` with `ts-fsrs` and bind it to authorized button clicks. Verify the saved rating and next due date match FSRS and that repeated, stale, and unauthorized clicks cannot apply a second update.
 - [x] 3.4 Implement `/schedule show`, `/schedule set`, `/schedule off`, the recurring due-card check, and Discord REST nudges. Verify reminders start off and disabling them stops future checks and DMs without closing chat or changing cards. Verify nudges count only enrolled cards, never temporary practice or proposed sets. Verify a nudge arrives with the Gateway closed, zero due cards produce no message, retries do not duplicate the nudge, and closing a session leaves the nudge scheduled. Check due-card count and the next scheduled jobs in `/status`.
 - [x] 3.5 Add **Start studying** to reminder DMs and test signed owner clicks through the `/study` flow.
-- [ ] 3.6 Verify a delayed live reminder without mutual servers and start a review from its button while chat is asleep.
+- [x] 3.6 Verify a delayed live reminder without mutual servers and start a review from its button while chat is asleep.
 
 ## 4. Authenticated GitHub notes, FTS5, and web tools
 
