@@ -185,3 +185,10 @@ test("an unavailable citation cannot hijack a follow-up", async t => {
   assert.equal(await reply, "The answer [1].");
   assert.deepEqual(requests, []);
 });
+
+test("null required fields and extra keys cannot trigger outbound calls", async t => {
+  const { reply, requests } = turn(t, [[["web_search", { query: null }], ["fetch_url", { url: null }],
+    ["web_search", { ...search[1], extra: true }], ["fetch_url", { url: article, extra: true }]]], [], article);
+  await reply;
+  assert.deepEqual(requests, []);
+});

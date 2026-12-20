@@ -5,6 +5,7 @@
  *           |
  *           +-- successful answer  -> one call, returned text
  *           +-- retrieved evidence -> tolerant quote match or correction -> question / complete set
+ *           +-- note arguments -> SQL defaults or rejection before lookup
  *           +-- repeated searches  -> 32 steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
  *           +-- provider code 3040 -> temporary capacity guidance
@@ -21,6 +22,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { noteTools } from "../src/tools/notes.ts";
 import { generateStudyReply, practiceFeedback } from "../src/model.ts";
 
 test("Gemma uses direct chat and enables thinking for practice feedback", async () => {
@@ -194,4 +196,50 @@ test("Instrumented KV accepts formatting and small wording differences but keeps
     assert.ok(fallback.includes(text));
     assert.doesNotMatch(fallback, /Average PUT rate over five minutes/);
   }
+});
+
+test("nullable note options use the same SQL bindings as omitted options", async () => {
+  const calls = [];
+  const notes = noteTools({
+    /** Capture the actual filters reaching SQLite. */
+    exec(...args) { calls.push(args); return { toArray: () => [] }; },
+  });
+  for (const [name, required, options] of [
+    ["list_repos", {}, { display: null }],
+    ["list_notes", {}, { repo: null, path: null, offset: null, display: null }],
+    ["search_notes", { query: "kv" }, { repo: null }],
+    ["read_note", { repo: "a/b", path: "note.md" }, { phrase: null }],
+  ]) {
+    const tool = notes.tools[name];
+    const expected = await tool.execute(required);
+    const args = calls.at(-1);
+    assert.deepEqual(await tool.execute({ ...required, ...options }), expected);
+    assert.deepEqual(calls.at(-1), args);
+  }
+  assert.equal(calls.length, 8);
+  assert.equal(notes.inventory, undefined);
+});
+
+test("invalid arguments never spend the 64 shared lookups", async () => {
+  let queries = 0;
+  const { tools } = noteTools({
+    /** Count only calls that reach SQLite. */
+    exec() { queries++; return { toArray: () => [] }; },
+  });
+  for (const [name, args] of [
+    ["list_repos", { display: "true" }], ["list_notes", { offset: "0" }],
+    ["list_notes", { repo: false }], ["list_notes", { path: 0 }],
+    ["search_notes", { query: null }], ["search_notes", { query: "kv", repo: 0 }],
+    ["search_notes", { query: "kv", repository: "a/b" }], ["search_notes", { query: "kv ".repeat(13) }],
+    ["read_note", { repo: null, path: "x" }], ["read_note", { repo: "a/b", path: "" }],
+    ["read_note", { repo: "a/b", path: "x", focus: "abc" }],
+    ["read_note", { repo: "a/b", path: "x", phrase: "x".repeat(161) }],
+  ]) {
+    assert.match(await tools[name].execute(args), /Invalid|Expected|Supply|Use 1–12/);
+  }
+  assert.equal(queries, 0);
+  for (let i = 0; i < 64; i++) await tools.list_repos.execute({});
+  assert.equal(queries, 64);
+  assert.equal(await tools.list_notes.execute({}), "Lookup limit reached.");
+  assert.equal(queries, 64);
 });

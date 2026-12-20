@@ -61,7 +61,8 @@ function safePayload(payload: OTLPTraceRequest, turn: Turn, path: string, env: T
         // Failed spans end inside the SDK, so attach the summary at export for both outcomes.
         if (!span.parentSpanId) {
           attributes.push({ key: "cloudrays.outcome", value: { stringValue: turn.outcome } });
-          for (const [key, entries] of [["cloudrays.attempts", turn.attempts], ["cloudrays.rpcs", turn.rpcs]] as const) {
+          for (const [key, entries] of [["cloudrays.attempts", turn.attempts], ["cloudrays.rpcs", turn.rpcs],
+            ["cloudrays.rejected_tools", turn.rejectedTools]] as const) {
             if (entries?.length) attributes.push({ key, value: { arrayValue: {
               values: entries.map(stringValue => ({ stringValue })),
             } } });

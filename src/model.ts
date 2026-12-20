@@ -35,7 +35,7 @@ import { CloudflareAIError, createAI } from "agents/models/ai-sdk";
 import { generateText, isStepCount, jsonSchema, type JSONSchema7, tool, ToolChoiceViolationError } from "ai";
 import { noteTools } from "./tools/notes.ts";
 import { webTools } from "./tools/web.ts";
-import { turns } from "./turn.ts";
+import { rejectTool, turns } from "./turn.ts";
 
 /** Keep the trace label aligned with the thinking mode sent to Workers AI. */
 function inference(binding: Ai, thinking: boolean) {
@@ -60,8 +60,8 @@ export type Practice = Omit<Proposal, "source"> & { url: string; registration: s
 const proposalSchema: JSONSchema7 = {
   type: "object", required: ["question", "answer", "source", "quote"], additionalProperties: false,
   properties: {
-    question: { type: "string", maxLength: 550 }, answer: { type: "string", maxLength: 800 },
-    source: { type: "integer" }, quote: { type: "string", maxLength: 400 },
+    question: { type: "string", minLength: 1, maxLength: 550 }, answer: { type: "string", minLength: 1, maxLength: 800 },
+    source: { type: "integer", minimum: 1 }, quote: { type: "string", minLength: 1, maxLength: 400 },
   },
 };
 
@@ -109,27 +109,29 @@ export async function generateStudyReply(
 
   /** A failed proposal is a tool result for the next step, never a partial study set. */
   function validate(items: Proposal[], set: boolean) {
-    if (proposalError) return proposalError;
+    /** Route corrections to the model and mark the failed submission on this turn. */
+    const reject = (message: string) => rejectTool(set ? "study_set" : "practice_question", message);
+    if (proposalError) return reject(proposalError);
     const result: Practice[] = [];
     for (const [index, item] of items.entries()) {
       const { question, answer, source, quote } = item ?? {};
       const prefix = `Item ${index + 1}: `;
-      if (!item || Object.keys(item).length !== 4) return prefix + "Send only question, answer, source and quote.";
+      if (!item || Object.keys(item).length !== 4) return reject(prefix + "Send only question, answer, source and quote.");
       if (typeof question !== "string" || !question.trim() || question.length > 550)
-        return prefix + "Write a question of 1–550 characters.";
+        return reject(prefix + "Write a question of 1–550 characters.");
       if (typeof answer !== "string" || !answer.trim() || answer.length > 800)
-        return prefix + "Supply a reference answer of 1–800 characters.";
+        return reject(prefix + "Supply a reference answer of 1–800 characters.");
       if (typeof quote !== "string" || !quote.trim() || quote.length > 400)
-        return prefix + "Copy a supporting quote of 1–400 characters.";
+        return reject(prefix + "Copy a supporting quote of 1–400 characters.");
       if (question.trim() === previous?.question ||
           result.some(other => other.question.toLowerCase() === question.trim().toLowerCase()))
-        return prefix + "Ask a different question. This one repeats an earlier question.";
+        return reject(prefix + "Ask a different question. This one repeats an earlier question.");
 
       const hit = [...notes.sources].find(([, entry]) => entry.id === source);
-      if (!hit?.[1].passages.length) return prefix + "Use a numeric GitHub note source from this turn. Search notes if needed.";
+      if (!hit?.[1].passages.length) return reject(prefix + "Use a numeric GitHub note source from this turn. Search notes if needed.");
       const [url, entry] = hit;
       const support = evidence(entry.passages, quote);
-      if (!support) return prefix + "Quote not found in that source. Copy a short passage from it.";
+      if (!support) return reject(prefix + "Quote not found in that source. Copy a short passage from it.");
       result.push({ question: question.trim(), answer, ...support, url, request: prompt.slice(0, 4000) });
     }
     accepted = set ? result : result[0];
@@ -153,9 +155,9 @@ export async function generateStudyReply(
     }),
     /** Validate the entire set before offering any items. */
     async execute(input) {
-      if (previous) return "Use practice_question for a single follow-up.";
+      if (previous) return rejectTool("study_set", "Use practice_question for a single follow-up.");
       if (!Array.isArray(input?.items) || input.items.length < 2 || input.items.length > 3 ||
-          Object.keys(input).length !== 1) return "Submit only an items array of two or three questions.";
+          Object.keys(input).length !== 1) return rejectTool("study_set", "Submit only an items array of two or three questions.");
       return validate(input.items, true);
     },
   });

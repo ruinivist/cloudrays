@@ -235,7 +235,7 @@ export class StudyAgent extends ProductionAgent {
       async run(_, request) {
         requests.push(request);
         const calls = requests.length === 1
-          ? [["search_notes", { query: 'congestion"*' }]]
+          ? [["search_notes", { query: 'congestion"*', repo: null }], ["read_note", { repo: null, path }]]
           : requests.length === 2
           ? ["a", "b", "c"].map(name => ["read_note", { repo: `${name}/notes`, path, phrase: "congestion" }])
           : [];
@@ -277,7 +277,8 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(root.traceId, root.attributes["gen_ai.conversation.id"].replaceAll("-", ""));
     assert.equal(spans.filter(span => span.name.startsWith("chat ")).length, 3);
     assert.equal(spans.filter(span => span.name === "execute_tool search_notes").length, 1);
-    assert.equal(spans.filter(span => span.name === "execute_tool read_note").length, 3);
+    assert.equal(spans.filter(span => span.name === "execute_tool read_note").length, 4);
+    assert.deepEqual(root.attributes["cloudrays.rejected_tools"], ["read_note"]);
     assert.ok(spans.every(span => span.traceId === root.traceId && span.startMs <= span.endMs));
     const chats = spans.filter(span => span.name.startsWith("chat "));
     assert.ok(chats.every(span => span.attributes["cloudrays.thinking"] === false));

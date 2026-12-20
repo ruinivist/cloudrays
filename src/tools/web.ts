@@ -10,7 +10,7 @@
  */
 
 import { jsonSchema, tool } from "ai";
-import { attempt } from "../turn.ts";
+import { attempt, rejectTool } from "../turn.ts";
 import type { noteTools } from "./notes.ts";
 import { boundedBody, fetchPage, publicUrl } from "./page.ts";
 
@@ -54,10 +54,11 @@ export function webTools(
       /** One authenticated Basic request, with no retries or automatic upgrades. */
       async execute(input) {
         if (searched || !firstStep()) return "Search is only available once before reading sources.";
-        if (typeof input?.query !== "string" || !input.query.trim() || input.query.length > 300) return "Invalid search query.";
+        if (typeof input?.query !== "string" || !input.query.trim() || input.query.length > 300 || Object.keys(input).length !== 1)
+          return rejectTool("web_search", "Invalid search query.");
         searched = true;
         if (hasHistory && !prompt.includes(input.query.trim())) {
-          return fail("Please include the exact words to search for in your message. I won't send chat history to Tavily.");
+          return rejectTool("web_search", fail("Please include the exact words to search for in your message. I won't send chat history to Tavily."));
         }
         if (!key?.trim()) return fail("Set TAVILY_API_KEY in Workers to enable web search.");
         try {
@@ -102,13 +103,14 @@ export function webTools(
       description: "Read one exact public URL supplied by the owner or returned by web_search. Returns numbered page text.",
       inputSchema: jsonSchema<{ url: string }>({
         type: "object", required: ["url"], additionalProperties: false,
-        properties: { url: { type: "string", maxLength: 2048 } },
+        properties: { url: { type: "string", minLength: 1, maxLength: 2048 } },
       }),
       /** Pass no credentials, prompt content or model-generated query parameters. */
       async execute(input) {
         if (fetched) return "Page limit reached.";
         const url = typeof input?.url === "string" && publicUrl(input.url);
-        if (!url || !links.has(url)) return "URL unavailable. Use the conversation or indexed notes instead.";
+        if (!url || !links.has(url) || input.url.length > 2048 || Object.keys(input).length !== 1)
+          return rejectTool("fetch_url", "URL unavailable. Use the conversation or indexed notes instead.");
         fetched = true;
         try {
           const page = await fetchPage(url, AbortSignal.any([signal, AbortSignal.timeout(5000)]));

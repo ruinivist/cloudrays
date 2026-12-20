@@ -12,10 +12,17 @@
  * Only SQLite rows can populate passages for practice and enrollment.
  */
 
-import { jsonSchema, tool } from "ai";
+import { jsonSchema, tool, type JSONSchema7 } from "ai";
+import { rejectTool } from "../turn.ts";
 
 type Passage = { repo: string; path: string; revision: string; registration: string; text: string };
 const current = `FROM notes JOIN repos ON repos.full_name = notes.repo AND repos.revision = notes.revision`;
+
+/** Reject unknown filters before a typo can silently broaden a lookup. */
+function onlyKeys(input: unknown, keys: string[]) {
+  return input !== null && typeof input === "object" && !Array.isArray(input) &&
+    Object.keys(input).every(key => keys.includes(key));
+}
 
 /** Pin each link to the imported commit, including paths with Markdown punctuation. */
 function noteUrl({ repo, path, revision }: Passage) {
@@ -54,14 +61,18 @@ export function noteTools(sql: SqlStorage) {
   }
 
   // Render inventory directly so the model cannot add topics or rewrite names.
-  const display = { type: "boolean", description: "True only when the list itself is the complete reply." } as const;
+  const display: JSONSchema7 = { type: ["boolean", "null"], description: "True only when the list itself is the complete reply." };
   let inventory: string | undefined;
   const tools = {
     list_repos: tool({
       description: "List indexed repositories and note counts for discovery or display.",
-      inputSchema: jsonSchema<{ display?: boolean }>({ type: "object", properties: { display }, additionalProperties: false }),
+      inputSchema: jsonSchema<{ display?: boolean | null }>({ type: "object", properties: { display }, additionalProperties: false }),
       /** Include registered repositories even when the last import had no Markdown. */
-      async execute({ display }) {
+      async execute(input) {
+        const display = input?.display;
+        if (!onlyKeys(input, ["display"]) ||
+            (display != null && typeof display !== "boolean")) return rejectTool("list_repos", "Expected only optional display.");
+
         if (remaining-- <= 0) return "Lookup limit reached.";
         const rows = sql.exec<{ name: string; total: number }>(`
           SELECT full_name AS name, count(notes.rowid) AS total FROM repos
@@ -76,17 +87,23 @@ export function noteTools(sql: SqlStorage) {
     list_notes: tool({
       description: "List indexed notes for discovery or display. " +
         "Optional owner/repo, literal path fragment, and zero-based offset for more results.",
-      inputSchema: jsonSchema<{ repo?: string; path?: string; offset?: number; display?: boolean }>({
+      inputSchema: jsonSchema<{ repo?: string | null; path?: string | null; offset?: number | null; display?: boolean | null }>({
         type: "object", additionalProperties: false, properties: {
-          repo: { type: "string", maxLength: 140 }, path: { type: "string", maxLength: 1300 },
-          display, offset: { type: "integer", minimum: 0, maximum: 8000 },
+          repo: { type: ["string", "null"], maxLength: 140 }, path: { type: ["string", "null"], maxLength: 1300 },
+          display, offset: { type: ["integer", "null"], minimum: 0, maximum: 8000 },
         },
       }),
       /** Keep the path and first Markdown heading together with their pinned link. */
-      async execute({ repo = "", path = "", offset = 0, display }) {
+      async execute(input) {
+        const display = input?.display;
+        const repo = input?.repo ?? "";
+        const path = input?.path ?? "";
+        const offset = input?.offset ?? 0;
+        if (!onlyKeys(input, ["repo", "path", "offset", "display"]) ||
+            (display != null && typeof display !== "boolean") ||
+            typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
+            !Number.isInteger(offset) || offset < 0 || offset > 8000) return rejectTool("list_notes", "Invalid note selection.");
         if (remaining-- <= 0) return "Lookup limit reached.";
-        if (typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
-            !Number.isInteger(offset) || offset < 0 || offset > 8000) return "Invalid note selection.";
 
         const rows = sql.exec<Passage>(`
           SELECT repo, path, notes.revision, registration, substr(content, 1, 1024) AS text ${current}
@@ -108,20 +125,22 @@ export function noteTools(sql: SqlStorage) {
       },
     }),
     search_notes: tool({
-      description: "Search one topic, optionally within owner/repo. Falls back to partial matches only if all terms miss.",
-      inputSchema: jsonSchema<{ query: string; repo?: string }>({
-        type: "object", required: ["query"], properties: {
-          query: { type: "string", maxLength: 160 }, repo: { type: "string", maxLength: 140 },
+      description: "Search one topic with 1–12 keywords, optionally within owner/repo. Falls back to partial matches only if all terms miss.",
+      inputSchema: jsonSchema<{ query: string; repo?: string | null }>({
+        type: "object", required: ["query"], additionalProperties: false, properties: {
+          query: { type: "string", minLength: 1, maxLength: 160 }, repo: { type: ["string", "null"], maxLength: 140 },
         },
       }),
       /** Quote individual words so user punctuation cannot become FTS syntax. */
       async execute(input) {
-        if (remaining-- <= 0) return "Lookup limit reached.";
-        if (typeof input?.query !== "string" || input.query.length > 160) return "Invalid keywords.";
-        const { repo = "" } = input;
-        if (typeof repo !== "string" || repo.length > 140) return "Invalid repository.";
+        if (typeof input?.query !== "string" || input.query.length > 160 ||
+            !onlyKeys(input, ["query", "repo"]))
+          return rejectTool("search_notes", "Supply query and optional repo only, with up to 160 query characters.");
+        const repo = input.repo ?? "";
+        if (typeof repo !== "string" || repo.length > 140) return rejectTool("search_notes", "Invalid repository.");
         const words = input.query.match(/[\p{L}\p{N}]+/gu);
-        if (!words?.length || words.length > 12) return "Use 1–12 keywords.";
+        if (!words?.length || words.length > 12) return rejectTool("search_notes", "Use 1–12 keywords.");
+        if (remaining-- <= 0) return "Lookup limit reached.";
         const terms = words.map(word => `"${word}"`);
 
         // Rank within each repo first. FTS5 needs a separate MATCH for snippet outside the window.
@@ -144,16 +163,23 @@ export function noteTools(sql: SqlStorage) {
     }),
     read_note: tool({
       description: "Read a note by exact repo and path. Optionally center on a literal phrase from the excerpt.",
-      inputSchema: jsonSchema<{ repo: string; path: string; phrase?: string }>({
-        type: "object", required: ["repo", "path"],
-        properties: { repo: { type: "string" }, path: { type: "string" }, phrase: { type: "string" } },
+      inputSchema: jsonSchema<{ repo: string; path: string; phrase?: string | null }>({
+        type: "object", required: ["repo", "path"], additionalProperties: false,
+        properties: {
+          repo: { type: "string", minLength: 1, maxLength: 140 },
+          path: { type: "string", minLength: 1, maxLength: 1300 },
+          phrase: { type: ["string", "null"], maxLength: 160 },
+        },
       }),
       /** Slice in SQLite instead of loading a multi-megabyte note into the Worker. */
       async execute(input) {
+        const { repo, path } = input ?? {};
+        const phrase = input?.phrase ?? "";
+        if (!onlyKeys(input, ["repo", "path", "phrase"]) || typeof repo !== "string" || !repo.trim() || repo.length > 140 ||
+            typeof path !== "string" || !path.trim() || path.length > 1300 ||
+            typeof phrase !== "string" || phrase.length > 160) return rejectTool("read_note", "Invalid note lookup.");
         if (remaining-- <= 0) return "Lookup limit reached.";
-        const { repo, path, phrase = "" } = input ?? {};
-        if (typeof repo !== "string" || repo.length > 140 || typeof path !== "string" || path.length > 1300 ||
-            typeof phrase !== "string" || phrase.length > 160) return "Invalid note lookup.";
+
         return passages(sql.exec<Passage>(`
           SELECT repo, path, notes.revision, registration, substr(content, max(1, instr(content, ?) - 800), 2400) AS text
           ${current} WHERE repo = ? AND path = ? LIMIT 1`, phrase, repo.toLowerCase(), path,

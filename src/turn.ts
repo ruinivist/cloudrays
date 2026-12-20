@@ -16,11 +16,19 @@ export type Turn = {
   outcome: "completed" | "delivered" | "failed" | "suppressed";
   integration?: Telemetry;
   thinking?: boolean;
+  rejectedTools?: string[];
   attempts?: string[];
   rpcs?: string[];
 };
 
 export const turns = new AsyncLocalStorage<Turn>();
+
+/** Record rejected tool names without copying model arguments into trace metadata. */
+export function rejectTool(name: string, correction: string) {
+  const turn = turns.getStore();
+  if (turn) (turn.rejectedTools ??= []).push(name);
+  return correction;
+}
 
 /** Keep command handling usable without a remote exporter. */
 export async function localCommand(runId: string, started: number, work: (turn: Turn) => Promise<void>) {
