@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { packTar } from "modern-tar";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
+import { noteTools } from "../src/tools/notes.ts";
 import { enrollCards } from "../src/tools/study.ts";
 export { default } from "../src/index.ts";
 
@@ -111,6 +112,15 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await this.repo("list", "", "list"), /ruinivist\/notes/);
     assert.deepEqual(this.matches("ordinary"), [{ repo, path: "one.md", revision: main }]);
     assert.deepEqual(sql.exec("SELECT * FROM cards").toArray(), []);
+    // A joint query may describe separate notes. Prefer a complete hit when one exists.
+    const search = noteTools(sql).tools.search_notes;
+    const split = await search.execute({ query: "ordinary and obsolete", repo });
+    assert.equal(split.partial, true);
+    assert.deepEqual(split.matches.map(hit => hit.path).sort(), ["old.md", "one.md"]);
+    assert.deepEqual((await search.execute({ query: "ordinary prose" })).map(hit => hit.path), ["one.md"]);
+    assert.deepEqual((await search.execute({ query: "ordinary obsolete", repo: "other/notes" })).matches, []);
+    assert.deepEqual(await search.execute({ query: "missing" }), []);
+
     const before = requests;
     assert.match(await this.repo("sync", repo, "same"), /Up to date/);
     assert.equal(requests - before, 2);

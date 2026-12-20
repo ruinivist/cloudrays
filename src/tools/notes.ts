@@ -105,29 +105,38 @@ export function noteTools(sql: SqlStorage) {
       },
     }),
     search_notes: tool({
-      description: "Find notes matching all keywords across repositories. Returns numbered excerpts.",
-      inputSchema: jsonSchema<{ query: string }>({
-        type: "object", properties: { query: { type: "string", maxLength: 160 } }, required: ["query"],
+      description: "Search one topic, optionally within owner/repo. Falls back to partial matches only if all terms miss.",
+      inputSchema: jsonSchema<{ query: string; repo?: string }>({
+        type: "object", required: ["query"], properties: {
+          query: { type: "string", maxLength: 160 }, repo: { type: "string", maxLength: 140 },
+        },
       }),
       /** Quote individual words so user punctuation cannot become FTS syntax. */
       async execute(input) {
         if (remaining-- <= 0) return "Lookup limit reached.";
         if (typeof input?.query !== "string" || input.query.length > 160) return "Invalid keywords.";
+        const { repo = "" } = input;
+        if (typeof repo !== "string" || repo.length > 140) return "Invalid repository.";
         const words = input.query.match(/[\p{L}\p{N}]+/gu);
         if (!words?.length || words.length > 12) return "Use 1–12 keywords.";
-        const match = words.map(word => `"${word}"`).join(" AND ");
+        const terms = words.map(word => `"${word}"`);
 
         // Rank within each repo first. FTS5 needs a separate MATCH for snippet outside the window.
-        return passages(sql.exec<Passage>(`
+        const query = `
           WITH hits AS (
             SELECT notes.rowid AS id, registration, rank AS score, row_number() OVER (PARTITION BY repo ORDER BY rank) AS position
-            ${current} WHERE notes MATCH ?
+            ${current} WHERE notes MATCH ? AND (? = '' OR repo = ?)
             ORDER BY position = 1 DESC, score LIMIT 6
           )
           SELECT repo, path, revision, registration, substr(snippet(notes, 2, '', '', '…', 32), 1, 480) AS text
-          FROM hits JOIN notes ON notes.rowid = hits.id WHERE notes MATCH ? ORDER BY position = 1 DESC, score`,
-          match, match,
-        ).toArray());
+          FROM hits JOIN notes ON notes.rowid = hits.id WHERE notes MATCH ? ORDER BY position = 1 DESC, score`;
+        /** Apply the same repository and revision checks to both searches. */
+        const find = (match: string) => sql.exec<Passage>(query, match, repo, repo.toLowerCase(), match).toArray();
+        const exact = find(terms.join(" AND "));
+        if (exact.length || terms.length === 1) return passages(exact);
+
+        const topics = terms.filter(term => !/^"(and|or)"$/i.test(term));
+        return { partial: true, matches: topics.length ? passages(find(topics.join(" OR "))) : [] };
       },
     }),
     read_note: tool({
