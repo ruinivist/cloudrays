@@ -9,4 +9,4 @@
 ## 2. Verification
 
 - [x] 2.1 Test content capture, credential filtering, overlapping messages, suppressed replies, retries and export failures. Assert no extra calls, lost replies or review changes.
-- [ ] 2.2 Run type checks, tests and a deployment dry run. Open a retained slash command and Gateway message in Cloudflare and verify each waterfall end to end. Document inspection, free-tier limits and rollback.
+- [x] 2.2 Run type checks, tests and a deployment dry run. Open a retained slash command and Gateway message in Cloudflare and verify each waterfall end to end. Document inspection, free-tier limits and rollback.

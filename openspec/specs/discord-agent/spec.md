@@ -90,7 +90,7 @@ An accepted prompt SHALL start a bounded turn with tools selected for that actio
 - **THEN** cloudrays stops model execution and reports the limit if it has no completed reply
 
 ### Requirement: Operational visibility
-cloudrays SHALL correlate structured events for Discord, scheduled jobs, model steps, storage operations, and repo syncs. The owner's `/status` SHALL show the DM Gateway connection, expiry, next nudge and scheduled job, due-card count, and latest sync status for each repo. Persistent telemetry SHALL exclude secrets, raw messages, full prompts, and note content.
+cloudrays SHALL correlate structured events for Discord, scheduled jobs, model steps, storage operations, and repo syncs. The owner's `/status` SHALL show the DM Gateway connection, expiry, next nudge and scheduled job, due-card count, and latest sync status for each repo. Agent traces SHALL capture model and tool content. Workers Logs SHALL exclude raw messages, prompts and note content. Both SHALL exclude credentials and signed URLs.
 
 #### Scenario: Owner inspects an active session
 - **WHEN** the owner invokes `/status` while the Gateway is connected
