@@ -32,10 +32,11 @@ cloudrays SHALL require `GITHUB_TOKEN` on registration and `/repo sync`, authent
 - **WHEN** authentication is unavailable or rejected
 - **THEN** cloudrays explains how to configure or renew the secret without revealing it and leaves existing notes, list, removal, chat, reviews and reminders available
 
-#### Scenario: Archive download
-- **WHEN** the authenticated tarball API redirects to a download
-- **THEN** cloudrays accepts only the HTTPS codeload link for that repository and exact commit, sends no API credentials there and follows no further redirects
-- **AND** neither credentials nor temporary download links appear in application logs, stored notes metadata or user replies
+#### Scenario: Pinned Markdown downloads
+- **WHEN** cloudrays resolves the repository and default branch through GraphQL
+- **THEN** an unchanged commit ends the sync after one request
+- **AND** a changed commit requires a complete recursive REST tree pinned by SHA and bounded GraphQL batches for uncached regular Markdown blobs only
+- **AND** cloudrays rejects redirects, partial queries and truncated trees or blobs and publishes the content SHA cache atomically with the notes
 
 #### Scenario: Owner refreshes a repository
 - **WHEN** the owner runs `/repo sync` after Markdown was added, changed, or deleted on `main`

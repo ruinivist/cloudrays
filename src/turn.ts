@@ -37,7 +37,7 @@ export async function localCommand(runId: string, started: number, work: (turn: 
 }
 
 /** Record one attempt through response headers, leaving retries to the caller. */
-export async function attempt(operation: "discord.edit" | "discord.post" | "github" | "github.download" |
+export async function attempt(operation: "discord.edit" | "discord.post" | "github" |
   "web.search" | "web.fetch", url: string, init: RequestInit) {
   const turn = turns.getStore();
   if (!turn) return fetch(url, init);

@@ -1,16 +1,16 @@
 /*
  * Local GitHub responses for the real StudyAgent and SQLite FTS5.
  *
- *   test -> agent.repo -> authenticated API -> temporary archive link
+ *   test -> agent.repo -> authenticated API -> tree and blob queries
  *                |                              |
  *             SQLite <--- complete snapshot or blocked response
  *
  * Use a separate Worker entry so no live GitHub request is possible.
- * Holding an archive lets removal and re-registration finish before it.
+ * Holding a blob query lets removal and re-registration finish before it.
  */
 
 import assert from "node:assert/strict";
-import { packTar } from "modern-tar";
+import { createHash } from "node:crypto";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
 import { noteTools } from "../src/tools/notes.ts";
 import { enrollCards } from "../src/tools/study.ts";
@@ -26,37 +26,42 @@ let heldSignal;
 let failure;
 let requests = 0;
 
-globalThis.fetch = async (url, { signal, headers, redirect, method = "GET" }) => {
+const downloaded = [];
+
+globalThis.fetch = async (url, { signal, headers, redirect, method, body }) => {
   requests++;
-  const { hostname, pathname } = new URL(url);
-  const auth = new Headers(headers).get("Authorization");
-  assert.equal(method, "GET");
+  const { hostname, pathname, search } = new URL(url);
+  assert.equal(hostname, "api.github.com");
+  assert.equal(new Headers(headers).get("Authorization"), "Bearer fake");
   assert.equal(redirect, "manual");
-  if (hostname === "api.github.com") {
-    assert.equal(auth, "Bearer fake");
-    const name = pathname.split("/").slice(2, 4).join("/");
-    if (pathname.endsWith("/branches/main")) return Response.json({ name: "main", commit: { sha: revision } });
-    if (pathname === `/repos/${name}/tarball/${revision}`) {
-      return Response.redirect(`https://codeload.github.com/${name}/legacy.tar.gz/${revision}?token=fake`, 302);
-    }
-    assert.equal(pathname, `/repos/${name}`);
-    return Response.json({
-      owner: { login: "ruinivist" }, full_name: name, private: name === "ruinivist/private",
-      default_branch: name === "ruinivist/other" ? "dev" : "main",
-    });
+  const blobs = new Map();
+  const tree = Object.entries(files).map(([path, text]) => {
+    const sha = createHash("sha1").update(text).digest("hex");
+    blobs.set(sha, text);
+    return { path, type: "blob", mode: "100644", sha, size: new TextEncoder().encode(text).length };
+  });
+  if (method === "GET") {
+    assert.equal(search, "?recursive=1");
+    assert.ok(pathname.endsWith("/git/trees/" + revision));
+    return Response.json({ sha: revision, truncated: false, tree });
   }
 
-  assert.equal(auth, null);
-  const name = pathname.split("/")[2];
-  assert.equal(String(url), `https://codeload.github.com/ruinivist/${name}/legacy.tar.gz/${revision}?token=fake`);
-  const root = `ruinivist-${name}-${revision.slice(0, 7)}/`;
-  const tar = await packTar([
-    { header: { name: root, type: "directory", size: 0 } },
-    ...Object.entries(files).map(([path, text]) => {
-      const body = new TextEncoder().encode(text);
-      return { header: { name: root + path, size: body.length }, body };
-    }),
-  ]);
+  assert.equal(method, "POST");
+  assert.equal(pathname, "/graphql");
+  const { query, variables: { name } } = JSON.parse(body);
+  if (query.includes("defaultBranchRef")) {
+    return Response.json({ data: { repository: {
+      nameWithOwner: "ruinivist/" + name, isPrivate: name === "private",
+      defaultBranchRef: { name: name === "other" ? "dev" : "main", target: { oid: revision, tree: { oid: revision } } },
+    } } });
+  }
+
+  const repository = {};
+  for (const [, alias, oid] of query.matchAll(/(f\d+): object\(oid:"([a-f0-9]+)"\)/g)) {
+    const text = blobs.get(oid);
+    downloaded.push(text);
+    repository[alias] = { oid, text, isBinary: false, isTruncated: false };
+  }
   if (blocked) {
     const gate = blocked;
     blocked = undefined;
@@ -64,8 +69,7 @@ globalThis.fetch = async (url, { signal, headers, redirect, method = "GET" }) =>
     gate.started.resolve();
     await gate.release.promise;
   }
-  const body = new Response(failure ? tar.slice(0, -1024) : tar).body;
-  return new Response(body.pipeThrough(new CompressionStream("gzip")));
+  return Response.json(failure ? { errors: [{}] } : { data: { repository } });
 };
 
 /** Exercise the production repo command and inspect its actual SQLite results. */
@@ -82,8 +86,8 @@ export class StudyAgent extends ProductionAgent {
     ).toArray();
   }
 
-  /** Exercise the full Markdown budget through Workers gzip and SQLite FTS5. */
-  async checkLargeArchive() {
+  /** Exercise the full Markdown budget through GraphQL batches and SQLite FTS5. */
+  async checkLargeImport() {
     // Fill both budgets, including a single SQLite row just under 5 MiB.
     const text = "searchable";
     files = Object.fromEntries(Array.from({ length: 999 }, (_, i) => [`chapter/${i}.md`, text]));
@@ -123,7 +127,7 @@ export class StudyAgent extends ProductionAgent {
 
     const before = requests;
     assert.match(await this.repo("sync", repo, "same"), /Up to date/);
-    assert.equal(requests - before, 2);
+    assert.equal(requests - before, 1);
 
     // Neither a push nor a partial fetch publishes edits or deletes a note.
     const selected = ["one.md", "old.md"].map(path => ({
@@ -161,11 +165,20 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(sql.exec("SELECT * FROM cards ORDER BY id").toArray(), enrolled);
     assert.deepEqual(sql.exec("SELECT * FROM reviews").one(), review);
 
+    // A rename reuses its blob while a changed file needs a download.
+    revision = "c".repeat(40);
+    files = { "renamed.md": "added", "one.md": "revised again" };
+    downloaded.length = 0;
+    assert.match(await this.repo("sync", repo, "rename"), /Indexed 2/);
+    assert.deepEqual(downloaded, ["revised again"]);
+    assert.deepEqual(this.matches("added"), [{ repo, path: "renamed.md", revision }]);
+
     // Removing one mirror must not clear a second repository's index.
     assert.match(await this.repo("add", "ruinivist/second", "second"), /Indexed 2/);
     assert.match(await this.repo("remove", repo, "remove"), /Removed/);
-    assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision: next }]);
+    assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision }]);
     assert.deepEqual(sql.exec("SELECT * FROM notes WHERE repo = ?", repo).toArray(), []);
+    assert.deepEqual(sql.exec("SELECT * FROM note_blobs WHERE repo = ?", repo).toArray(), []);
     assert.doesNotMatch(this.gatewayStatus(), /ruinivist\/notes/);
 
     // A valid empty snapshot is different from an unchanged revision.
@@ -179,7 +192,7 @@ export class StudyAgent extends ProductionAgent {
   async checkMissingToken() {
     const privateRepo = "ruinivist/private";
     assert.match(await this.repo("add", privateRepo, "private"), /Indexed 2/);
-    assert.equal(requests, 4);
+    assert.equal(requests, 3);
 
     this.env.GITHUB_TOKEN = undefined;
     assert.match(await this.repo("add", repo, "missing-add"), /GITHUB_TOKEN/);
@@ -190,7 +203,7 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.matches("ordinary"), [{ repo: privateRepo, path: "one.md", revision: main }]);
     assert.match(await this.repo("remove", privateRepo, "remove"), /Removed/);
     assert.deepEqual(this.matches("ordinary"), []);
-    assert.equal(requests, 4);
+    assert.equal(requests, 3);
   }
 
   /** Release an older import only after the new registration has published. */

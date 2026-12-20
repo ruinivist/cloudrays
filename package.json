@@ -14,7 +14,6 @@
     "agents": "0.37.1",
     "ai": "7.1.15",
     "discord-interactions": "4.4.0",
-    "modern-tar": "0.8.7",
     "ts-fsrs": "6.0.1"
   },
   "devDependencies": {

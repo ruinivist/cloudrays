@@ -34,6 +34,6 @@ test("missing token blocks imports but preserves private note access and removal
   await (await repoAgent(t)).checkMissingToken();
 });
 
-test("one archive indexes 1,000 notes in four requests", { timeout: 15_000 }, async (t) => {
-  await (await repoAgent(t)).checkLargeArchive();
+test("two blob batches index 1,000 notes at the size limit", { timeout: 15_000 }, async (t) => {
+  await (await repoAgent(t)).checkLargeImport();
 });

@@ -1,19 +1,14 @@
 /*
- * Import one public or private repository owned by ruinivist.
+ * Read one complete Markdown snapshot without downloading unrelated blobs.
  *
- *   metadata -> main -> unchanged? -> null notes
- *                 |
- *                 +-> API tarball -> checked 302 -> gzip -> strict TAR -> Markdown
+ *   GraphQL main -> unchanged? stop
+ *        |
+ *   REST tree -> regular Markdown -> cached or batched GraphQL blobs
  *
- * Only API requests carry the read-only token. The short-lived codeload
- * link can itself grant access: never log it or follow another redirect.
- *
- * Limit both the download and expanded archive, including skipped entries.
- * Never extract to disk or follow links. Only return notes once the whole
- * archive succeeds. The caller owns the deadline and SQLite publication.
+ * Pin the tree and blobs by object ID. Reject partial responses before
+ * the caller replaces the searchable snapshot and its local SHA cache.
  */
 
-import { unpackTar } from "modern-tar";
 import { attempt } from "./turn.ts";
 
 export class GitHubError extends Error {}
@@ -34,46 +29,6 @@ function limitBytes(remaining: number) {
   });
 }
 
-/** Keep only regular Markdown files under GitHub's commit-specific directory. */
-async function markdownFiles(body: ReadableStream<Uint8Array>, root: string) {
-  const tar = body.pipeThrough(limitBytes(8 * MiB))
-    .pipeThrough(new DecompressionStream("gzip"))
-    .pipeThrough(limitBytes(16 * MiB));
-  const paths = new Set<string>();
-  let bytes = 0;
-  let prefix = "";
-  const entries = await unpackTar(tar, {
-    strict: true,
-    /** Filter before buffering file contents, preserving case and subdirectories. */
-    filter({ name, type, size }) {
-      if (!prefix) {
-        if (type !== "directory" || name.toLowerCase() !== root) throw new GitHubError(invalid);
-        prefix = name;
-        return false;
-      }
-      if (!name.startsWith(prefix)) throw new GitHubError(invalid);
-      if (type !== "file" || !/\.(md|markdown)$/i.test(name)) return false;
-
-      const path = name.slice(prefix.length);
-      if (/[\\\x00-\x1f\x7f\ufffd]/.test(path) || paths.has(path) ||
-          path.split("/").some(part => !part || part === "." || part === "..")) {
-        throw new GitHubError(invalid);
-      }
-      paths.add(path);
-      bytes += size;
-      if (paths.size > 1000 || bytes > 5 * MiB) throw new GitHubError(tooLarge);
-      return true;
-    },
-  });
-  if (!prefix) throw new GitHubError(invalid);
-
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  return entries.map(({ header, data }) => {
-    if (!data || data.length !== header.size) throw new GitHubError(invalid);
-    return { path: header.name.slice(prefix.length), content: decoder.decode(data) };
-  });
-}
-
 /** Never include GitHub response text, headers or download links in a failure. */
 async function rejectResponse(response: Response): Promise<never> {
   await response.body?.cancel();
@@ -87,55 +42,113 @@ async function rejectResponse(response: Response): Promise<never> {
   throw new GitHubError("GitHub request failed. Check repository access or retry later.");
 }
 
-/** Resolve main once, skipping the archive if the commit is already indexed. */
-export async function readSnapshot(repo: string, previous: string | null, signal: AbortSignal, token: string | undefined) {
+const oid = /^[0-9a-f]{40}$/;
+type File = { path: string; sha: string; size: number };
+
+/** Validate the complete selection before requesting any file bodies. */
+function markdownFiles(tree: unknown[]): File[] {
+  const paths = new Set<string>();
+  const files: File[] = [];
+  let bytes = 0;
+
+  for (const entry of tree) {
+    const { path, type, mode, sha, size } = entry as File & { type: string; mode: string };
+    if (typeof path !== "string") throw new GitHubError(invalid);
+    if (!/\.(md|markdown)$/i.test(path)) continue;
+    if (type === "tree" || type === "commit" || mode === "120000") continue;
+    if (type !== "blob" || !["100644", "100755"].includes(mode) ||
+        typeof sha !== "string" || !oid.test(sha) || !Number.isSafeInteger(size) || size < 0 ||
+        /[\\\x00-\x1f\x7f\ufffd]/.test(path) || paths.has(path) ||
+        path.split("/").some(part => !part || part === "." || part === "..")) {
+      throw new GitHubError(invalid);
+    }
+    paths.add(path);
+    bytes += size;
+    if (paths.size > 1000 || bytes > 5 * MiB) throw new GitHubError(tooLarge);
+    files.push({ path, sha, size });
+  }
+  return files;
+}
+
+/** Resolve main once and reuse previously published blobs by content SHA. */
+export async function readSnapshot(repo: string, previous: string | null, signal: AbortSignal,
+  token: string | undefined, cached: () => Map<string, string> = () => new Map()) {
   if (!repo.startsWith("ruinivist/")) throw new GitHubError("Only repositories owned by ruinivist are supported.");
   if (!token?.trim()) throw new GitHubError("Set GITHUB_TOKEN in Workers before importing.");
 
-  /** Build authenticated requests only on the fixed API origin. */
-  function api(path: string) {
-    return attempt("github", `https://api.github.com/repos/${repo}${path}`, {
-      method: "GET", redirect: "manual", signal,
-      headers: { "User-Agent": "cloudrays", Authorization: `Bearer ${token}` },
+  /** Bound decoded response bytes and never follow authenticated redirects. */
+  async function json(path: string, limit: number, body?: string) {
+    const response = await attempt("github", `https://api.github.com${path}`, {
+      method: body ? "POST" : "GET", body, redirect: "manual", signal,
+      headers: { "User-Agent": "cloudrays", Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     });
+    if (response.status !== 200 || !response.body) return rejectResponse(response);
+    const bytes = await new Response(response.body.pipeThrough(limitBytes(limit))).arrayBuffer();
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   }
 
-  /** Bound metadata and branch responses separately from archive traffic. */
-  async function json(path: string) {
-    const response = await api(path);
-    if (response.status !== 200 || !response.body) return rejectResponse(response);
-    const bytes = await new Response(response.body.pipeThrough(limitBytes(128 * 1024))).arrayBuffer();
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
+  /** GitHub can return HTTP 200 with errors and partial data. */
+  async function graphql(fields: string, limit: number) {
+    const query = `query($name:String!) { repository(owner:"ruinivist", name:$name) { ${fields} } }`;
+    const result = await json("/graphql", limit, JSON.stringify({ query, variables: { name: repo.split("/")[1] } }));
+    if (result.errors || !result.data?.repository) {
+      throw new GitHubError("GitHub query failed. Check repo name and GITHUB_TOKEN access.");
+    }
+    return result.data.repository;
   }
 
   try {
-    const metadata = await json("");
-    if (metadata?.owner?.login?.toLowerCase() !== "ruinivist" || metadata.full_name?.toLowerCase() !== repo ||
-        typeof metadata.private !== "boolean") {
+    const metadata = await graphql(`nameWithOwner isPrivate
+      defaultBranchRef { name target { oid ... on Commit { tree { oid } } } }`, 128 * 1024);
+    if (metadata.nameWithOwner?.toLowerCase() !== repo || typeof metadata.isPrivate !== "boolean") {
       throw new GitHubError("Expected a matching repository owned by ruinivist.");
     }
-    if (metadata.default_branch !== "main") throw new GitHubError("Default branch must be main.");
-
-    const branch = await json("/branches/main");
-    const revision = branch?.commit?.sha;
-    if (branch?.name !== "main" || typeof revision !== "string" || !/^[0-9a-f]{40}$/.test(revision)) {
+    const branch = metadata.defaultBranchRef;
+    if (branch?.name !== "main") throw new GitHubError("Default branch must be main.");
+    const revision: string = branch.target.oid;
+    const root: string = branch.target.tree.oid;
+    if (typeof revision !== "string" || !oid.test(revision) || typeof root !== "string" || !oid.test(root)) {
       throw new GitHubError(invalid);
     }
     if (revision === previous) return { revision, notes: null };
 
-    const archive = await api(`/tarball/${revision}`);
-    if (archive.status !== 302) return rejectResponse(archive);
-    await archive.body?.cancel();
-    const url = new URL(archive.headers.get("location") ?? "");
-    if (url.origin !== "https://codeload.github.com" || url.username || url.password || url.hash ||
-        url.pathname.toLowerCase() !== `/${repo}/legacy.tar.gz/${revision}`) throw new GitHubError(invalid);
+    const tree = await json(`/repos/${repo}/git/trees/${root}?recursive=1`, 8 * MiB);
+    if (tree.sha !== root || tree.truncated !== false || !Array.isArray(tree.tree)) throw new GitHubError(invalid);
+    const files = markdownFiles(tree.tree);
+    const contents = cached();
+    const missing = new Map<string, number>();
+    for (const { sha, size } of files) {
+      if (!contents.has(sha)) missing.set(sha, size);
+    }
 
-    const download = await attempt("github.download", url.href, {
-      method: "GET", redirect: "manual", signal, headers: { "User-Agent": "cloudrays" },
+    // Cap each query at 50 blobs or 512 KiB, allowing a larger file alone.
+    const pending = [...missing];
+    const encoder = new TextEncoder();
+    for (let start = 0; start < pending.length;) {
+      let bytes = 0;
+      let end = start;
+      while (end < pending.length && end - start < 50 &&
+          (end === start || bytes + pending[end][1] <= 512 * 1024)) {
+        bytes += pending[end++][1];
+      }
+      const batch = pending.slice(start, end);
+      const fields = batch.map(([sha], i) =>
+        `f${i}: object(oid:"${sha}") { oid ... on Blob { isBinary isTruncated text } }`);
+      const blobs = await graphql(fields.join("\n"), 64 * 1024 + 6 * bytes);
+      for (const [i, [sha]] of batch.entries()) {
+        const blob = blobs[`f${i}`];
+        if (blob?.oid !== sha || blob.isBinary !== false || blob.isTruncated !== false ||
+            typeof blob.text !== "string") throw new GitHubError(invalid);
+        contents.set(sha, blob.text);
+      }
+      start = end;
+    }
+
+    const notes = files.map(({ path, sha, size }) => {
+      const content = contents.get(sha);
+      if (content === undefined || encoder.encode(content).length !== size) throw new GitHubError(invalid);
+      return { path, sha, content };
     });
-    if (download.status !== 200 || !download.body) return rejectResponse(download);
-    // GitHub's tarball endpoint names its root with the owner and abbreviated SHA.
-    const notes = await markdownFiles(download.body, `${repo.replace("/", "-")}-${revision.slice(0, 7)}/`);
     return { revision, notes };
   } catch (error) {
     signal.throwIfAborted();

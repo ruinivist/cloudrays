@@ -120,7 +120,7 @@ Paste the token at the prompt, never into Discord. A local `.env` does not confi
 | `/repo sync` | Refresh one repository manually. Pushing to GitHub does not trigger a sync. |
 | `/repo remove` | Remove the registration and indexed notes. Leave study cards and review history alone. |
 
-`src/github.ts` authenticates only to `api.github.com`, verifies ownership and resolves `main`. For a changed commit it requests a tarball and checks the temporary `codeload.github.com` link against the repository and full commit before downloading without the API token. Workers decompresses the archive and `modern-tar` reads regular UTF-8 `.md` and `.markdown` files without following links. `src/repositories.ts` publishes the complete SQLite FTS5 index or keeps the previous snapshot. Import uses no AI.
+`src/github.ts` uses GitHub GraphQL to verify the repository and resolve `main` in one request. If the commit changed, it fetches the recursive REST tree by SHA and selects regular `.md` and `.markdown` files, including tracked files marked `export-ignore`. It skips links and never downloads PDFs or images. GraphQL fetches only Markdown blobs missing from the previous snapshot, so renames and identical copies reuse local text. Existing indexes populate the SHA cache on their first changed sync. SQLite publishes the complete FTS5 index and SHA cache together. Import uses no AI.
 
 In an open DM session, ask “Which repos have you indexed?” for note counts or “Give me a list of topics” for a numbered menu of up to eight notes. Each entry links to its imported revision. Ask for more or specify a folder to narrow the list.
 
@@ -130,7 +130,7 @@ For a recap, ask “What do my notes say about congestion control?” or name a 
 
 Chat allows up to 32 Workers AI calls with up to 8,192 output tokens each. Regular DMs have 36 seconds for generation. Slash commands and buttons keep an 18-second generation deadline to leave time for Discord delivery. The first 31 calls share 64 note lookups. The last call is reserved for the answer or study questions. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
-The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes two requests; a full import takes four. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. The whole archive must fit within 8 MiB compressed and 16 MiB expanded, including images and other files. Files excluded from the GitHub archive are not indexed.
+The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes one request. A changed sync takes two requests plus one per batch of up to 50 distinct blobs or 512 KiB of Markdown. Larger individual files get their own request. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. An incomplete tree, a tree response over 8 MiB, or a binary, truncated or missing Markdown blob fails the import and preserves the previous snapshot.
 
 ## Web search and reading links
 

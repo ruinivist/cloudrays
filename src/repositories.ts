@@ -7,7 +7,7 @@
  *                            |
  *                   SQLite transaction: repo + searchable notes
  *
- * The FTS5 table stores the Markdown itself. Each verified archive supplies
+ * The FTS5 table stores the Markdown itself. Each verified tree supplies
  * unique relative paths, so replacing one repo needs no second index copy.
  * Add publishes the registration with its first complete snapshot. Remove
  * invalidates even an unfinished add. Neither operation touches study cards.
@@ -39,6 +39,10 @@ export class Repositories {
       CREATE TABLE IF NOT EXISTS repos (
         full_name TEXT PRIMARY KEY NOT NULL, registration TEXT NOT NULL,
         revision TEXT NOT NULL, outcome TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS note_blobs (
+        repo TEXT NOT NULL, path TEXT NOT NULL, sha TEXT NOT NULL,
+        PRIMARY KEY (repo, path)
       );
       CREATE VIRTUAL TABLE IF NOT EXISTS notes USING fts5(
         repo UNINDEXED, path, content, revision UNINDEXED
@@ -80,6 +84,7 @@ export class Repositories {
     if (action === "remove") {
       if (!current && !this.#imports.has(repo)) return missing;
       this.#storage.transactionSync(() => {
+        sql.exec("DELETE FROM note_blobs WHERE repo = ?", repo);
         sql.exec("DELETE FROM notes WHERE repo = ?", repo);
         sql.exec("DELETE FROM repos WHERE full_name = ?", repo);
       });
@@ -104,7 +109,12 @@ export class Repositories {
     const discarded = `Discarded the import because ${repo} was removed.`;
     console.log({ event: "repo.import", action, registration, runId });
     try {
-      const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal, token);
+      const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal, token, () => {
+        const rows = sql.exec<{ sha: string; content: string }>(`
+          SELECT sha, content FROM note_blobs JOIN notes USING (repo, path)
+          WHERE repo = ? AND notes.revision = ?`, repo, current?.revision ?? null);
+        return new Map(Array.from(rows, ({ sha, content }) => [sha, content]));
+      });
       if (this.#imports.get(repo) !== controller) return discarded;
       signal.throwIfAborted();
 
@@ -112,8 +122,12 @@ export class Repositories {
       const outcome = notes ? `Indexed ${notes.length} Markdown files.` : "Up to date.";
       this.#storage.transactionSync(() => {
         if (notes) {
-          if (current) sql.exec("DELETE FROM notes WHERE repo = ?", repo);
+          if (current) {
+            sql.exec("DELETE FROM note_blobs WHERE repo = ?", repo);
+            sql.exec("DELETE FROM notes WHERE repo = ?", repo);
+          }
           for (const note of notes) {
+            sql.exec("INSERT INTO note_blobs (repo, path, sha) VALUES (?, ?, ?)", repo, note.path, note.sha);
             sql.exec("INSERT INTO notes (repo, path, content, revision) VALUES (?, ?, ?, ?)",
               repo, note.path, note.content, revision);
           }
@@ -139,7 +153,6 @@ export class Repositories {
       }
       return `${repo}: ${reason} ${current ? "Kept the previous snapshot." : "Not registered."}`;
     } finally {
-      // A rejected header can end parsing while the archive is still arriving.
       controller.abort();
       if (this.#imports.get(repo) === controller) this.#imports.delete(repo);
     }
