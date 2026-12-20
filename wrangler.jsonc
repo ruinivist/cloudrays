@@ -18,7 +18,7 @@
  *
  * This file declares the bindings but contains no Discord secrets, account
  * credentials, or billing settings. The local scaffold test reads this
- * config and drops only the remote AI binding. `npm run build` uses the full
+ * config and drops remote bindings. `npm run build` uses the full
  * config in dry-run mode, without deploying it.
  */
 
@@ -33,5 +33,6 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyAgent"] }],
   "ai": { "binding": "LLM" },
-  "observability": { "enabled": true }
+  "otlp": { "binding": "OTLP" },
+  "observability": { "enabled": true, "traces": { "enabled": false } }
 }

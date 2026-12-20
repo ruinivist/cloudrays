@@ -50,6 +50,7 @@ import {
   verifyKey,
 } from "discord-interactions";
 import { getStudyAgent } from "./study-agent-binding.ts";
+import { attempt, localCommand } from "./turn.ts";
 
 type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
   DISCORD_PUBLIC_KEY?: string;
@@ -221,7 +222,7 @@ async function editReply(
   /** Patch the message once and return the status and retry delay. */
   const send = async () => {
     if (current && !await current()) return { status: null, retryAfter: NaN };
-    const reply = await fetch(url, {
+    const reply = await attempt("discord.edit", url, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(Math.min(4_000, Math.max(1, deadline - Date.now()))),
@@ -263,7 +264,7 @@ export async function postChannelReply(
 
   /** Send one message request and discard the response body. */
   const send = async () => {
-    const reply = await fetch(`https://discord.com/api/v10/channels/${channelId}/messages`, {
+    const reply = await attempt("discord.post", `https://discord.com/api/v10/channels/${channelId}/messages`, {
       method: "POST",
       headers: { Authorization: `Bot ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless, components }),
@@ -279,11 +280,12 @@ export async function postChannelReply(
   if (first.status !== 429 || !Number.isFinite(delay) || delay < 0 || delay > 2_000) return first.status;
 
   await new Promise((resolve) => setTimeout(resolve, delay));
-  return isCurrent() ? (await send()).status : first.status;
+  return isCurrent() ? (await send()).status : null;
 }
 
 /** Verify Discord requests, authorize owner commands, and acknowledge them without waiting for AI. */
-export async function handleDiscord(request: Request, env: DiscordEnv, ctx: ExecutionContext) {
+export async function handleDiscord(request: Request, env: DiscordEnv, ctx: ExecutionContext, commandTurn = localCommand) {
+  const started = Date.now();
   const runId = crypto.randomUUID();
 
   // Public entry point: Discord POSTs only.
@@ -394,11 +396,28 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   // Defer the reply without waiting for the agent.
   const deadline = Date.now() + 28_000;
 
-  ctx.waitUntil((async () => {
+  ctx.waitUntil(commandTurn(runId, started, async turn => {
     // A practice question stays inert until the private follow-up succeeds.
     let reply: string | { content: string; sessionId: string } |
       { content: string; sessionId: string; practiceId: string; proposal?: boolean } | Preview;
-    let agent: ReturnType<typeof getStudyAgent> | undefined;
+    let agent: ReturnType<typeof getStudyAgent>;
+
+    /** Time each call separately, including lease checks and post-delivery acknowledgements. */
+    async function rpc<T>(operation: string, call: (stub: typeof agent) => T): Promise<Awaited<T>> {
+      const before = Date.now();
+      let completed = false;
+      try {
+        const result = await call(agent);
+        completed = true;
+        return result;
+      } finally {
+        const offsetMs = before - started;
+        const ms = Date.now() - before;
+        turn.rpcs?.push(`${operation} +${offsetMs}ms ${ms}ms ${completed ? "completed" : "failed"}`);
+        console.log({ event: "discord.rpc", runId, operation, offsetMs, ms, completed });
+      }
+    }
+
     try {
       agent = getStudyAgent(env);
 
@@ -407,7 +426,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       if (interaction.type === InteractionType.APPLICATION_COMMAND &&
           command !== "sleep" && command !== "chat" && command !== "study") {
         try {
-          warning = await agent.wakeGateway(channelId, runId);
+          warning = await rpc("wakeGateway", stub => stub.wakeGateway(channelId, runId));
         } catch {
           // A thrown RPC can invalidate the stub for all subsequent calls.
           agent = getStudyAgent(env);
@@ -417,29 +436,29 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
       switch (command) {
         case "chat":
-          reply = await agent.chat(query, runId, channelId);
+          reply = await rpc("chat", stub => stub.chat(query, runId, channelId));
           break;
         case "study":
-          reply = await agent.study(channelId, runId);
+          reply = await rpc("study", stub => stub.study(channelId, runId));
           break;
         case "status":
-          reply = await agent.gatewayStatus();
+          reply = await rpc("gatewayStatus", stub => stub.gatewayStatus());
           break;
         case "sleep":
-          reply = await agent.sleepGateway(runId);
+          reply = await rpc("sleepGateway", stub => stub.sleepGateway(runId));
           break;
         default:
           if ("reminder" in command) {
-            reply = await agent.reminders(command.reminder, command.id, verified.expiresAt, runId, caller);
+            reply = await rpc("reminders", stub => stub.reminders(command.reminder, command.id, verified.expiresAt, runId, caller));
             break;
           }
           if ("studyAction" in command) {
-            reply = await agent.studyAction(channelId, command.id, command.studyAction, runId);
+            reply = await rpc("studyAction", stub => stub.studyAction(channelId, command.id, command.studyAction, runId));
             break;
           }
           reply = "action" in command
-            ? await agent.repo(command.action, command.name, runId, command.id, verified.expiresAt)
-            : await agent.rateReview(command.reviewId, command.label, runId);
+            ? await rpc("repo", stub => stub.repo(command.action, command.name, runId, command.id, verified.expiresAt))
+            : await rpc("rateReview", stub => stub.rateReview(command.reviewId, command.label, runId));
       }
       if (warning && typeof reply === "string") reply = `${warning}\n${reply}`;
     } catch {
@@ -456,7 +475,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       } else if ("sessionId" in reply && !("practiceId" in reply)) {
         const { content, sessionId } = reply;
         status = await editReply(application_id, token, content, deadline,
-          async () => await agent?.canDeliverSession(sessionId) ?? false);
+          () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)));
       } else {
         const result = reply;
         const preview = "previewId" in result;
@@ -464,18 +483,21 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
         const extra = preview ? { embeds: result.embeds } :
           result.proposal ? { components: studyButtons(id, true) } : undefined;
         status = await editReply(application_id, token, reply.content, deadline,
-          async () => await agent?.canDeliverPractice(id, preview) ?? false, extra);
+          () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id, preview)), extra);
       }
       sent = status !== null && status >= 200 && status < 300;
+      turn.outcome = status === null ? "suppressed" : sent ? "delivered" : "failed";
       console.log({ event: "discord.followup", runId, status });
     } catch {
+      turn.outcome = "failed";
       console.warn({ event: "discord.followup_failed", runId });
     }
     if (typeof reply !== "string" && "practiceId" in reply) {
       // The ID and delivering phase make a lost acknowledgement safe to retry.
       for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
         try {
-          await agent?.practiceDelivered(reply.practiceId, sent);
+          const { practiceId } = reply;
+          await rpc("practiceDelivered", stub => stub.practiceDelivered(practiceId, sent));
           break;
         } catch {
           console.warn({ event: "discord.practice_activation_failed", runId, attempt });
@@ -485,12 +507,13 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     // A delivered question remains visible even if /study replaced it during the PATCH.
     if (sent && typeof reply !== "string" && "sessionId" in reply) {
       try {
-        await agent?.replyDelivered(reply.sessionId, reply.content);
+        const { sessionId, content } = reply;
+        await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, content));
       } catch {
         console.warn({ event: "discord.reply_ack_failed", runId });
       }
     }
-  })());
+  }));
 
   return Response.json({
     type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,

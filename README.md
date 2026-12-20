@@ -43,6 +43,22 @@ Set the app's Interactions Endpoint URL to the deployed Worker's `/interactions`
 
 Run `npm run register:discord` with `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` set in your shell. This updates all six commands for the bot DM only. Keep the bot token out of Git and chat.
 
+## Inspect a Discord turn
+
+Turn on **Agent tracing** in the account's [Observability settings](https://dash.cloudflare.com/?to=/:account/observability/settings). Agent traces store the model's instructions, conversation history, prompts, replies, tool definitions, arguments and results, including private note excerpts. Cloudflare may truncate large spans. Closing a DM session doesn't delete retained traces.
+
+Workers Logs contain operational metadata only. The trace exporter filters configured bot and API credentials, webhook URLs and links with query strings. Don't paste unrelated secrets into chat or notes. Leave automatic Workers tracing off: [fetch spans can include full URLs](https://developers.cloudflare.com/workers/observability/traces/spans-and-attributes/), including Discord webhook tokens.
+
+1. Send a synthetic `/chat` that uses a tool, then send a second message in the open DM. Find each `runId` in Workers Logs under `discord.owner_command` or `gateway.owner_message`.
+2. Open [Agents](https://dash.cloudflare.com/?to=/:account/agents) → `StudyAgent`. Look for each run's conversation ID (`runId`) or trace ID (the same UUID without hyphens). Check model and tool durations and the parent of the deferred RPC. Each Gateway message starts a new trace.
+3. Inspect `cloudrays.outcome` on the command or Gateway span. `delivered` means Discord accepted the message, even if it reported a model failure. `suppressed` means the reply was withheld. `cloudrays.attempts` lists operation, start offset, duration through response headers and status for each HTTP attempt, relative to its enclosing span. `cloudrays.rpcs` lists each agent call separately, including failed wakes and delivery checks.
+
+The [Agents binding](https://developers.cloudflare.com/agents/runtime/observability/tracing/) accepts agent spans only. HTTP attempts aren't separate waterfall bars. If the viewer omits custom attributes or doesn't join spans across the RPC, filter Workers Logs by `runId` for `discord.rpc`, `http.attempt` and `turn.end`. `trace.failed` means collection failed, not that the command needs a retry. Miniflare checks the exported data, not dashboard rendering or retention.
+
+[Workers Free](https://developers.cloudflare.com/observability/pricing/) includes 0.5 GB of shared ingestion per day and seven days of retention. Ingestion stops at the limit until 00:00 UTC. To stop tracing for this Worker, roll back to the previous deployment with `npx wrangler rollback <version-id>` after checking `npx wrangler deployments list`. The account setting affects other agents too.
+
+## DM sessions
+
 In the bot's DM, **any slash command except `/sleep` wakes chat**. For example, after `/repo add` you can type “Quiz me on my notes” without running `/chat` first. Only the configured owner can use the bot.
 
 Each command, **Start studying** click or accepted text message restarts the ten-minute idle timer. `/status` refreshes the timer and shows the connection state and new cutoff. If it's still connecting, wait until connected before sending ordinary text. `/sleep` closes chat immediately. Ordinary messages alone cannot wake it.
@@ -93,7 +109,7 @@ Create a fine-grained GitHub personal access token for `ruinivist` with **Conten
 npx wrangler secret put GITHUB_TOKEN
 ```
 
-Paste the token at the prompt, never into Discord. A local `.env` does not configure production. Without a valid token, imports and syncs fail rather than retry anonymously. Already indexed notes remain available until you remove the repository. Private Markdown is stored in Cloudflare SQLite; relevant excerpts can reach Workers AI and the owner's DM. Removing an index does not delete enrolled cards.
+Paste the token at the prompt, never into Discord. A local `.env` does not configure production. Without a valid token, imports and syncs fail rather than retry anonymously. Already indexed notes remain available until you remove the repository. Private Markdown is stored in Cloudflare SQLite; relevant excerpts can reach Workers AI, Agent traces and the owner's DM. Removing an index does not delete enrolled cards or retained traces.
 
 | Command | Result |
 | --- | --- |

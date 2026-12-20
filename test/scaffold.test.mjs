@@ -1,7 +1,7 @@
 /*
  * Local Worker and SQLite integration test
  *
- *   wrangler.jsonc -- drop AI only --> local Wrangler harness
+ *   wrangler.jsonc -- drop AI and OTLP --> local Wrangler harness
  *                                            |
  *                     +----------------------+-------------------+
  *                     |                      |                   |
@@ -10,7 +10,7 @@
  *            404 / PONG / 401           one SQLite store    missing bot token
  *
  * The test starts the real Worker and uses its production Durable Object
- * binding and SQLite migration. It drops only the AI binding because the
+ * binding and SQLite migration. It drops remote bindings because the
  * local runtime would otherwise try to connect to Cloudflare. No credentials
  * or remote model calls are needed.
  *
@@ -32,7 +32,7 @@ import { getStudyAgent } from "../src/study-agent-binding.ts";
 
 test("the local Worker verifies Discord signatures and the named agent shares SQLite state", async (t) => {
   // Keep the production storage binding without connecting to Workers AI.
-  const { ai, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
+  const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
   const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   config.vars = {
     ...config.vars,

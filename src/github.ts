@@ -14,6 +14,7 @@
  */
 
 import { unpackTar } from "modern-tar";
+import { attempt } from "./turn.ts";
 
 export class GitHubError extends Error {}
 
@@ -93,7 +94,7 @@ export async function readSnapshot(repo: string, previous: string | null, signal
 
   /** Build authenticated requests only on the fixed API origin. */
   function api(path: string) {
-    return fetch(`https://api.github.com/repos/${repo}${path}`, {
+    return attempt("github", `https://api.github.com/repos/${repo}${path}`, {
       method: "GET", redirect: "manual", signal,
       headers: { "User-Agent": "cloudrays", Authorization: `Bearer ${token}` },
     });
@@ -129,7 +130,7 @@ export async function readSnapshot(repo: string, previous: string | null, signal
     if (url.origin !== "https://codeload.github.com" || url.username || url.password || url.hash ||
         url.pathname.toLowerCase() !== `/${repo}/legacy.tar.gz/${revision}`) throw new GitHubError(invalid);
 
-    const download = await fetch(url.href, {
+    const download = await attempt("github.download", url.href, {
       method: "GET", redirect: "manual", signal, headers: { "User-Agent": "cloudrays" },
     });
     if (download.status !== 200 || !download.body) return rejectResponse(download);

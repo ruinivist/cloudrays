@@ -12,7 +12,7 @@ import { getStudyAgent } from "../src/study-agent-binding.ts";
 
 /** Launch the test-only entry with no remote AI binding. */
 async function repoAgent(t) {
-  const { ai, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
+  const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
   // Keep the project's real .env outside the fixture's secret lookup.
   config.main = "./repo-worker.mjs";
   config.vars = { GITHUB_TOKEN: "fake" };

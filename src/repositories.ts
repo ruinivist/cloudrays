@@ -85,7 +85,7 @@ export class Repositories {
       });
       this.#imports.get(repo)?.abort();
       this.#imports.delete(repo);
-      console.log({ event: "repo.removed", repo, runId });
+      console.log({ event: "repo.removed", registration: current?.registration, runId });
       return `Removed ${repo} and its indexed notes.`;
     }
 
@@ -102,7 +102,7 @@ export class Repositories {
     this.#imports.set(repo, controller);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]);
     const discarded = `Discarded the import because ${repo} was removed.`;
-    console.log({ event: "repo.import", action, repo, runId });
+    console.log({ event: "repo.import", action, registration, runId });
     try {
       const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal, token);
       if (this.#imports.get(repo) !== controller) return discarded;
@@ -126,13 +126,13 @@ export class Repositories {
             repo, registration, revision, outcome);
         }
       });
-      console.log({ event: "repo.synced", repo, runId, revision, files: notes?.length });
+      console.log({ event: "repo.synced", registration, runId, files: notes?.length });
       return `${repo}: ${outcome}`;
     } catch (error) {
       if (this.#imports.get(repo) !== controller) return discarded;
       const reason = signal.aborted ? "Import timed out. Try again." :
         error instanceof GitHubError ? error.message : "Import failed. Try again later.";
-      console.warn({ event: "repo.failed", repo, runId, reason });
+      console.warn({ event: "repo.failed", registration, runId, timedOut: signal.aborted });
       if (current) {
         sql.exec("UPDATE repos SET outcome = ? WHERE full_name = ? AND registration = ?",
           `Failed: ${reason}`, repo, registration);

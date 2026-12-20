@@ -71,11 +71,11 @@ test("a model that keeps asking for tools stops at three calls without logging c
   const steps = events.filter(event => event.event === "model.step");
   assert.deepEqual(steps.map(event => event.step), [1, 2, 3]);
   assert.deepEqual(steps[0].tools, ["search_notes"]);
-  assert.match(steps[0].sources[0], /note\.md$/);
+  assert.deepEqual(steps[0].sources, [1]);
   assert.equal(events.at(-1).event, "model.limit");
   assert.equal(events.at(-1).step, 3);
   assert.ok(events.every(event => event.runId === "bounded"));
-  assert.doesNotMatch(JSON.stringify(events), /private/);
+  assert.doesNotMatch(JSON.stringify(events), /private|https:|note\.md/);
 });
 
 test("context overflow asks for a fresh session without silently retrying shorter history", async () => {

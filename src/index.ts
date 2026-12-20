@@ -57,6 +57,8 @@ import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice }
 import { sendReminder } from "./reminder-dm";
 import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
+import { traceTurn } from "./tracing";
+import type { Turn } from "./turn";
 import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & {
@@ -123,7 +125,8 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Keep manual GitHub imports independent of Gateway availability. */
   repo(action: RepoAction, name: string, runId: string, interactionId: string, expiresAt: number) {
-    return this.#repos.run(action, name, runId, interactionId, expiresAt, this.env.GITHUB_TOKEN);
+    return traceTurn(this.env, this.ctx, runId, "rpc",
+      () => this.#repos.run(action, name, runId, interactionId, expiresAt, this.env.GITHUB_TOKEN));
   }
 
   /** Both /study and the reminder button select from the current due cards. */
@@ -158,8 +161,13 @@ export class StudyAgent extends Agent<StudyEnv> {
     return `Rated **${rating}**. Next review: <t:${Math.ceil(due / 1000)}:f>.`;
   }
 
+  /** Start a new RPC scope; Gateway messages already have a turn. */
+  chat(prompt: string, runId: string, channelId: string) {
+    return traceTurn(this.env, this.ctx, runId, "rpc", () => this.#chat(prompt, runId, channelId));
+  }
+
   /** Bind a potential practice request to the exact lease that started the turn. */
-  async chat(prompt: string, runId: string, channelId: string) {
+  async #chat(prompt: string, runId: string, channelId: string) {
     // wakeGateway installs the lease synchronously, before its scheduling await.
     const waking = this.wakeGateway(channelId, runId);
     const session = this.#session;
@@ -259,7 +267,8 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (action === "next" || action === "remember") {
       const item = session.practice;
       if (item?.id !== id || item.phase !== "answered" || !this.#allowed(item)) return stale;
-      if (action === "next") return this.#nextPractice(session, item, runId);
+      if (action === "next") return traceTurn(this.env, this.ctx, runId, "rpc",
+        () => this.#nextPractice(session, item, runId));
       return this.#enroll([item], runId);
     }
 
@@ -354,7 +363,8 @@ export class StudyAgent extends Agent<StudyEnv> {
       channelId: session.channelId, openedAt: session.openedAt,
       /** The turn checks its lease before processing and delivery. */
       onMessage: (prompt, writtenAt) => {
-        this.ctx.waitUntil(this.#answerInChannel(session, token, prompt, writtenAt));
+        this.ctx.waitUntil(traceTurn(this.env, this.ctx, crypto.randomUUID(), "gateway",
+          turn => this.#answerInChannel(session, token, prompt, writtenAt, turn)));
       },
       /** Close the current lease if this connection cannot recover. */
       onFailure: () => {
@@ -544,10 +554,10 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Extend the open lease, run one turn, and reply only if that lease is still current. */
-  async #answerInChannel(session: ChannelSession, token: string, prompt: string, writtenAt: number) {
+  async #answerInChannel(session: ChannelSession, token: string, prompt: string, writtenAt: number, turn: Turn) {
     if (this.#session !== session) return;
 
-    const runId = crypto.randomUUID();
+    const { runId } = turn;
     console.log({ event: "gateway.owner_message", runId, sessionId: session.id });
 
     // A replay from before selection is chat. Claim a real answer before yielding.
@@ -593,7 +603,7 @@ export class StudyAgent extends Agent<StudyEnv> {
         reply = result.error ?? "Try answering again.";
       }
     } else {
-      reply = feedback?.content ?? await this.chat(prompt, runId, session.channelId);
+      reply = feedback?.content ?? await this.#chat(prompt, runId, session.channelId);
     }
     if (this.#session !== session) return;
 
@@ -608,7 +618,9 @@ export class StudyAgent extends Agent<StudyEnv> {
       const controls = nextId ? { id: nextId, proposal: false } :
         pending && typeof reply !== "string" && "proposal" in reply ? { id: pending, proposal: true } : undefined;
       const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, controls);
+      if (status === null) return;
       sent = status >= 200 && status < 300;
+      turn.outcome = sent ? "delivered" : "failed";
       if (sent) {
         this.replyDelivered(session.id, content);
         console.log({ event: "gateway.channel_reply", runId, status });
@@ -616,6 +628,7 @@ export class StudyAgent extends Agent<StudyEnv> {
         console.warn({ event: "gateway.channel_reply_failed", runId, status });
       }
     } catch {
+      turn.outcome = "failed";
       console.warn({ event: "gateway.channel_reply_failed", runId });
     } finally {
       if (pending) this.practiceDelivered(pending, sent);
@@ -626,5 +639,9 @@ export class StudyAgent extends Agent<StudyEnv> {
 
 // Public requests enter through the Discord handler.
 export default {
-  fetch: handleDiscord,
+  /** Keep the command trace open across the immediate acknowledgement. */
+  fetch(request, env, ctx) {
+    return handleDiscord(request, env, ctx, (runId, started, work) =>
+      traceTurn(env, ctx, runId, "command", work, started));
+  },
 } satisfies ExportedHandler<Env>;

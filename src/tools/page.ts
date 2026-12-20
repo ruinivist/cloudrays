@@ -7,6 +7,8 @@
  * redirects manual so the same hostname policy applies before every GET.
  */
 
+import { attempt } from "../turn.ts";
+
 const unsafeSyntax = /[\x00-\x1f\x7f-\x9f\\]/;
 const reserved = /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|private|arpa|test|example|invalid|onion|alt|example\.(?:com|net|org))$/;
 
@@ -72,7 +74,7 @@ export async function fetchPage(url: string, signal: AbortSignal): Promise<{ url
       const target = publicUrl(url);
       if (!target) break;
       signal.throwIfAborted();
-      const response = await fetch(target, { method: "GET", redirect: "manual", signal });
+      const response = await attempt("web.fetch", target, { method: "GET", redirect: "manual", signal });
 
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel();

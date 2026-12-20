@@ -145,6 +145,8 @@ test("only the exact Start studying button can wake study", async () => {
 });
 
 test("an owner chat defers and retries a short rate limit on the original reply", async (t) => {
+  const events = [];
+  t.mock.method(console, "log", event => events.push(event));
   // Hold the model response until Discord is acknowledged.
   const finished = Promise.withResolvers();
   let background;
@@ -195,6 +197,11 @@ test("an owner chat defers and retries a short rate limit on the original reply"
 
   // Both attempts target the original message.
   assert.equal(fetch.mock.callCount(), 2);
+  const attempts = events.filter(event => event.event === "http.attempt");
+  assert.deepEqual(attempts.map(event => event.status), [429, 200]);
+  assert.ok(attempts.every(event => event.ms >= 0 && event.offsetMs >= 0 && event.runId === chatRunId));
+  assert.ok(events.some(event => event.event === "discord.rpc" && event.completed && event.runId === chatRunId));
+  assert.doesNotMatch(JSON.stringify(events), /test-token|https:|a question|an answer/);
   assert.equal(fetch.mock.calls[1].arguments[0], fetch.mock.calls[0].arguments[0]);
   const [url, init] = fetch.mock.calls[0].arguments;
   assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
@@ -389,6 +396,8 @@ test("all schedule commands wake chat and pass only reminder fields and signed m
 });
 
 test("a wake failure does not block disabling reminders", async (t) => {
+  const events = [];
+  t.mock.method(console, "log", event => events.push(event));
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
   const reminders = t.mock.fn(async () => "Reminders: off.");
   const data = { name: "schedule", options: [{ name: "off", type: 1 }] };
@@ -410,6 +419,9 @@ test("a wake failure does not block disabling reminders", async (t) => {
     assert.equal(JSON.parse(init.body).content, `${warning}\nReminders: off.`);
   }
   assert.equal(reminders.mock.callCount(), 2);
+  assert.deepEqual(events.filter(event => event.event === "discord.rpc").slice(-2)
+    .map(event => [event.operation, event.completed]), [["wakeGateway", false], ["reminders", true]]);
+  assert.doesNotMatch(JSON.stringify(events), /private/);
 });
 
 test("non-owner and malformed schedules are denied privately before work", async () => {
@@ -617,6 +629,9 @@ test("channel delivery retries a short rate limit only while the channel lease i
     current = false;
     return limited();
   });
-  assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => current), 429);
+  assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => current), null);
   assert.equal(fetch.mock.callCount(), 3);
+  fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 429 }));
+  assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => false), 429);
+  assert.equal(fetch.mock.callCount(), 4);
 });

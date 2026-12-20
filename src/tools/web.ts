@@ -10,6 +10,7 @@
  */
 
 import { jsonSchema, tool } from "ai";
+import { attempt } from "../turn.ts";
 import type { noteTools } from "./notes.ts";
 import { boundedBody, fetchPage, publicUrl } from "./page.ts";
 
@@ -65,7 +66,7 @@ export function webTools(
             ON CONFLICT(month) DO UPDATE SET attempts = attempts + 1 WHERE attempts < 1000`, month);
           if (!reserved.rowsWritten) return fail(quota);
 
-          const response = await fetch("https://api.tavily.com/search", {
+          const response = await attempt("web.search", "https://api.tavily.com/search", {
             method: "POST", redirect: "manual", signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
             headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
             body: JSON.stringify({ query: input.query.trim(), search_depth: "basic", auto_parameters: false,
