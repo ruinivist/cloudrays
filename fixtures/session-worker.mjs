@@ -361,13 +361,16 @@ export class StudyAgent extends ProductionAgent {
     assert.match(JSON.stringify(requests.at(-2).messages), /raft\.md.*Recap number 1/);
     assert.match(JSON.stringify(requests.at(-1).messages), /majority votes/);
 
-    responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), "quota");
-    assert.match(await send(request), /need a passage.*list of indexed notes/);
-    assert.match(await send(request), /found notes.*couldn't verify/);
+    responses.push("quota");
     assert.match(await send(request), /allowance is exhausted/);
 
-    responses.push(search, ask("Who votes?"), "quota", "Correct: a majority.");
+    // Invalid attempts stay in one turn. Only the corrected question reaches Discord.
+    responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), ask("Who votes?"),
+      "quota", "Correct: a majority.");
     const first = await send(request);
+    assert.match(JSON.stringify(requests.at(-3).messages), /numeric GitHub note source/);
+    assert.match(JSON.stringify(requests.at(-1).messages), /Quote not found/);
+    assert.doesNotMatch(first, /Invented|Bad\?|Quote not found/);
     assert.ok(first.includes("Who votes?") && first.includes(`/blob/${sha}/raft.md`), first);
     assert.doesNotMatch(first, /hidden reference|majority votes/);
     assert.match(await send("a majority"), /allowance is exhausted/);
@@ -394,6 +397,14 @@ export class StudyAgent extends ProductionAgent {
     assert.match(visible, /Who votes\?.*a majority.*Correct: a majority/);
     assert.doesNotMatch(visible, /hidden reference|Why a majority\?|majority votes/);
     assert.match(await this.studyAction(channel, id, "next", "stale"), /no longer active/);
+
+    // Exhausted retries give the owner something to review without starting practice.
+    responses.push(search, ...Array(7).fill(ask("Bad?", "invented quote")));
+    const fallback = await send(request);
+    assert.match(fallback, /passage to review/);
+    assert.match(fallback, /majority votes/);
+    assert.doesNotMatch(fallback, /hidden reference|Bad\?/);
+    assert.deepEqual(sql.exec("SELECT * FROM cards").toArray(), cards);
 
     // Interleaving a newer turn must not allow the slow one to replace it.
     responses.push(search, delayed.promise, search, ask("Newer?"));
@@ -467,8 +478,11 @@ export class StudyAgent extends ProductionAgent {
     const cards = () => sql.exec("SELECT * FROM cards ORDER BY prompt").toArray();
 
     // Only a successfully delivered, still-allowed set can be confirmed.
-    responses.push(search, proposal, search, proposal);
+    const incomplete = { name: "study_set", args: { items: [items[0], { ...items[1], answer: "" }] } };
+    responses.push(search, incomplete, proposal, search, proposal);
     const lost = await this.chat(request, "failed", channel);
+    assert.match(JSON.stringify(requests.at(-1).messages), /Item 2: Supply a reference answer/);
+    assert.match(lost.content, /2 questions/);
     assert.match(await click(lost.practiceId, "all"), /no longer active/);
     this.practiceDelivered(lost.practiceId, false);
     assert.match(await click(lost.practiceId, "all"), /no longer active/);

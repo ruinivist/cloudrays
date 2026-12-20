@@ -4,7 +4,7 @@
  *   local binding stub --> real createAI and generateText --> reply string
  *           |
  *           +-- successful answer  -> one call, returned text
- *           +-- retrieved evidence -> one question or an all-or-nothing set
+ *           +-- retrieved evidence -> tolerant quote match or correction -> question / complete set
  *           +-- repeated searches  -> eight steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
  *           +-- provider code 3040 -> temporary capacity guidance
@@ -112,7 +112,7 @@ const first = { question: "Who votes?", answer: "Private peers", source: 1, quot
 const second = { question: "Who wins?", answer: "The leader", source: 1, quote: "leader wins" };
 
 /** Retrieve a passage before emitting the supplied terminal call through the real adapter. */
-function propose(input, name = "study_set", previous, finish = "tool_calls") {
+function propose(input, name = "study_set", previous, finish = "tool_calls", text = "peers vote; leader wins") {
   let step = 0;
   const binding = {
     /** Use all seven lookup rounds to exercise the restricted final tool list. */
@@ -130,7 +130,7 @@ function propose(input, name = "study_set", previous, finish = "tool_calls") {
     /** Only the seventh lookup finds evidence for the final question. */
     exec() {
       return { toArray: () => step < 7 ? [] : [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
-        registration: "r", text: "peers vote; leader wins" }] };
+        registration: "r", text }] };
     },
   };
   return generateStudyReply(binding, name === "study_set" ? "Remember voting long-term" : "Quiz me", "practice", sql, previous);
@@ -163,7 +163,31 @@ test("one invalid item or truncated output rejects the whole study set", async t
     assert.match(await propose({ items }), /couldn't verify/);
   }
   const rejected = await propose({ items: [first, second] }, "study_set", undefined, "length");
-  assert.match(rejected, /found notes.*couldn't verify/);
+  assert.match(rejected, /couldn't verify.*passage to review/);
   assert.match(rejected, /github\.com\/a\/b\/blob/);
   assert.doesNotMatch(rejected, /sync|Private peers/);
+});
+
+test("Instrumented KV accepts formatting and small wording differences but keeps the note as evidence", async t => {
+  t.mock.method(console, "log", () => {});
+  const text = "- `measure_put_load()` returns the average PUT requests per second over the last five minutes.";
+  const item = { question: "What does measure_put_load() return?", source: 1, answer: "Average PUT rate over five minutes." };
+  /** Submit the generated quote against the Markdown the model actually read. */
+  const ask = quote => propose({ ...item, quote }, "practice_question", undefined, "tool_calls", text);
+
+  for (const quote of [
+    "measure_put_load() returns the average PUT requests per second over the last five minutes.",
+    "MEASURE_put_LOAD()  returns\nthe average PUT requests",
+    "measure_put_load() reports the average PUT requests per second over the last five minutes.",
+  ]) {
+    const result = await ask(quote);
+    assert.equal(result.question, item.question);
+    assert.equal(result.quote, text);
+  }
+  for (const quote of ["***", "ut", "A timer clears all stale counters after each write."]) {
+    const fallback = await ask(quote);
+    assert.match(fallback, /passage to review.*\[1\]/);
+    assert.ok(fallback.includes(text));
+    assert.doesNotMatch(fallback, /Average PUT rate over five minutes/);
+  }
 });

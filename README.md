@@ -87,6 +87,8 @@ Changing the time after a check takes effect the next local day, even if nothing
 
 Ask `/chat` or write in an open DM session: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Reply to get AI feedback. Use **Remember this** to enroll that question or **Next question** to continue.
 
+Quiz questions and study sets use passages from the current turn. Quote checks ignore formatting, case and whitespace. For quotes with at least five distinct words, a single note line containing 80% of those words also qualifies. The bot uses the original note text for grading. It sends validation errors back to the model within the same turn. If it cannot verify a question, it shows a cited excerpt when available.
+
 Practice never changes the review schedule. Sleeping or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
 
 ## Study sets

@@ -7,9 +7,9 @@
  *       generateText ---> list_repos / list_notes -> direct inventory
  *                    <--> search_notes / read_note
  *            |<---> fresh turn: web_search (step one) / fetch_url
- *            |----> practice_question / study_set -> validate all quotes -> session only
+ *            |<---> practice_question / study_set -> correction or verified session item
  *            +----> feedback: one call, no tools
- *         8 steps, 2048 output tokens each / 36s DM or 18s interaction / no retries
+ *         8 steps, 2048 output tokens each / 36s DM or 18s interaction / no provider retries
  *                     |
  *             +-------+----------------+
  *             |                        |
@@ -59,20 +59,31 @@ const proposalSchema: JSONSchema7 = {
   },
 };
 
-// A terminal model output, not an executable action. Only StudyAgent can retain it.
-const practiceQuestion = tool({
-  description: "For a quiz request only, finish with one question, a hidden reference answer, " +
-    "one retrieved source number and an exact supporting quote from its text.",
-  inputSchema: jsonSchema<Proposal>(proposalSchema),
-});
-const studySet = tool({
-  description: "Only for long-term memory requests, propose 2–3 distinct concise questions (prefer two). " +
-    "Include a hidden answer, retrieved source number and short exact supporting quote for each. Nothing is saved.",
-  inputSchema: jsonSchema<{ items: Proposal[] }>({
-    type: "object", required: ["items"], additionalProperties: false,
-    properties: { items: { type: "array", minItems: 2, maxItems: 3, items: proposalSchema } },
-  }),
-});
+/** Compare words without Markdown, punctuation, case or whitespace differences. */
+function words(text: string) {
+  return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Use the actual source for grading when the model paraphrases a passage. */
+function evidence(passages: { text: string; registration: string }[], quote: string) {
+  const tokens = words(quote);
+  if (!tokens.length) return;
+  const normalized = ` ${tokens.join(" ")} `;
+  const terms = [...new Set(tokens)];
+
+  for (const { text, registration } of passages) {
+    if (` ${words(text).join(" ")} `.includes(normalized)) {
+      return { quote: text.includes(quote) ? quote : text, registration };
+    }
+
+    // For longer quotes, tolerate one changed word in five within a single source line.
+    if (terms.length < 5) continue;
+    for (const line of text.split("\n")) {
+      const present = new Set(words(line));
+      if (terms.filter(term => present.has(term)).length >= terms.length * 0.8) return { quote: line, registration };
+    }
+  }
+}
 
 /** Return a bounded Workers AI reply or an error message the owner can act on. */
 export async function generateStudyReply(
@@ -87,13 +98,70 @@ export async function generateStudyReply(
   // Next includes a prior question derived from private notes. Never give it network tools.
   const web = previous ? undefined : webTools(prompt.slice(0, 4000), tavilyKey, sql, signal, notes.reference,
     () => step === 1, history.length > 0);
+  let accepted: Practice | Practice[] | undefined;
+  let proposalError: string | undefined;
+
+  /** A failed proposal is a tool result for the next step, never a partial study set. */
+  function validate(items: Proposal[], set: boolean) {
+    if (proposalError) return proposalError;
+    const result: Practice[] = [];
+    for (const [index, item] of items.entries()) {
+      const { question, answer, source, quote } = item ?? {};
+      const prefix = `Item ${index + 1}: `;
+      if (!item || Object.keys(item).length !== 4) return prefix + "Send only question, answer, source and quote.";
+      if (typeof question !== "string" || !question.trim() || question.length > 550)
+        return prefix + "Write a question of 1–550 characters.";
+      if (typeof answer !== "string" || !answer.trim() || answer.length > 800)
+        return prefix + "Supply a reference answer of 1–800 characters.";
+      if (typeof quote !== "string" || !quote.trim() || quote.length > 400)
+        return prefix + "Copy a supporting quote of 1–400 characters.";
+      if (question.trim() === previous?.question ||
+          result.some(other => other.question.toLowerCase() === question.trim().toLowerCase()))
+        return prefix + "Ask a different question. This one repeats an earlier question.";
+
+      const hit = [...notes.sources].find(([, entry]) => entry.id === source);
+      if (!hit?.[1].passages.length) return prefix + "Use a numeric GitHub note source from this turn. Search notes if needed.";
+      const [url, entry] = hit;
+      const support = evidence(entry.passages, quote);
+      if (!support) return prefix + "Quote not found in that source. Copy a short passage from it.";
+      result.push({ question: question.trim(), answer, ...support, url, request: prompt.slice(0, 4000) });
+    }
+    accepted = set ? result : result[0];
+    return "Verified.";
+  }
+
+  // Stop only after validation succeeds. Rejections go back to the model as tool results.
+  const practiceQuestion = tool({
+    description: "For a quiz request only, finish with one question, a hidden reference answer, " +
+      "one retrieved source number and a short supporting quote from its text.",
+    inputSchema: jsonSchema<Proposal>(proposalSchema),
+    /** Return corrections to this turn without activating a session. */
+    async execute(input) { return validate([input], false); },
+  });
+  const studySet = tool({
+    description: "Only for long-term memory requests, propose 2–3 distinct concise questions (prefer two). " +
+      "Include a hidden answer, retrieved source number and short supporting quote for each. Nothing is saved.",
+    inputSchema: jsonSchema<{ items: Proposal[] }>({
+      type: "object", required: ["items"], additionalProperties: false,
+      properties: { items: { type: "array", minItems: 2, maxItems: 3, items: proposalSchema } },
+    }),
+    /** Validate the entire set before offering any items. */
+    async execute(input) {
+      if (previous) return "Use practice_question for a single follow-up.";
+      if (!Array.isArray(input?.items) || input.items.length < 2 || input.items.length > 3 ||
+          Object.keys(input).length !== 1) return "Submit only an items array of two or three questions.";
+      return validate(input.items, true);
+    },
+  });
+
   const tools = { ...notes.tools, ...web?.tools, practice_question: practiceQuestion, study_set: studySet };
 
   /** Distinguish an unsupported question from a lookup that found no evidence. */
   function rejectedPractice() {
-    return [...notes.sources.values()].some(source => source.passages.length)
-      ? notes.cite("I found notes but couldn't verify the practice questions. Ask for a recap of these sources.")
-      : missing;
+    const source = [...notes.sources.values()].find(entry => entry.passages.length);
+    if (!source) return missing;
+    const excerpt = source.passages[0].text.trim().slice(0, 450).replaceAll("```", "`` `");
+    return notes.cite(`I couldn't verify a quiz. Here's a passage to review [${source.id}].\n\n\`\`\`\n${excerpt}\n\`\`\``);
   }
 
   /** Report an unfinished turn without returning partial tool chatter. */
@@ -135,11 +203,18 @@ export async function generateStudyReply(
         (previous ? "Always ask just one follow-up question. " :
           "Only if asked to remember a topic long-term, retrieve notes then use study_set alone instead. ") +
         "For a quiz on a recap, search_notes for the original topic from the conversation. " +
-        "Then call practice_question as soon as you have an exact quote. " +
+        "Then call practice_question once you have a supporting passage. " +
+        "If a proposal needs correction, fix the reported item and resubmit the whole proposal alone. " +
         "Match topic, scope, difficulty and style. Never reveal the answer. " +
         `If evidence is missing explain the gap instead. Use at most ${maxSteps - 1} lookup rounds, then answer concisely.`,
       tools,
-      stopWhen: [isStepCount(maxSteps), () => !!web?.failure || !!notes.inventory],
+      stopWhen: [isStepCount(maxSteps), () => !!web?.failure || !!notes.inventory || !!accepted],
+      /** Reject mixed or cut-off submissions before any parallel lookup can supply evidence. */
+      onLanguageModelCallEnd({ content, finishReason }) {
+        proposalError = finishReason === "length" ? "The proposal was cut off. Retry with shorter fields."
+          : content.filter(part => part.type === "tool-call").length > 1 ? "Resend the proposal alone, without other calls."
+          : undefined;
+      },
       /** Reserve the final call for an answer, even after parallel lookups. */
       prepareStep({ stepNumber }) {
         step = stepNumber + 1;
@@ -168,35 +243,10 @@ export async function generateStudyReply(
 
     if (web?.failure) return web.failure;
     if (notes.inventory) return notes.inventory;
-    // A model-supplied URL or reference to a passage it never saw is not evidence.
+    if (accepted) return accepted;
     const calls = steps.at(-1)!.toolCalls;
-    const proposal = calls.find(call => call.toolName === "practice_question" || call.toolName === "study_set");
-    if (proposal) {
-      if (calls.length !== 1 || proposal.invalid || finishReason === "length") return rejectedPractice();
-      const set = proposal.toolName === "study_set";
-      const input = proposal.input as { items: Proposal[] };
-      const items = set ? input?.items : [proposal.input as Proposal];
-      if (set && (previous || !Array.isArray(items) || items.length < 2 || items.length > 3 ||
-          Object.keys(input).length !== 1)) return rejectedPractice();
-
-      const result: Practice[] = [];
-      for (const item of items) {
-        const { question, answer, source, quote } = item ?? {};
-        if (!item || Object.keys(item).length !== 4 ||
-            typeof question !== "string" || !question.trim() || question.length > 550 ||
-            typeof answer !== "string" || !answer.trim() || answer.length > 800 ||
-            typeof quote !== "string" || !quote.trim() || quote.length > 400 ||
-            question.trim() === previous?.question ||
-            result.some(other => other.question.toLowerCase() === question.trim().toLowerCase())) return rejectedPractice();
-
-        const hit = [...notes.sources].find(([, entry]) => entry.id === source);
-        const row = hit?.[1].passages.find(passage => passage.text.includes(quote));
-        if (!hit || !row) return rejectedPractice();
-        result.push({ question: question.trim(), answer, quote, url: hit[0], registration: row.registration,
-          request: prompt.slice(0, 4000) });
-      }
-      return set ? result : result[0];
-    }
+    if (steps.some(step => step.toolCalls.some(call =>
+      call.toolName === "practice_question" || call.toolName === "study_set"))) return rejectedPractice();
 
     if (calls.length || finishReason === "tool-calls" || finishReason === "length" ||
         (step === maxSteps && !text.trim())) return limit();
