@@ -19,7 +19,7 @@ const notes = ["search_notes", { query: "workers" }];
 const result = { results: [{ url: article, content: "Workers have limits." }] };
 const note = { repo: "owner/repo", path: "workers.md", revision: "a".repeat(40), registration: "reg", text: "private excerpt" };
 
-/** Queue up to three model steps, recording tools and inputs as the provider sees them. */
+/** Queue model steps, recording tools and inputs as the provider sees them. */
 function turn(t, steps, responses, prompt = "Search the web for Workers limits", key = "fake-key", previous, history) {
   const inputs = [];
   const events = [];

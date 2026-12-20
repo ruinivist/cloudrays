@@ -9,7 +9,7 @@
  *            |<---> fresh turn: web_search (step one) / fetch_url
  *            |----> practice_question / study_set -> validate all quotes -> session only
  *            +----> feedback: one call, no tools
- *         3 steps, 512 output tokens each / 18s total / no retries
+ *         4 steps, 1024 output tokens each / 18s total / no retries
  *                     |
  *             +-------+----------------+
  *             |                        |
@@ -43,6 +43,7 @@ function telemetry() {
   return integrations && { integrations };
 }
 
+const maxSteps = 4;
 const model = "@cf/zai-org/glm-4.7-flash";
 const missing = "I need a passage from your notes to make a practice question. Ask for a list of indexed notes to pick one.";
 
@@ -121,7 +122,8 @@ export async function generateStudyReply(
         "Search independent topics in parallel with separate search_notes calls. Keep the requested repo scope. " +
         "Partial matches support only the terms present. Never guess acronym meanings or invent topics. " +
         "Carry the topic, repo and goal through follow-ups. For 'anything' or 'give me a list', use list_notes. " +
-        "For a numbered choice, read_note using that menu entry's repo and path. Earlier citations are not evidence. " +
+        "For a numbered choice, read_note using the menu entry's repo and path. " +
+        "Earlier citations locate notes but are never evidence. " +
         "Never ask for a URL to browse indexed notes. If a search misses, say what you searched and offer to browse. " +
         (web ? "For requested web searches or current information, use web_search in your first step only. " +
           "Copy search terms verbatim from the latest user message. If the topic is implicit, ask for the search terms. " +
@@ -129,23 +131,25 @@ export async function generateStudyReply(
           "Never send private data to search. Never invent results if a lookup fails. " : "") +
         "Use only retrieved evidence for note or web claims. Cite source numbers like [1], not URLs. " +
         "Only GitHub notes can support practice questions and study sets. " +
-        "Only for explicit practice or quiz requests, retrieve notes then use practice_question alone. " +
+        "For explicit practice or quiz requests, never write a quiz in chat. Call practice_question alone after retrieval. " +
         (previous ? "Always ask just one follow-up question. " :
           "Only if asked to remember a topic long-term, retrieve notes then use study_set alone instead. ") +
-        "Practice questions must use the selected tool, match topic, scope, difficulty and style, and hide the answer. " +
-        "If evidence is missing explain the gap instead. You have two lookup rounds, then answer concisely.",
+        "For a quiz on a recap, search_notes for the original topic from the conversation. " +
+        "Then call practice_question as soon as you have an exact quote. " +
+        "Match topic, scope, difficulty and style. Never reveal the answer. " +
+        `If evidence is missing explain the gap instead. Use at most ${maxSteps - 1} lookup rounds, then answer concisely.`,
       tools,
-      stopWhen: [isStepCount(3), () => !!web?.failure || !!notes.inventory],
-      /** Reserve the third call for an answer, even after parallel lookups. */
+      stopWhen: [isStepCount(maxSteps), () => !!web?.failure || !!notes.inventory],
+      /** Reserve the final call for an answer, even after parallel lookups. */
       prepareStep({ stepNumber }) {
         step = stepNumber + 1;
         stepStarted = Date.now();
-        if (step === 3) {
+        if (step === maxSteps) {
           if (![...notes.sources.values()].some(source => source.passages.length)) return { toolChoice: "none" };
           return { activeTools: previous ? ["practice_question"] : ["practice_question", "study_set"] };
         }
         if (previous) return { activeTools: ["search_notes", "read_note", "practice_question"] };
-        if (step === 2) return { activeTools: ["list_repos", "list_notes", "search_notes", "read_note", "fetch_url", "practice_question", "study_set"] };
+        if (step > 1) return { activeTools: ["list_repos", "list_notes", "search_notes", "read_note", "fetch_url", "practice_question", "study_set"] };
         return {};
       },
       /** Record only known tool names and references, never arguments or excerpts. */
@@ -157,7 +161,7 @@ export async function generateStudyReply(
           inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
         });
       },
-      maxOutputTokens: 512,
+      maxOutputTokens: 1024,
       maxRetries: 0,
       abortSignal: signal,
     });
@@ -195,7 +199,7 @@ export async function generateStudyReply(
     }
 
     if (calls.length || finishReason === "tool-calls" || finishReason === "length" ||
-        (step === 3 && !text.trim())) return limit();
+        (step === maxSteps && !text.trim())) return limit();
 
     console.log({
       event: "model.reply",
@@ -211,7 +215,7 @@ export async function generateStudyReply(
   } catch (error) {
     if (web?.failure) return web.failure;
     // The SDK rejects forbidden calls before onStepEnd or any SQL execution.
-    if (step === 3 && ToolChoiceViolationError.isInstance(error)) return limit();
+    if (step === maxSteps && ToolChoiceViolationError.isInstance(error)) return limit();
 
     return failure(error, runId, started, step);
   }
