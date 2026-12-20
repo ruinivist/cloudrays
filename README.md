@@ -23,15 +23,15 @@ Use Node.js 24 or later.
 ```sh
 npm ci
 npm run check
-npm test
-npm run build
+make test
+make build
 ```
 
 The tests use local SQLite and do not call Workers AI or Discord. The build is a dry run.
 
 ## Discord setup
 
-Use a Workers Free account with no payment method. Log in with `npx wrangler login`, then deploy with `npx wrangler deploy`. Set the Discord app's public key, your Discord user ID and the bot token as Worker secrets:
+Use a Workers Free account with no payment method. Log in with `npx wrangler login`, then run `make deploy` to publish from your machine using the project’s local Wrangler. Set the Discord app's public key, your Discord user ID and the bot token as Worker secrets:
 
 ```sh
 npx wrangler secret put DISCORD_PUBLIC_KEY
