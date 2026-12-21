@@ -1,0 +1,81 @@
+# Browser study
+
+## Purpose
+
+Let the owner review published cards by repository, folder or note in a local browser and self-grade against the schedule shared with Discord.
+
+## ADDED Requirements
+
+### Requirement: Local access to shared study data
+The study service SHALL listen only on loopback, restrict study data and actions to the local application, and keep remote D1 credentials outside the browser.
+
+#### Scenario: Start locally
+- **WHEN** the owner opens the local app with authorized D1 access and no notes checkouts
+- **THEN** the app loads the published deck and schedule used by Discord without exposing credentials
+
+#### Scenario: Untrusted request
+- **WHEN** another website attempts to read cards or submit a rating through the local service
+- **THEN** the service rejects the request without disclosing content or changing D1
+
+### Requirement: Published note hierarchy
+The left pane SHALL show All cards followed by an alphabetical, collapsible hierarchy of repository, folders and note. Each row SHALL count active cards due now in its subtree. Only sources with active published cards SHALL appear, including those with zero due. The tree SHALL end at notes.
+
+#### Scenario: Same path in different repositories
+- **WHEN** two repositories publish cards from the same note path and several cards link to different headings in one note
+- **THEN** each repository has its own note row combining all headings for that path
+- **AND** All cards counts each due card once
+
+#### Scenario: A note moves or loses its last active card
+- **WHEN** the app reloads after publication moves a note or suspends its last active card
+- **THEN** the old row and any empty ancestors disappear and moved cards appear under the new path
+
+#### Scenario: Expand without changing scope
+- **WHEN** the owner toggles a branch arrow
+- **THEN** its children expand or collapse without changing the current review
+
+### Requirement: Scoped review queue
+The app SHALL start on All cards. Selecting a repository, folder or note SHALL restrict selection to that exact subtree and highlight the selection. The main pane SHALL show one active due card with its source path and the selected scope's due count, using earliest due time then card ID. Changing scope SHALL discard the previous reveal state without rating.
+
+#### Scenario: Narrow the queue
+- **WHEN** the owner selects the folder db while an older card is due in db-tools or another repository
+- **THEN** only cards beneath the selected db folder compete for the next prompt
+- **AND** selecting a note further limits the queue to that note
+
+#### Scenario: Empty scope
+- **WHEN** no cards are due in the selection
+- **THEN** the pane shows "All caught up" with zero due and no rating controls, even if other scopes have due cards
+
+#### Scenario: Failed read
+- **WHEN** the service cannot load the queue
+- **THEN** the app shows a retryable error instead of reporting completion
+
+### Requirement: Self-graded recall
+The browser SHALL present the prompt alone with Show answer, then reveal the reference answer and four ratings. It SHALL support Markdown, literal code and KaTeX, require no typed answer and make no AI requests. Viewing and revealing SHALL leave the schedule and history unchanged.
+
+#### Scenario: Reveal a question
+- **WHEN** the owner clicks Show answer or uses Space on the prompt
+- **THEN** the question remains visible with its answer and Again, Hard, Good and Easy controls
+
+#### Scenario: Reveal a cloze
+- **WHEN** the owner reveals a prompt with several masked blanks
+- **THEN** all blanks are restored together with one rating for the entire card
+
+#### Scenario: Premature rating
+- **WHEN** a number key is pressed before reveal
+- **THEN** no rating is submitted and the answer stays hidden
+
+### Requirement: Confirmed rating and progression
+After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 through 4 respectively. It SHALL submit the displayed card ID and version with the rating through the shared review library, prevent repeat submissions while pending and advance only after confirmation or explicit recovery.
+
+#### Scenario: Accepted rating
+- **WHEN** the owner rates a current card
+- **THEN** remote D1 records one review and advances FSRS and the version atomically
+- **AND** the app refreshes counts and shows the next prompt or completion in the same scope
+
+#### Scenario: Outdated review
+- **WHEN** Discord already rated the version, a second click arrives, or publication superseded the card
+- **THEN** the stale attempt changes nothing and the app explains the conflict and reloads the selection
+
+#### Scenario: Unconfirmed save
+- **WHEN** a rating request fails or its response is lost
+- **THEN** the app reports that it could not confirm the save and offers a fresh read without automatically resubmitting the rating
