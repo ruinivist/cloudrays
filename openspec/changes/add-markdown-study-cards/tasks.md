@@ -18,7 +18,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 ## 3. Publishing
 
 - [x] 3.1 `feat: preview study deck changes` — Implement read-only `sync.mjs diff` against fetched main. Verify all change types, unpublished local work, stale refs, unchanged and empty decks. Reject partial or invalid snapshots and assert D1 stays unchanged.
-- [ ] 3.2 `feat: apply approved study deck changes` — Bind `apply` to the reviewed target, revision, generation and changes. Reject missing, altered, stale or replayed previews. Test atomic deck and revision updates, rollback, repository isolation and preservation of concurrent ratings.
+- [x] 3.2 `feat: apply approved study deck changes` — Bind `apply` to the reviewed target, revision, generation and changes. Reject missing, altered, stale or replayed previews. Test atomic deck and revision updates, rollback, repository isolation and preservation of concurrent ratings.
 
 ## 4. Authoring skill
 

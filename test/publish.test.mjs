@@ -8,9 +8,10 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { snapshot } from "../scripts/study/sync.mjs";
-import { preview } from "../src/study/publish.ts";
+import { receipt, snapshot } from "../scripts/study/sync.mjs";
+import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
+import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";
 
 test("preview fetches pushed main only and fails closed on invalid or missing snapshots", t => {
   const cwd = mkdtempSync(join(tmpdir(), "preview-"));
@@ -62,4 +63,51 @@ test("read-only diff distinguishes changes and an explicitly empty deck", async 
   assert.deepEqual((await preview(db, "repo", "main", ["b", "d", "e"].map(slug => ({ ...card, slug })))).changes, []);
   assert.deepEqual((await db.prepare("SELECT * FROM cards").all()).results, before.results);
   assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
+});
+
+test("apply requires the stored preview and approval of this exact target and plan", t => {
+  const dir = mkdtempSync(join(tmpdir(), "approval-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const target = { database_id: "test" };
+  const plan = { repository: "notes", sha: "a", generation: 1, changes: [card] };
+  const digest = receipt(target, plan, dir);
+  receipt(target, plan, dir, digest);
+  for (const change of [{ repository: "other" }, { sha: "b" }, { generation: 2 }, { changes: [] }]) {
+    assert.throws(() => receipt(target, { ...plan, ...change }, dir, digest), /stale/);
+  }
+  assert.throws(() => receipt({ database_id: "other" }, plan, dir, digest), /stale/);
+  writeFileSync(join(dir, "test-notes.receipt"), "altered");
+  assert.throws(() => receipt(target, plan, dir, digest), /stale/);
+  rmSync(join(dir, "test-notes.receipt"));
+  assert.throws(() => receipt(target, plan, dir, digest), /ENOENT/);
+});
+
+test("one publisher wins; edits preserve concurrent ratings and failures roll back", async t => {
+  const db = await studyDatabase(t);
+  const first = await preview(db, "repo", "first", [card]);
+  const attempts = await Promise.allSettled([publish(db, first), publish(db, first)]);
+  assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+  await assert.rejects(publish(db, first), /Stale/);
+  const question = await get_due_cards(db);
+  const edit = await preview(db, "repo", "second", [{ ...card, answer: "changed" }]);
+  const due = await record_fsrs_review(db, question, "Good");
+  await publish(db, edit);
+  const read = () => db.prepare("SELECT * FROM cards WHERE repository = 'repo'").first();
+  const updated = await read();
+  assert.equal(updated.version, 3);
+  assert.equal(updated.answer, "changed");
+  assert.equal(updated.due, due);
+  assert.ok(updated.fsrs);
+  await publish(db, await preview(db, "other", "first", [card]));
+  await db.prepare(`CREATE TRIGGER fail BEFORE UPDATE ON publications
+    BEGIN SELECT RAISE(ABORT, 'publication failed'); END`).run();
+  const remove = await preview(db, "repo", "third", []);
+  await assert.rejects(publish(db, remove), /publication failed/);
+  assert.deepEqual(await read(), updated);
+  assert.deepEqual(await preview(db, "repo", "third", []), remove);
+  await db.prepare("DROP TRIGGER fail").run();
+  await assert.rejects(publish(db, { ...remove, changes: Array(50).fill(remove.changes[0]) }), /Too many/);
+  await publish(db, remove);
+  assert.equal((await read()).suspended, 1);
+  assert.equal(await db.prepare("SELECT suspended FROM cards WHERE repository='other'").first("suspended"), 0);
 });

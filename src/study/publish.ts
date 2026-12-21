@@ -31,3 +31,32 @@ export async function preview(db: D1Database, repository: string, sha: string, c
   changes.sort((a, b) => a.card.slug < b.card.slug ? -1 : a.card.slug > b.card.slug ? 1 : 0);
   return { repository, sha, previous: prior?.sha ?? null, generation: prior?.generation ?? 0, changes };
 }
+
+/** Guard every statement against the reviewed generation, advancing it last. */
+export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof preview>>) {
+  const { repository, sha, generation, changes } = plan;
+  if (changes.length > 49) throw new Error("Too many changes for one 50-statement batch");
+  const guard = "COALESCE((SELECT generation FROM publications WHERE repository = ?1), 0) = ?2";
+  const due = Date.now();
+  const batch = changes.map(({ action, card }) => {
+    const { slug, source, kind, prompt, answer, hints } = card;
+    if (action === "suspend") {
+      return db.prepare(`UPDATE cards SET suspended = 1, version = version + 1
+        WHERE repository = ?1 AND slug = ?3 AND ${guard}`).bind(repository, generation, slug);
+    }
+    if (action === "add") {
+      return db.prepare(`INSERT INTO cards(repository, slug, source, kind, prompt, answer, hints, id, due)
+        SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE ${guard}`)
+        .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints), crypto.randomUUID(), due);
+    }
+    return db.prepare(`UPDATE cards SET source = ?4, kind = ?5, prompt = ?6, answer = ?7, hints = ?8,
+      suspended = 0, version = version + 1 WHERE repository = ?1 AND slug = ?3 AND ${guard}`)
+      .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints));
+  });
+  batch.push(db.prepare(`INSERT INTO publications(repository, sha, generation)
+    SELECT ?1, ?3, ?2 + 1 WHERE ${guard}
+    ON CONFLICT(repository) DO UPDATE SET sha = excluded.sha, generation = excluded.generation`)
+    .bind(repository, generation, sha));
+  const results = await db.batch(batch);
+  if (!results.at(-1)!.meta.changes) throw new Error("Stale publication; review a new diff");
+}

@@ -4,9 +4,12 @@
  * no checkout, credentials or Discord registration belongs in the skill.
  */
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { preview } from "../../src/study/publish.ts";
+import { preview, publish } from "../../src/study/publish.ts";
 import { checked, decode } from "./validate.mjs";
 
 /** Pin one complete fetched main, ignoring local branches and replacement objects. */
@@ -39,7 +42,7 @@ export function snapshot(cwd) {
   }
   const files = new Map();
   for (const path of tree.keys()) {
-    if (!/^sr\/.*\.md$/i.test(path) || !path.startsWith("sr/")) continue;
+    if (!path.startsWith("sr/") || !/\.md$/i.test(path)) continue;
     for (const file of [path, path.slice(3)]) {
       if (tree.has(file)) files.set(file, decode(git("cat-file", "blob", tree.get(file))));
     }
@@ -47,9 +50,25 @@ export function snapshot(cwd) {
   return { repository, sha, cards: checked(repository, files) };
 }
 
+/** Keep only a digest outside the checkout, never an extra copy of private notes. */
+export function receipt(target, plan, directory, approval) {
+  const digest = createHash("sha256").update(JSON.stringify([target, plan])).digest("hex");
+  const file = join(directory, `${target.database_id}-${encodeURIComponent(plan.repository)}.receipt`);
+  if (approval === undefined) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    writeFileSync(file, digest, { mode: 0o600 });
+    return digest;
+  }
+  if (approval !== digest || readFileSync(file, "utf8") !== digest) {
+    throw new Error("Missing or stale approval; review a new diff");
+  }
+}
+
 /** Resolve the target beside the installed script, not from the notes repo. */
 async function main([command, ...args]) {
-  if (command !== "diff" || args.length) throw new Error("Usage: sync.mjs diff");
+  if (!(command === "diff" && !args.length || command === "apply" && args.length === 1 && /^[a-f0-9]{64}$/.test(args[0]))) {
+    throw new Error("Usage: sync.mjs diff | apply <approved-receipt>");
+  }
   const { repository, sha, cards } = snapshot(process.cwd());
   const configPath = fileURLToPath(new URL("./wrangler.json", import.meta.url));
   const [target] = JSON.parse(readFileSync(configPath, "utf8")).d1_databases;
@@ -58,9 +77,17 @@ async function main([command, ...args]) {
   const proxy = await getPlatformProxy({ configPath, persist: false, envFiles: [], remoteBindings: true });
   try {
     const plan = await preview(proxy.env.STUDY_DB, repository, sha, cards);
+    const directory = join(homedir(), ".cloudrays", "previews");
+    if (command === "apply") {
+      receipt(target, plan, directory, args[0]);
+      await publish(proxy.env.STUDY_DB, plan);
+      console.log("Published", repository, sha, "to", target.database_name);
+      return;
+    }
     console.log(target.database_name, target.database_id, repository, sha, "previous:", plan.previous, "generation:", plan.generation);
     for (const { action, card } of plan.changes) console.log(action, card.slug);
     if (!plan.changes.length) console.log("No card changes.");
+    console.log("Receipt for owner approval:", receipt(target, plan, directory));
   } finally {
     await proxy.dispose();
   }
