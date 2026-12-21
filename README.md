@@ -31,7 +31,9 @@ The tests use local D1 and Durable Object SQLite and do not call Workers AI or D
 
 ## Study database
 
-The Worker uses a single D1 database named `cloudrays-study` through the `STUDY_DB` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. Apply the schema before deploying.
+See [study setup](docs/study-setup.md) for the portable flashcards skill, [Markdown format](docs/card-format.md), publishing and rollback. **Existing installations: stop before applying migrations. Migration 0002 deletes legacy cards and their linked reviews. Follow the backup and cutover procedure first.**
+
+The Worker uses a single D1 database named `cloudrays-study` through the `STUDY_DB` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. For a fresh database, apply the schema before deploying.
 
 ```sh
 npx wrangler d1 migrations apply STUDY_DB --remote
@@ -111,7 +113,7 @@ Create a fine-grained GitHub personal access token for `ruinivist` with **Conten
 npx wrangler secret put GITHUB_TOKEN
 ```
 
-Paste the token at the prompt, never into Discord. A local `.env` does not configure production. Without a valid token, imports and syncs fail rather than retry anonymously. Already indexed notes remain available until you remove the repository. Private Markdown is stored in Cloudflare SQLite; relevant excerpts can reach Workers AI, Agent traces and the owner's DM. Removing an index does not delete enrolled cards or retained traces.
+Paste the token at the prompt, never into Discord. A local `.env` does not configure production. Without a valid token, imports and syncs fail rather than retry anonymously. Already indexed notes remain available until you remove the repository. Private Markdown is stored in Cloudflare SQLite; relevant excerpts can reach Workers AI, Agent traces and the owner's DM. Removing an index does not delete published cards or retained traces.
 
 | Command | Result |
 | --- | --- |
@@ -130,7 +132,7 @@ For a recap, ask “What do my notes say about congestion control?” or name a 
 
 Chat allows up to 32 Workers AI calls with up to 8,192 output tokens each. Regular DMs have 36 seconds for generation. Slash commands and buttons keep an 18-second generation deadline to leave time for Discord delivery. The first 31 calls share 64 note lookups. The last call is reserved for the answer or study questions. Each note search returns up to six excerpts. Only results whose links fit the 1,300-character source budget reach the model. For broad searches, try fewer topics or name the file directly.
 
-The bot accepts up to eight repositories so `/status` fits in one message. An unchanged sync takes one request. A changed sync takes two requests plus one per batch of up to 50 distinct blobs or 512 KiB of Markdown. Larger individual files get their own request. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. An incomplete tree, a tree response over 8 MiB, or a binary, truncated or missing Markdown blob fails the import and preserves the previous snapshot.
+The bot accepts up to eight repositories so `/status` fits in one message. Root `sr/` mirrors are never indexed. The first sync after upgrading refreshes the index even at the same revision. Later unchanged syncs take one request. A changed sync takes two requests plus one per batch of up to 50 distinct blobs or 512 KiB of Markdown. Larger individual files get their own request. Each import allows 20 seconds, 1,000 Markdown files and 5 MiB of Markdown. An incomplete tree, a tree response over 8 MiB, or a binary, truncated or missing Markdown blob fails the import and preserves the previous snapshot.
 
 ## Web search and reading links
 

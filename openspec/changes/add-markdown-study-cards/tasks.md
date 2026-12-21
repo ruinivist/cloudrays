@@ -34,7 +34,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 ## 6. Completion
 
 - [x] 6.1 `test: verify complete study lifecycle` — Publish, review, edit, move, suspend and restore a fixture card. Verify stable identity, schedule and review history across clients. Run `npm run check`, `npm test` and `npm run build`.
-- [ ] 6.2 `docs: document study system setup` — Walk through installation, validation, push, diff, approval and apply using the documented steps. Rehearse backup, legacy migration, note index refresh and rollback locally and verify restored data.
+- [x] 6.2 `docs: document study system setup` — Walk through installation, validation, push, diff, approval and apply using the documented steps. Rehearse backup, legacy migration, note index refresh and rollback locally and verify restored data.
 
 ## Workflow follow-up
 

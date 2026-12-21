@@ -1,6 +1,6 @@
 # Study architecture
 
-This is the target architecture. Today, `src/tools/study.ts` already handles D1 scheduling for Discord. The portable authoring skill and the local browser client are planned.
+Discord and the [portable authoring skill](study-setup.md) use `src/study/`. The local browser client is planned separately.
 
 ## One library, three entry points
 
