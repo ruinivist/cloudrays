@@ -12,7 +12,7 @@ Keep Git authoritative for authored content and D1 authoritative for scheduling.
 
 ### Shared library and client boundaries
 
-Follow the [study architecture](../../../docs/study-architecture.md). Move the reusable parts of `src/tools/study.ts` into `src/study/` in this repository. Keep the existing D1 argument convention. Centralize study SQL, FSRS configuration, active due ordering by due time then ID, cloze rendering data, hint ordering and review results. The library returns Markdown and typed outcomes. It imports no Discord, UI, AI, Git or Wrangler code.
+Follow the [study architecture](../../../../docs/study-architecture.md). Move the reusable parts of `src/tools/study.ts` into `src/study/` in this repository. Keep the existing D1 argument convention. Centralize study SQL, FSRS configuration, active due ordering by due time then ID, cloze rendering data, hint ordering and review results. The library returns Markdown and typed outcomes. It imports no Discord, UI, AI, Git or Wrangler code.
 
 The deployed Worker supplies the Discord binding. The future loopback Worker supplies the same remote D1 binding through Wrangler and keeps credentials out of browser code. Each client owns its session, delivery, controls and presentation. A second test caller can verify parity before the browser ships.
 

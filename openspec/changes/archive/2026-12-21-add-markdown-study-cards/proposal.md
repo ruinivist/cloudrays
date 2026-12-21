@@ -6,7 +6,7 @@ Technical notes should stay readable on their own. Keeping cards beside them in 
 
 ## What Changes
 
-- Extract the existing study logic into a shared library for Discord and the future local browser. Both use the same selection, card presentation data, FSRS rules and D1 operations. See the [study architecture](../../../docs/study-architecture.md).
+- Extract the existing study logic into a shared library for Discord and the future local browser. Both use the same selection, card presentation data, FSRS rules and D1 operations. See the [study architecture](../../../../docs/study-architecture.md).
 - **BREAKING** Remove Discord enrollment and retire legacy Discord-only cards and linked reviews once at cutover. Practice remains temporary. Discord repository commands only manage notes.
 - Bundle offline validation and Wrangler publishing scripts with the local skill. After validation, the agent commits its own mirror edits. Publishing uses pushed `main` and requires owner approval of a read-only diff before apply.
 - Add an authoring skill that reads the note and repository conventions, checks existing cards, and writes only to the matching `sr/<path>.md`. No edits to original notes, source frontmatter, custom macros or scheduling data in Git.

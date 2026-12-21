@@ -1,6 +1,6 @@
 # Tasks
 
-Each checkbox represents one planned commit. Include relevant tests and documentation in that commit. Check it off once the stated verification passes. The [architecture guide](../../../docs/study-architecture.md) describes ownership across clients.
+Each checkbox represents one planned commit. Include relevant tests and documentation in that commit. Check it off once the stated verification passes. The [architecture guide](../../../../docs/study-architecture.md) describes ownership across clients.
 
 ## 1. Foundation
 

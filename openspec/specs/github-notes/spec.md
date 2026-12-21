@@ -51,15 +51,20 @@ cloudrays SHALL require `GITHUB_TOKEN` on registration and `/repo sync`, authent
 - **THEN** cloudrays continues serving the last imported snapshot
 
 ### Requirement: Note indexing without enrollment
-cloudrays SHALL index ordinary Markdown without requiring question and answer blocks, annotations, or a card template. Neither initial import nor manual sync SHALL generate practice questions, enroll cards, or change existing cards, review history, or due dates.
+cloudrays SHALL index ordinary Markdown without study annotations or templates. It SHALL exclude the root `sr/` directory from note search, direct reads and practice retrieval. Repository registration, refresh and removal SHALL NOT generate practice questions, publish cards, change publication revisions or modify scheduling and reviews.
 
 #### Scenario: Import ordinary prose
-- **WHEN** the owner adds an eligible repository containing Markdown notes with no study markup
-- **THEN** the imported text is searchable without generating questions or adding anything to `/study`
+- **WHEN** the owner adds a repository containing ordinary notes and mirrors
+- **THEN** the original notes are searchable and the mirrors are unavailable through note tools
+- **AND** no cards or reviews are created
 
 #### Scenario: Refresh the source of an enrolled card
-- **WHEN** `/repo sync` imports an edit or deletion of a note used for an enrolled card
-- **THEN** search reflects the new snapshot and the enrolled card keeps its original source reference, content, review history, and schedule
+- **WHEN** the owner runs `/repo sync` after editing or deleting a source note and its mirror
+- **THEN** the index reflects the new notes while the existing card, source link, schedule and history remain unchanged
+
+#### Scenario: Remove a repository
+- **WHEN** the owner removes a repository from Discord
+- **THEN** its notes become unavailable and its published cards remain unchanged
 
 ### Requirement: Notes retrieval
 cloudrays SHALL support keyword search across permitted Markdown and direct lookup by repo and path. Replies grounded in notes SHALL identify the GitHub sources used.
