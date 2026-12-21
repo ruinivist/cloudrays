@@ -35,3 +35,9 @@ heading selects a section. Copy headings in source order, including repeats:
 the second `Macaulay duration` links to `#macaulay-duration-1`.
 Use standard `$...$` and `$$...$$` KaTeX without custom macros. Put literal
 syntax in inline code or fenced code blocks.
+
+Validate the whole checkout after editing. A missing heading gives a warning.
+Errors block the entire deck: check the reported mirror and line for a missing
+source, a missing or repeated slug, broken tags, empty questions, hints or
+answers, or unpaired or empty blanks. Fix the mirror and validate again.
+Validation checks card structure, not whether KaTeX can render a formula.

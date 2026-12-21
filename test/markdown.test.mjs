@@ -67,3 +67,53 @@ ${heading}
     [`${url}#macaulay-duration-1`, "$T$"],
   ]);
 });
+
+test("a missing heading warns without exposing its text or invalidating the deck", () => {
+  const result = deck("# Secret\n<!-- sr:top -->\n==ok==");
+  assert.deepEqual(result.warnings, [`sr/${path}:1: heading not found in source`]);
+  assert.equal(result.cards.length, 1);
+  assert.deepEqual(result.errors, []);
+});
+
+test("only root mirrors count and any error withholds the entire deck", () => {
+  const files = new Map([["other/sr/note.md", "==ordinary=="], ["a.md", ""]]);
+  assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [], warnings: [] });
+
+  files.set("sr/a.md", "\n<!-- sr:same -->\n==secret==");
+  files.set("sr/b.md", "<!-- sr:same -->\n==secret==");
+  const result = validateDeck("me/notes", files);
+  assert.deepEqual(result.cards, []);
+  assert.deepEqual(result.errors, [
+    "sr/b.md:1: missing source note",
+    "sr/b.md:1: duplicate slug; first declared at sr/a.md:2",
+  ]);
+});
+
+test("missing identifiers and bodies cannot silently remove a card", () => {
+  for (const text of ["==secret==", "<!-- sr: -->", "<details><summary>secret</summary>A</details>"]) {
+    assert.deepEqual(deck(text).errors, [`sr/${path}:1: missing or invalid slug marker`]);
+  }
+  assert.deepEqual(deck("<!-- sr:empty -->").errors, [`sr/${path}:1: missing card body`]);
+});
+
+test("structural diagnostics locate the failure without including private content", () => {
+  const start = "<details><summary>secret</summary>";
+  for (const [body, line, reason] of [
+    ["secret", 2, "missing cloze blank"],
+    ["==secret==\n==  ==", 3, "empty cloze blank"],
+    ["==secret==\n==oops", 3, "unmatched cloze delimiter"],
+    ["==secret==\n~~~\n<!-- sr:hidden -->", 3, "unclosed code fence"],
+    [start, 2, "unclosed details or summary"],
+    ["<details><summary> </summary>secret</details>", 2, "empty question"],
+    [`${start}\n</details>`, 3, "empty answer"],
+    [`${start}\n<details><summary>Hint</summary></details>A</details>`, 3, "empty hint"],
+    [`${start}\n<details><summary>secret</summary>H</details>A</details>`, 3, "expected Hint summary"],
+    [`${start}\n<summary>secret</summary>A</details>`, 3, "malformed details or summary"],
+    [`${start}A</details>\n</details>`, 3, "malformed details or summary"],
+    [`${start}A</details>\nsecret`, 3, "unexpected text after details"],
+  ]) {
+    const result = deck(`<!-- sr:test -->\n${body}`);
+    assert.deepEqual(result.errors, [`sr/${path}:${line}: ${reason}`]);
+    assert.deepEqual(result.cards, []);
+  }
+});

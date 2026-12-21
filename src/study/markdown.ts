@@ -17,15 +17,18 @@ export type AuthoredCard = {
 };
 
 /** Hide code from structural matching without changing offsets or line numbers. */
-function scan(text: string) {
+function scan(text: string, unclosed?: (line: number) => void) {
   let fence = "";
+  let opening = 0;
   const anchors = new Set<string>();
 
-  return text.split(/\r?\n/).map((raw, index) => {
+  const lines = text.split(/\r?\n/).map((raw, index) => {
     const run = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
     const literal = Boolean(fence || run);
-    if (!fence && run) fence = run;
-    else if (fence && run?.startsWith(fence) && raw.trim() === run) fence = "";
+    if (!fence && run) {
+      fence = run;
+      opening = index + 1;
+    } else if (fence && run?.startsWith(fence) && raw.trim() === run) fence = "";
 
     const visible = literal ? " ".repeat(raw.length)
       : raw.replace(/(`+)(?!`).*?(?<!`)\1(?!`)/g, match => " ".repeat(match.length));
@@ -41,10 +44,12 @@ function scan(text: string) {
     }
     return { raw, visible, anchor, line: index + 1 };
   });
+  if (fence) unclosed?.(opening);
+  return lines;
 }
 
 /** Separate the outer question and answer from nested hints in reading order. */
-function question(raw: string, visible: string) {
+function question(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
   const stack: { summary: string; body: string }[] = [];
   const hints: string[] = [];
   let cursor = 0;
@@ -52,42 +57,63 @@ function question(raw: string, visible: string) {
   let prompt = "";
   let answer = "";
 
-  for (const tag of visible.matchAll(/<\/?(?:details|summary)>/g)) {
+  for (const tag of visible.matchAll(/<\/?(?:details|summary)\b[^>\n]*>?/gi)) {
     const current = stack.at(-1);
     const content = raw.slice(cursor, tag.index);
+    const malformed = "malformed details or summary";
+    if ((!current || !current.summary) && !summary && content.trim()) {
+      return fail(cursor, malformed);
+    }
     cursor = tag.index + tag[0].length;
     if (current && !summary) current.body += content;
 
     if (tag[0] === "<details>") {
+      if (summary || answer || stack.length >= 2 || (current && !current.summary)) {
+        return fail(tag.index, malformed);
+      }
       stack.push({ summary: "", body: "" });
     } else if (tag[0] === "<summary>") {
+      if (!current || summary || current.summary) return fail(tag.index, malformed);
       summary = true;
     } else if (tag[0] === "</summary>") {
-      if (current) current.summary = content.trim();
+      if (!current || !summary) return fail(tag.index, malformed);
+      current.summary = content.trim();
+      if (stack.length === 2 && current.summary !== "Hint") return fail(tag.index, "expected Hint summary");
+      if (!current.summary) return fail(tag.index, "empty question");
       summary = false;
-    } else if (current) {
+    } else if (tag[0] === "</details>" && current && current.summary && !summary) {
+      if (!current.body.trim()) return fail(tag.index, stack.length === 2 ? "empty hint" : "empty answer");
       stack.pop();
       if (stack.length) hints.push(current.body.trim());
       else {
         prompt = current.summary;
         answer = current.body.trim();
       }
-    }
+    } else return fail(tag.index, malformed);
   }
+  if (stack.length || !answer) return fail(0, "unclosed details or summary");
+  if (raw.slice(cursor).trim()) return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
   return { kind: "qa" as const, prompt, answer, hints };
 }
 
 /** Mask all blanks together and remove only their delimiters on reveal. */
-function cloze(raw: string, visible: string) {
+function cloze(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
+  const tag = visible.search(/<\/?(?:details|summary)\b/i);
+  if (tag !== -1) return fail(tag, "malformed details or summary");
   let prompt = "";
   let answer = "";
   let cursor = 0;
-  for (const blank of visible.matchAll(/==([\s\S]*?)==/g)) {
-    const prefix = raw.slice(cursor, blank.index);
-    cursor = blank.index + blank[0].length;
+  for (let start = visible.indexOf("=="); start !== -1; start = visible.indexOf("==", cursor)) {
+    const end = visible.indexOf("==", start + 2);
+    if (end === -1) return fail(start, "unmatched cloze delimiter");
+    const blank = raw.slice(start + 2, end);
+    if (!blank.trim()) return fail(start, "empty cloze blank");
+    const prefix = raw.slice(cursor, start);
+    cursor = end + 2;
     prompt += prefix + "[...]";
-    answer += prefix + raw.slice(blank.index + 2, cursor - 2);
+    answer += prefix + blank;
   }
+  if (!cursor) return fail(0, "missing cloze blank");
   const tail = raw.slice(cursor);
   return { kind: "cloze" as const, prompt: (prompt + tail).trim(), answer: (answer + tail).trim(), hints: [] };
 }
@@ -97,33 +123,53 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
   const cards: AuthoredCard[] = [];
   const errors: string[] = [];
   const warnings: string[] = [];
+  const slugs = new Map<string, string>();
 
   for (const [path, text] of files) {
     if (!path.startsWith("sr/") || !/\.md$/i.test(path)) continue;
     const note = path.slice(3);
     const url = `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`;
-    const anchors = new Set(scan(files.get(note) ?? "").map(line => line.anchor));
-    const lines = scan(text);
+    const original = files.get(note);
+    if (original === undefined || note.startsWith("sr/")) errors.push(`${path}:1: missing source note`);
+    const anchors = new Set(scan(original ?? "").map(line => line.anchor));
+    const lines = scan(text, line => errors.push(`${path}:${line}: unclosed code fence`));
     let source = url;
 
     for (let i = 0; i < lines.length;) {
       const { visible, anchor, line } = lines[i++];
       if (anchor !== undefined) {
-        if (!anchors.has(anchor)) warnings.push(`${path}:${line}: heading not found in source`);
+        if (original !== undefined && !anchors.has(anchor)) warnings.push(`${path}:${line}: heading not found in source`);
         source = `${url}#${anchor}`;
         continue;
       }
 
       const marker = /^\s*<!--\s*sr:([\w-]+)\s*-->\s*$/.exec(visible);
-      if (!marker) continue;
+      const location = `${path}:${line}`;
+      if (!marker) {
+        if (visible.trim()) errors.push(`${location}: missing or invalid slug marker`);
+        continue;
+      }
+      const slug = marker[1];
+      const first = slugs.get(slug);
+      if (first) errors.push(`${location}: duplicate slug; first declared at ${first}`);
+      else slugs.set(slug, location);
+
       const start = i;
       while (i < lines.length && lines[i].anchor === undefined && !/^\s*<!--\s*sr:/.test(lines[i].visible)) i++;
       const body = lines.slice(start, i);
       const raw = body.map(row => row.raw).join("\n");
       const syntax = body.map(row => row.visible).join("\n");
-      const parse = /^\s*<details>/.test(syntax) ? question : cloze;
-      cards.push({ slug: marker[1], source, ...parse(raw, syntax) });
+      if (!raw.trim()) {
+        errors.push(`${location}: missing card body`);
+        continue;
+      }
+      const parse = /^\s*<details>/.test(raw) ? question : cloze;
+      const fields = parse(raw, syntax, (offset, reason) => {
+        const number = line + raw.slice(0, offset).split("\n").length;
+        errors.push(`${path}:${number}: ${reason}`);
+      });
+      if (fields) cards.push({ slug, source, ...fields });
     }
   }
-  return { cards, errors, warnings };
+  return { cards: errors.length ? [] : cards, errors, warnings };
 }
