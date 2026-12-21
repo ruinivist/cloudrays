@@ -4,19 +4,8 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTestHarness, experimental_readRawConfig } from "wrangler";
+import { studyDatabase } from "../fixtures/study-db.mjs";
 import { dueCount, get_due_cards, record_fsrs_review } from "../src/study/review.ts";
-
-/** Open an isolated local database with the Worker's schema. */
-export async function studyDatabase(t) {
-  const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
-  const server = createTestHarness({ workers: [{ config }] });
-  t.after(() => server.close());
-  await server.listen();
-  const worker = server.getWorker();
-  await worker.applyD1Migrations("STUDY_DB");
-  return (await worker.getEnv()).STUDY_DB;
-}
 
 test("two clients agree on due ordering and cannot both rate a version", async t => {
   const db = await studyDatabase(t);
