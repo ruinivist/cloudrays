@@ -48,6 +48,18 @@ export class Repositories {
         repo UNINDEXED, path, content, revision UNINDEXED
       );
     `);
+
+    // Upgrade once. Keep ordinary notes readable until each full refresh succeeds.
+    const sql = storage.sql;
+    if (!sql.exec("SELECT name FROM sqlite_master WHERE name = 'pending_note_refresh'").toArray().length) {
+      storage.transactionSync(() => {
+        sql.exec(`
+          CREATE TABLE pending_note_refresh AS SELECT full_name FROM repos;
+          DELETE FROM notes WHERE path GLOB 'sr/*';
+          DELETE FROM note_blobs WHERE path GLOB 'sr/*';
+        `);
+      });
+    }
   }
 
   /** Return the last complete revision even when a later sync failed. */
@@ -86,6 +98,7 @@ export class Repositories {
       this.#storage.transactionSync(() => {
         sql.exec("DELETE FROM note_blobs WHERE repo = ?", repo);
         sql.exec("DELETE FROM notes WHERE repo = ?", repo);
+        sql.exec("DELETE FROM pending_note_refresh WHERE full_name = ?", repo);
         sql.exec("DELETE FROM repos WHERE full_name = ?", repo);
       });
       this.#imports.get(repo)?.abort();
@@ -109,10 +122,12 @@ export class Repositories {
     const discarded = `Discarded the import because ${repo} was removed.`;
     console.log({ event: "repo.import", action, registration, runId });
     try {
-      const { revision, notes } = await readSnapshot(repo, current?.revision ?? null, signal, token, () => {
+      const pending = sql.exec("SELECT 1 FROM pending_note_refresh WHERE full_name = ?", repo).toArray().length;
+      const previous = pending ? null : current?.revision ?? null;
+      const { revision, notes } = await readSnapshot(repo, previous, signal, token, () => {
         const rows = sql.exec<{ sha: string; content: string }>(`
           SELECT sha, content FROM note_blobs JOIN notes USING (repo, path)
-          WHERE repo = ? AND notes.revision = ?`, repo, current?.revision ?? null);
+          WHERE repo = ? AND notes.revision = ?`, repo, previous);
         return new Map(Array.from(rows, ({ sha, content }) => [sha, content]));
       });
       if (this.#imports.get(repo) !== controller) return discarded;
@@ -122,6 +137,7 @@ export class Repositories {
       const outcome = notes ? `Indexed ${notes.length} Markdown files.` : "Up to date.";
       this.#storage.transactionSync(() => {
         if (notes) {
+          if (pending) sql.exec("DELETE FROM pending_note_refresh WHERE full_name = ?", repo);
           if (current) {
             sql.exec("DELETE FROM note_blobs WHERE repo = ?", repo);
             sql.exec("DELETE FROM notes WHERE repo = ?", repo);

@@ -28,6 +28,10 @@ test("manual imports publish complete searchable snapshots without changing card
   await (await repoAgent(t)).checkMirror();
 });
 
+test("upgrade hides mirrors immediately and refreshes unchanged main once", { timeout: 15_000 }, async t => {
+  await (await repoAgent(t)).checkUpgrade();
+});
+
 test("removal fences an unfinished sync from a new registration", { timeout: 15_000 }, async (t) => {
   await (await repoAgent(t)).checkRace();
 });

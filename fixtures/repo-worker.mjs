@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
+import { Repositories } from "../src/repositories.ts";
 import { noteTools } from "../src/tools/notes.ts";
 import { enrollCards } from "../src/study/review.ts";
 export { default } from "../src/index.ts";
@@ -20,7 +21,7 @@ const repo = "ruinivist/notes";
 const main = "a".repeat(40);
 const next = "b".repeat(40);
 let revision = main;
-let files = { "one.md": "ordinary prose", "old.md": "obsolete" };
+let files = { "one.md": "ordinary prose", "old.md": "obsolete", "sr/one.md": "flashcard" };
 let blocked;
 let heldSignal;
 let failure;
@@ -100,6 +101,43 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(row.size, remaining);
   }
 
+  /** Neither lookup route may supply a mirror passage for practice. */
+  async checkSources() {
+    const { tools, sources } = noteTools(this.ctx.storage.sql);
+    assert.deepEqual(await tools.search_notes.execute({ query: "flashcard" }), []);
+    assert.deepEqual(await tools.read_note.execute({ repo, path: "sr/one.md" }), []);
+    assert.equal(sources.size, 0);
+    assert.equal((await tools.read_note.execute({ repo, path: "one.md" }))[0].text, "ordinary prose");
+    assert.equal(sources.size, 1);
+  }
+
+  /** Reopen pre-upgrade SQLite storage and retry an interrupted full refresh. */
+  async checkUpgrade() {
+    const sql = this.ctx.storage.sql;
+    assert.match(await this.repo("add", repo, "add"), /Indexed 2/);
+    sql.exec("DROP TABLE pending_note_refresh");
+    sql.exec("INSERT INTO notes VALUES (?, 'sr/one.md', 'flashcard', ?)", repo, main);
+    sql.exec("INSERT INTO note_blobs VALUES (?, 'sr/one.md', 'legacy')", repo);
+    new Repositories(this.ctx.storage);
+    await this.checkSources();
+    assert.equal(sql.exec("SELECT revision FROM repos").one().revision, main);
+    assert.deepEqual(sql.exec("SELECT path FROM note_blobs WHERE path = 'sr/one.md'").toArray(), []);
+
+    failure = true;
+    assert.match(await this.repo("sync", repo, "fail"), /Kept the previous snapshot/);
+    await this.checkSources();
+    failure = false;
+    downloaded.length = 0;
+    assert.match(await this.repo("sync", repo, "retry"), /Indexed 2/);
+    assert.deepEqual(downloaded, ["ordinary prose", "obsolete"]);
+    await this.checkSources();
+
+    new Repositories(this.ctx.storage);
+    const before = requests;
+    assert.match(await this.repo("sync", repo, "same"), /Up to date/);
+    assert.equal(requests - before, 1);
+  }
+
   /** Check allowlisting, manual refresh, failure recovery, and card isolation. */
   async checkMirror() {
     const sql = this.ctx.storage.sql;
@@ -113,6 +151,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await this.repo("list", "", "empty"), /No repositories/);
 
     assert.match(await this.repo("add", "Ruinivist/Notes", "add"), /Indexed 2/);
+    await this.checkSources();
     assert.match(await this.repo("list", "", "list"), /ruinivist\/notes/);
     assert.deepEqual(this.matches("ordinary"), [{ repo, path: "one.md", revision: main }]);
     assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, []);
@@ -175,6 +214,8 @@ export class StudyAgent extends ProductionAgent {
     // Removing one mirror must not clear a second repository's index.
     assert.match(await this.repo("add", "ruinivist/second", "second"), /Indexed 2/);
     assert.match(await this.repo("remove", repo, "remove"), /Removed/);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, enrolled);
+    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT * FROM reviews").first(), review);
     assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision }]);
     assert.deepEqual(sql.exec("SELECT * FROM notes WHERE repo = ?", repo).toArray(), []);
     assert.deepEqual(sql.exec("SELECT * FROM note_blobs WHERE repo = ?", repo).toArray(), []);

@@ -77,6 +77,17 @@ test("pins private Markdown by SHA and skips links, directories and oversized PD
   assert.ok(calls[2].options.body.includes(other.sha));
 });
 
+test("only root sr/ is excluded before budgeting and requesting blobs", async t => {
+  const paths = ["sub/sr/a.md", "SR/a.md", "sr-notes/a.md"];
+  const calls = fixture(t, graph(metadata), tree(
+    { ...file, path: "sr/sub/a.markdown", size: 10_000_000, sha: root },
+    ...paths.map(path => ({ ...file, path })),
+  ), graph({ f0: blob }));
+  const { notes } = await readSnapshot(repo, null, signal, token);
+  assert.deepEqual(notes.map(note => note.path), paths);
+  assert.ok(!calls[2].options.body.includes(root));
+});
+
 test("unchanged main skips tree, cache and downloads", async t => {
   const calls = fixture(t, graph(metadata));
   assert.deepEqual(await readSnapshot(repo, revision, signal, token, assert.fail), { revision, notes: null });

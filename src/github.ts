@@ -54,7 +54,7 @@ function markdownFiles(tree: unknown[]): File[] {
   for (const entry of tree) {
     const { path, type, mode, sha, size } = entry as File & { type: string; mode: string };
     if (typeof path !== "string") throw new GitHubError(invalid);
-    if (!/\.(md|markdown)$/i.test(path)) continue;
+    if (path.startsWith("sr/") || !/\.(md|markdown)$/i.test(path)) continue;
     if (type === "tree" || type === "commit" || mode === "120000") continue;
     if (type !== "blob" || !["100644", "100755"].includes(mode) ||
         typeof sha !== "string" || !oid.test(sha) || !Number.isSafeInteger(size) || size < 0 ||
