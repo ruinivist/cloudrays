@@ -118,7 +118,7 @@ const first = { question: "Who votes?", answer: "Private peers", source: 1, quot
 const second = { question: "Who wins?", answer: "The leader", source: 1, quote: "leader wins" };
 
 /** Retrieve a passage before emitting the supplied terminal call through the real adapter. */
-function propose(input, name = "study_set", previous, finish = "tool_calls", text = "peers vote; leader wins") {
+function propose(input, previous, finish = "tool_calls", text = "peers vote; leader wins") {
   let step = 0;
   const binding = {
     /** Use all 31 lookup rounds to exercise the restricted final tool list. */
@@ -126,7 +126,7 @@ function propose(input, name = "study_set", previous, finish = "tool_calls", tex
       const final = ++step === 32;
       const message = { role: "assistant", content: null, tool_calls: [{
         id: `call${step}`, type: "function", function: {
-          name: final ? name : "search_notes", arguments: JSON.stringify(final ? input : { query: "vote" }),
+          name: final ? "practice_question" : "search_notes", arguments: JSON.stringify(final ? input : { query: "vote" }),
         },
       }] };
       return Response.json({ choices: [{ index: 0, message, finish_reason: final ? finish : "tool_calls" }] });
@@ -139,36 +139,28 @@ function propose(input, name = "study_set", previous, finish = "tool_calls", tex
         registration: "r", text }] };
     },
   };
-  return generateStudyReply(binding, name === "study_set" ? "Remember voting long-term" : "Quiz me", "practice", sql, previous);
+  return generateStudyReply(binding, "Quiz me", "practice", sql, previous);
 }
 
-test("study sets preserve grounded items in order; practice and Next stay singular", async t => {
+test("practice and Next return one verified question each", async t => {
   const events = [];
   t.mock.method(console, "log", event => events.push(event));
   t.mock.method(console, "warn", event => events.push(event));
-  const items = [first, second];
-  const set = await propose({ items });
-  assert.deepEqual(set, items.map(({ question, answer, quote }) => ({ question, answer, quote,
-    url: `https://github.com/a/b/blob/${"a".repeat(40)}/note.md`, registration: "r", request: "Remember voting long-term" })));
-  assert.deepEqual(events.at(-1).tools, ["study_set"]);
-  const single = await propose(first, "practice_question");
-  assert.deepEqual(single, { ...set[0], request: "Quiz me" });
-  assert.equal((await propose(second, "practice_question", single)).question, second.question);
-  assert.equal(typeof await propose({ items }, "study_set", single), "string");
+  const single = await propose(first);
+  assert.deepEqual(single, { question: first.question, answer: first.answer, quote: first.quote,
+    url: `https://github.com/a/b/blob/${"a".repeat(40)}/note.md`, registration: "r", request: "Quiz me" });
+  assert.equal((await propose(second, single)).question, second.question);
+  assert.match(await propose(first, single), /couldn't verify/);
   assert.doesNotMatch(JSON.stringify(events), /Private peers|Who votes|peers vote|Remember voting/);
 });
 
-test("one invalid item or truncated output rejects the whole study set", async t => {
+test("invalid or truncated practice calls cannot activate a question", async t => {
   t.mock.method(console, "log", () => {});
-  const third = { ...second, question: "What do peers do?", answer: "Vote", quote: first.quote };
-  assert.equal((await propose({ items: [first, second, third] })).length, 3);
-  for (const items of [null, [first], [first, second, third, { ...first, question: "Fourth?" }],
-    [first, null], [first, { ...second, question: " WHO VOTES? " }], [first, { ...second, source: 2 }],
-    [first, { ...second, quote: "invented" }], [first, { ...second, answer: " " }],
-    [first, { ...second, answer: "x".repeat(801) }], [first, { ...second, url: "invented" }]]) {
-    assert.match(await propose({ items }), /couldn't verify/);
+  for (const input of [{ items: [first, second] }, { ...first, source: 2 }, { ...first, quote: "invented" },
+    { ...first, answer: " " }, { ...first, answer: "x".repeat(801) }, { ...first, url: "invented" }]) {
+    assert.match(await propose(input), /couldn't verify/);
   }
-  const rejected = await propose({ items: [first, second] }, "study_set", undefined, "length");
+  const rejected = await propose(first, undefined, "length");
   assert.match(rejected, /couldn't verify.*passage to review/);
   assert.match(rejected, /github\.com\/a\/b\/blob/);
   assert.doesNotMatch(rejected, /sync|Private peers/);
@@ -179,7 +171,7 @@ test("Instrumented KV accepts formatting and small wording differences but keeps
   const text = "- `measure_put_load()` returns the average PUT requests per second over the last five minutes.";
   const item = { question: "What does measure_put_load() return?", source: 1, answer: "Average PUT rate over five minutes." };
   /** Submit the generated quote against the Markdown the model actually read. */
-  const ask = quote => propose({ ...item, quote }, "practice_question", undefined, "tool_calls", text);
+  const ask = quote => propose({ ...item, quote }, undefined, "tool_calls", text);
 
   for (const quote of [
     "measure_put_load() returns the average PUT requests per second over the last five minutes.",

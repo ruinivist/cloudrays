@@ -6,7 +6,6 @@
  *                 controlled chat or AI tools -> captured REST posts
  *   mocked web search -> real monthly credit reservation -> bounded reply
  *   practice -> hidden reference -> feedback -> Next (no D1 review)
- *   set -> preview or temporary practice -> signed selection -> due cards
  *   test-only cards -> owner answer -> captured buttons -> D1 review
  *   independent daily job -> enrolled due count -> intercepted Discord DM
  *
@@ -19,7 +18,6 @@ import assert from "node:assert/strict";
 import { createEmptyCard, fsrs, Rating } from "ts-fsrs";
 import { memoryExporter } from "agents/observability";
 import worker, { StudyAgent as ProductionAgent } from "../src/index.ts";
-import { enrollCards } from "../src/study/review.ts";
 import { getStudyAgent } from "../src/study-agent-binding.ts";
 import { traceTurn } from "../src/tracing.ts";
 import { attempt } from "../src/turn.ts";
@@ -385,8 +383,9 @@ export class StudyAgent extends ProductionAgent {
     const grading = requests.at(-1);
     assert.match(JSON.stringify(grading.messages), /hidden reference.*majority votes.*a majority/);
     assert.ok(!grading.tools?.length);
-    assert.deepEqual(buttons[0].map(b => b.label), ["Remember this", "Next question"]);
+    assert.deepEqual(buttons[0].map(b => b.label), ["Next question"]);
     const id = buttons[0][0].custom_id.split(":")[1];
+    assert.match(await this.studyAction(channel, id, "remember", "retired"), /no longer active/);
     assert.match(await this.studyAction("other", id, "next", "wrong"), /no longer active/);
 
     // A concurrent click cannot start a second generation or reactivate an old question.
@@ -469,136 +468,19 @@ export class StudyAgent extends ProductionAgent {
     await this.sleepGateway("cleanup");
   }
 
-  /** Exercise delivered selections, stale buttons, and atomic enrollment against local D1. */
-  async checkEnrollment() {
+  /** Check the model contract and storage boundary for long-term requests. */
+  async checkTemporaryOnly() {
     const socket = await this.startSession();
-    const { requests, responses, search, ask, send } = this.practiceProvider(socket);
-    const sql = this.ctx.storage.sql;
-    const items = [ask("Who votes?").args, { ...ask("What wins?").args, answer: "A majority." }];
-    const proposal = { name: "study_set", args: { items } };
-    const request = "Help me remember Raft long-term.";
-    const url = `https://github.com/a/notes/blob/${"a".repeat(40)}/raft.md`;
-    /** Use the same signed-channel boundary as Discord's verified handler. */
-    const click = (id, action) => this.studyAction(channel, id, action, crypto.randomUUID());
-    /** Read persisted state, including schedules and versions. */
-    const cards = async () => (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY prompt").all()).results;
-
-    // Only a successfully delivered, still-allowed set can be confirmed.
-    const incomplete = { name: "study_set", args: { items: [items[0], { ...items[1], answer: "" }] } };
-    responses.push(search, incomplete, proposal, search, proposal);
-    const lost = await this.chat(request, "failed", channel);
-    assert.match(JSON.stringify(requests.at(-1).messages), /Item 2: Supply a reference answer/);
-    assert.match(lost.content, /2 questions/);
-    assert.match(await click(lost.practiceId, "all"), /no longer active/);
-    this.practiceDelivered(lost.practiceId, false);
-    assert.match(await click(lost.practiceId, "all"), /no longer active/);
-    const removed = await this.chat(request, "removed", channel);
-    this.practiceDelivered(removed.practiceId, true);
-    sql.exec("UPDATE repos SET registration = 'replacement'");
-    assert.match(await click(removed.practiceId, "all"), /no longer active/);
-    assert.deepEqual(await cards(), []);
-
-    // Public proposal, private preview, and Practice only reuse the original items.
-    responses.push(search, proposal);
-    const summary = await send(request);
-    assert.match(summary, /2 questions/);
-    assert.ok(summary.includes(url));
-    assert.doesNotMatch(summary, /hidden reference|Who votes/);
-    assert.deepEqual(buttons.at(-1).map(b => b.label), ["Add all", "Preview", "Practice only"]);
-    const id = buttons.at(-1)[0].custom_id.split(":")[1];
-    const calls = requests.length;
-    const preview = await click(id, "preview");
-    assert.ok(preview.content.includes(url));
-    assert.match(await this.gatewayStatus(), /Due cards: 0/);
-    assert.deepEqual(preview.embeds.map(e => e.description), items.map(i => `${i.question}\n\n**Reference answer**\n${i.answer}`));
-    assert.match((await this.study(channel, "empty")).content, /No cards are due/);
-    const first = await click(id, "practice");
-    assert.match(first.content, /Who votes/);
-    assert.doesNotMatch(first.content, /hidden reference/);
-    this.practiceDelivered(first.practiceId, false);
-    assert.match(await click(id, "all"), /no longer active/);
-    assert.deepEqual(await click(id, "practice"), first);
-    this.practiceDelivered(first.practiceId, true);
-    assert.match(await click(first.practiceId, "remember"), /no longer active/);
-    assert.equal(requests.length, calls);
-    responses.push("Feedback one.", "Feedback two.");
-    assert.match(await send("Peers."), /Feedback one/);
-    assert.match(await this.gatewayStatus(), /Due cards: 0/);
-    assert.deepEqual(await cards(), []);
-    assert.match(await click(first.practiceId, "remember"), /Added 1 card/);
-    assert.match(await this.gatewayStatus(), /Due cards: 1/);
-    assert.match(await click(first.practiceId, "remember"), /Already enrolled/);
-    const second = await click(first.practiceId, "next");
-    assert.match(second.content, /What wins/);
-
-    // Lose both activation attempts. Only a timed-out delivery can be reclaimed.
-    assert.match(await click(id, "practice"), /no longer active/);
-    now += 30_001;
-    assert.equal(this.canDeliverPractice(second.practiceId), false);
-    assert.deepEqual(await click(id, "practice"), second);
-    assert.match(await click(id, "all"), /no longer active/);
-    this.practiceDelivered(second.practiceId, true);
-    assert.match(await send("A majority."), /Feedback two/);
-    assert.equal(requests.length, calls + 2);
-    assert.match(await click(first.practiceId, "remember"), /no longer active/);
-
-    // Finishing without saving the last question retires every button for this set.
-    assert.match(await click(second.practiceId, "next"), /Set complete/);
-    assert.match(await click(second.practiceId, "remember"), /no longer active/);
-    assert.match(await click(id, "practice"), /no longer active/);
-    assert.equal((await cards()).length, 1);
-    const [saved] = await cards();
-    assert.deepEqual([saved.prompt, saved.answer, saved.source, saved.fsrs],
-      [items[0].question, items[0].answer, url, null]);
-    assert.ok(saved.due <= now);
+    const { requests, responses, send } = this.practiceProvider(socket);
+    await this.seed("untouched");
+    const before = await this.env.STUDY_DB.prepare("SELECT * FROM cards").all();
+    responses.push("I can only offer temporary practice.");
+    assert.equal(await send("Help me remember Raft long-term."), "I can only offer temporary practice.");
+    assert.match(JSON.stringify(requests[0].messages), /decline briefly without suggesting another workflow/);
+    assert.doesNotMatch(JSON.stringify(requests[0]), /study_set|authoring skill/i);
+    assert.equal(buttons.length, 0);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, before.results);
     assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-
-    // A later selection containing the same ID must not reset its rated schedule.
-    assert.match((await this.study(channel, "due")).content, /Who votes/);
-    await send("Peers.");
-    const [, cardId, version] = buttons.at(-1)[2].custom_id.split(":");
-    assert.match(await this.rateReview({ id: cardId, version: Number(version) }, "Good", "rate"), /Rated/);
-    const [rated] = await cards();
-    assert.ok(rated.fsrs && rated.due > now);
-    assert.equal(await enrollCards(this.env.STUDY_DB, [
-      { ...items[0], id: saved.id, url }, { ...items[1], id: "different", url },
-    ]), 1);
-    assert.deepEqual((await cards()).find(c => c.id === saved.id), rated);
-    assert.equal((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results.length, 1);
-
-    // A failed second insert rolls the first back. Retry uses exactly the previewed set.
-    responses.push(search, proposal);
-    const bulk = await this.chat(request, "bulk", channel);
-    this.practiceDelivered(bulk.practiceId, true);
-    const before = await cards();
-    const beforeCalls = requests.length;
-    assert.deepEqual((await click(bulk.practiceId, "preview")).embeds, preview.embeds);
-    assert.match(await this.studyAction("wrong", bulk.practiceId, "all", "wrong"), /no longer active/);
-    await this.env.STUDY_DB.prepare(`CREATE TRIGGER fail_enroll BEFORE INSERT ON cards WHEN NEW.prompt = 'What wins?'
-      BEGIN SELECT RAISE(ABORT, 'rollback enrollment'); END`).run();
-    await assert.rejects(click(bulk.practiceId, "all"), /rollback enrollment/);
-    await this.env.STUDY_DB.prepare("DROP TRIGGER fail_enroll").run();
-    assert.deepEqual(await cards(), before);
-    assert.match(await click(bulk.practiceId, "all"), /Added 2 cards/);
-    assert.match(await click(bulk.practiceId, "all"), /no longer active/);
-    assert.equal(requests.length, beforeCalls);
-    assert.deepEqual((await cards()).filter(c => !before.some(old => old.id === c.id)).map(c => [c.prompt, c.answer, c.source]),
-      items.toReversed().map(i => [i.question, i.answer, url]));
-    await this.sleepGateway("close");
-    assert.match(await click(bulk.practiceId, "all"), /no longer active/);
-    assert.equal((await cards()).length, 4);
-
-    // An independent practice question uses the same confirmation boundary.
-    const fresh = await this.startSession();
-    responses.push(search, ask("Standalone?"), "Good effort.");
-    fresh.message("study", "Quiz me");
-    await Promise.all(this.turns);
-    fresh.message("study", "My answer");
-    await Promise.all(this.turns);
-    const singleId = buttons.at(-1)[0].custom_id.split(":")[1];
-    assert.equal((await cards()).length, 4);
-    assert.match(await click(singleId, "remember"), /Added 1 card/);
-    assert.equal((await cards()).find(c => c.id === singleId).prompt, "Standalone?");
     await this.sleepGateway("cleanup");
   }
 

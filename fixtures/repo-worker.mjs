@@ -14,7 +14,6 @@ import { createHash } from "node:crypto";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
 import { Repositories } from "../src/repositories.ts";
 import { noteTools } from "../src/tools/notes.ts";
-import { enrollCards } from "../src/study/review.ts";
 export { default } from "../src/index.ts";
 
 const repo = "ruinivist/notes";
@@ -169,10 +168,11 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(requests - before, 1);
 
     // Neither a push nor a partial fetch publishes edits or deletes a note.
-    const selected = ["one.md", "old.md"].map(path => ({
-      id: path, url: `https://github.com/${repo}/blob/${main}/${path}`, question: `Recall ${path}?`, answer: "Original",
-    }));
-    assert.equal(await enrollCards(this.env.STUDY_DB, selected), 2);
+    for (const path of ["one.md", "old.md"]) {
+      await this.env.STUDY_DB.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due)
+        VALUES (?1, ?2, ?1, ?3, 'Recall?', 'Original', 0)`)
+        .bind(path, repo, `https://github.com/${repo}/blob/${main}/${path}`).run();
+    }
     assert.match(await this.rateReview({ id: "old.md", version: 1 }, "Good", "rate"), /Rated/);
     const enrolled = (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results;
     const review = await this.env.STUDY_DB.prepare("SELECT * FROM reviews").first();

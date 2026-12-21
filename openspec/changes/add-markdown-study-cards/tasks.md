@@ -28,7 +28,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 ## 5. Discord
 
 - [x] 5.1 `fix: exclude study mirrors from notes` — Filter mirrors from new and existing indexes, including unchanged revisions. Verify search, direct reads and practice exclude mirrors and repository commands leave D1 untouched.
-- [ ] 5.2 `refactor: remove discord card enrollment` — Retire save tools, prompts and controls. Verify temporary practice and feedback still work and old buttons cannot enroll cards or refer users to the skill.
+- [x] 5.2 `refactor: remove discord card enrollment` — Retire save tools, prompts and controls. Verify temporary practice and feedback still work and old buttons cannot enroll cards or refer users to the skill.
 - [ ] 5.3 `feat: review shared cards in discord` — Connect prompts and reminders to shared review operations. Test sequential hints, exhaustion, cloze feedback, session closure, stale versions, status counts and reminder eligibility.
 
 ## 6. Completion

@@ -32,7 +32,7 @@
  * commands except /sleep wake the signed DM. /chat and /study bind their
  * replies to the lease; management commands also work offline. Study controls
  * use the signed channel and opaque ID, never a model-supplied answer.
- * Only owner clicks on Remember this or Add all can request enrollment.
+ * Temporary practice accepts only Next after feedback.
  * Confirm private question delivery before routing any answers. Only the
  * Start studying button wakes chat, through the same route as /study.
  * ctx.waitUntil() keeps the command running while StudyAgent handles it.
@@ -86,22 +86,17 @@ const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
 const signatureWindowMs = 300_000;
-const studyLabels = {
-  remember: "Remember this", next: "Next question", all: "Add all", preview: "Preview", practice: "Practice only",
-} as const;
-export type StudyAction = keyof typeof studyLabels;
+export type StudyAction = "next";
 type StudyClick = { studyAction: StudyAction; id: string };
-type Preview = { content: string; previewId: string; embeds: { title: string; description: string }[] };
 
-/** Both private slash responses and DM messages use identical opaque controls. */
-function studyButtons(id: string, proposal: boolean) {
-  const actions: StudyAction[] = proposal ? ["all", "preview", "practice"] : ["remember", "next"];
+/** Offer another temporary question after feedback. */
+function studyButtons(id: string) {
   return [{
     type: MessageComponentTypes.ACTION_ROW,
-    components: actions.map(action => ({
+    components: [{
       type: MessageComponentTypes.BUTTON, style: ButtonStyleTypes.PRIMARY,
-      label: studyLabels[action], custom_id: `practice:${id}:${action}`,
-    })),
+      label: "Next question", custom_id: `practice:${id}:next`,
+    }],
   }];
 }
 
@@ -156,8 +151,8 @@ function buttonClick(data: Interaction["data"]) {
   const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?::([1-9][0-9]*))?:([A-Za-z]+)$/.exec(data.custom_id);
   if (!match) return;
   if (match[1] === "practice") {
-    if (match[3] || !Object.hasOwn(studyLabels, match[4])) return;
-    return { studyAction: match[4] as StudyAction, id: match[2] };
+    if (match[3] || match[4] !== "next") return;
+    return { studyAction: "next" as const, id: match[2] };
   }
 
   const label = ratings.find((rating) => rating === match[4]);
@@ -215,7 +210,6 @@ function message(content: string) {
 /** Update the original deferred reply, with at most one retry within the deadline. */
 async function editReply(
   applicationId: string, token: string, content: string, deadline: number, current?: () => Promise<boolean>,
-  extra?: { components: ReturnType<typeof studyButtons> } | { embeds: Preview["embeds"] },
 ) {
   const url = `https://discord.com/api/v10/webhooks/${applicationId}/${encodeURIComponent(token)}/messages/@original`;
 
@@ -226,7 +220,7 @@ async function editReply(
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(Math.min(4_000, Math.max(1, deadline - Date.now()))),
-      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless, ...extra }),
+      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless }),
     });
 
     await reply.body?.cancel();
@@ -250,9 +244,9 @@ async function editReply(
 /** Post in the session channel; retry one short 429 only while that lease is current. */
 export async function postChannelReply(
   channelId: string, token: string, content: string, isCurrent: () => boolean, card?: CardRef,
-  controls?: { id: string; proposal: boolean },
+  nextId?: string,
 ) {
-  const components = controls ? studyButtons(controls.id, controls.proposal) : card ? [{
+  const components = nextId ? studyButtons(nextId) : card ? [{
     type: MessageComponentTypes.ACTION_ROW,
     components: ratings.map((label) => ({
       type: MessageComponentTypes.BUTTON,
@@ -399,7 +393,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   ctx.waitUntil(commandTurn(runId, started, async turn => {
     // A practice question stays inert until the private follow-up succeeds.
     let reply: string | { content: string; sessionId: string } |
-      { content: string; sessionId: string; practiceId: string; proposal?: boolean } | Preview;
+      { content: string; sessionId: string; practiceId: string };
     let agent: ReturnType<typeof getStudyAgent>;
 
     /** Time each call separately, including lease checks and post-delivery acknowledgements. */
@@ -472,18 +466,14 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       let status;
       if (typeof reply === "string") {
         status = await editReply(application_id, token, reply, deadline);
-      } else if ("sessionId" in reply && !("practiceId" in reply)) {
+      } else if (!("practiceId" in reply)) {
         const { content, sessionId } = reply;
         status = await editReply(application_id, token, content, deadline,
           () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)));
       } else {
-        const result = reply;
-        const preview = "previewId" in result;
-        const id = preview ? result.previewId : result.practiceId;
-        const extra = preview ? { embeds: result.embeds } :
-          result.proposal ? { components: studyButtons(id, true) } : undefined;
+        const id = reply.practiceId;
         status = await editReply(application_id, token, reply.content, deadline,
-          () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id, preview)), extra);
+          () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id)));
       }
       sent = status !== null && status >= 200 && status < 300;
       turn.outcome = status === null ? "suppressed" : sent ? "delivered" : "failed";

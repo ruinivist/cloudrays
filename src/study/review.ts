@@ -1,7 +1,7 @@
 /*
  * D1 study storage and FSRS scheduling.
  *
- *   confirmed candidates -> insert missing IDs together -> due, never rated
+ *   approved Git snapshot -> published cards -> due, never rated
  *   due card -> session question -> answer -> card ID + version
  *                                                   |
  *                                 signed owner rating (once)
@@ -29,18 +29,6 @@ export async function dueCount(db: D1Database) {
   const row = await db.prepare("SELECT count(*) AS count FROM cards WHERE suspended = 0 AND due <= ?")
     .bind(Date.now()).first<{ count: number }>();
   return row!.count;
-}
-
-/** Enroll a selection atomically without resetting existing schedules. */
-export async function enrollCards(db: D1Database, items: { id: string; url: string; question: string; answer: string }[]) {
-  if (!items.length) return 0;
-  const due = Date.now();
-  const insert = db.prepare(`
-    INSERT INTO cards (id, source, prompt, answer, due, repository, slug) VALUES (?1, ?2, ?3, ?4, ?5, 'discord', ?1)
-    ON CONFLICT(id) DO NOTHING
-  `);
-  const results = await db.batch(items.map(item => insert.bind(item.id, item.url, item.question, item.answer, due)));
-  return results.reduce((total, result) => total + result.meta.changes, 0);
 }
 
 /** Read the oldest due card without changing its schedule or version. */

@@ -87,7 +87,7 @@ Repeat `/study` to see an unanswered question again. Closing the session discard
 
 Reminders are off by default. Allow direct messages from the bot and use `/schedule set time:19:00 timezone:Asia/Kolkata` to enable or change the daily check. Use a 24-hour time and a named time zone. `/schedule show` displays the setting. `/schedule off` stops future checks without changing your cards or closing chat.
 
-If enrolled cards are due, the bot DMs you the count and a **Start studying** button. Otherwise it stays silent. The button works like `/study`: it wakes chat and checks what's due when you click. Sending the reminder itself doesn't wake chat or use AI.
+If active cards are due, the bot DMs you the count and a **Start studying** button. Otherwise it stays silent. The button works like `/study`: it wakes chat and checks what's due when you click. Sending the reminder itself doesn't wake chat or use AI.
 
 Changing the time after a check takes effect the next local day, even if nothing was due. A new Discord owner must opt in separately. `/status` shows the current due count, next reminder check and next scheduled job.
 
@@ -95,21 +95,11 @@ Changing the time after a check takes effect the next local day, even if nothing
 
 ## Temporary practice
 
-Ask `/chat` or write in an open DM session: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Reply to get AI feedback. Use **Remember this** to enroll that question or **Next question** to continue.
+Ask `/chat` or write in an open DM session: “Quiz me on Raft leader election. Difficult, short answers.” Cloudrays retrieves your notes and asks one question with a link to the imported revision. Reply to get AI feedback. Use **Next question** to continue. Discord cannot save practice questions.
 
-Quiz questions and study sets use passages from the current turn. Quote checks ignore formatting, case and whitespace. For quotes with at least five distinct words, a single note line containing 80% of those words also qualifies. The bot uses the original note text for grading. It sends validation errors back to the model within the same turn. If it cannot verify a question, it shows a cited excerpt when available.
+Quiz questions use passages from the current turn. Quote checks ignore formatting, case and whitespace. For quotes with at least five distinct words, a single note line containing 80% of those words also qualifies. The bot uses the original note text for grading. It sends validation errors back to the model within the same turn. If it cannot verify a question, it shows a cited excerpt when available.
 
 Practice never changes the review schedule. Sleeping or letting the session expire discards the question. If `/study` selects a due card, it replaces practice and your next message answers the scheduled review instead.
-
-## Study sets
-
-Ask “Help me remember Raft leader election long-term.” Cloudrays proposes two or three questions and lists the sources. Nothing is saved until you confirm.
-
-- **Preview** privately shows the exact questions, answers and sources. Use the buttons on the original proposal to choose what happens next.
-- **Add all** enrolls the whole proposed set in one transaction. It does not record a rating.
-- **Practice only** disables bulk enrollment and asks those questions in order. Use **Remember this** after feedback to keep an individual question.
-
-Only the current selection is active. A new practice question or set replaces the old selection. Repeated clicks do not enroll the same candidate twice.
 
 ## GitHub notes
 
@@ -144,7 +134,7 @@ The bot accepts up to eight repositories so `/status` fits in one message. An un
 
 ## Web search and reading links
 
-Ask “Search the web for recent changes to QUIC” or “Compare https://www.rfc-editor.org/rfc/rfc9000.html with my networking notes.” No extra Discord command is needed. Numbered links identify the sources consulted. Only GitHub notes can ground practice questions and study sets.
+Ask “Search the web for recent changes to QUIC” or “Compare https://www.rfc-editor.org/rfc/rfc9000.html with my networking notes.” No extra Discord command is needed. Numbered links identify the sources consulted. Only GitHub notes can ground practice questions.
 
 For search, use a [Tavily Free](https://docs.tavily.com/documentation/api-credits) account with **no payment method or pay-as-you-go**. Set `TAVILY_API_KEY` with `npx wrangler secret put TAVILY_API_KEY`. Reading a link does not require Tavily.
 

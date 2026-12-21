@@ -14,7 +14,7 @@ import { otlpTracing, type OTLPSink, type OTLPTraceRequest } from "agents/observ
 import { cloudflareTelemetry } from "agents/observability/ai";
 import { turns, type Turn } from "./turn.ts";
 
-const tools = new Set(["list_repos", "list_notes", "search_notes", "read_note", "web_search", "fetch_url", "practice_question", "study_set"]);
+const tools = new Set(["list_repos", "list_notes", "search_notes", "read_note", "web_search", "fetch_url", "practice_question"]);
 const metadata = new Set(["gen_ai.operation.name", "gen_ai.agent.name", "gen_ai.conversation.id",
   "gen_ai.request.model", "gen_ai.provider.name", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens",
   "gen_ai.usage.reasoning.output_tokens", "cloudrays.path"]);
