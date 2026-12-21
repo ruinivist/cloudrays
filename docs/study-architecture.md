@@ -1,6 +1,6 @@
 # Study architecture
 
-Discord and the [portable authoring skill](study-setup.md) use `src/study/`. The local browser client is planned separately.
+Discord, the local browser Worker and the [portable authoring skill](study-setup.md) use `src/study/`.
 
 ## One library, three entry points
 
@@ -50,6 +50,10 @@ A Git commit identifies a snapshot. A slug survives edits and file moves. A vers
 Discord's `/repo` commands maintain a separate search index in Durable Object SQLite. A note refresh cannot publish or retire a card. Publishing works even when the notes repository has never been registered in Discord.
 
 ## Reviewing a card
+
+Discord selects globally. The browser starts at All cards (`""`) and can narrow selection to `owner/repo`, a folder or a note. Folder scopes are encoded GitHub `blob/main` URL prefixes ending in `/`, matched literally so `db/` excludes `db-tools/`. Note scopes match the exact URL without a heading fragment. Both require the exact repository. Display labels decode each segment once, omit the final `.md` and include owners for duplicate repository names.
+
+`readQueue` batches active note counts and selection at one cutoff. Both clients select by earliest due time, then card ID. An active note with nothing due stays in the tree. If publication removes a selected path, the browser must request All cards again rather than treating the missing scope as complete.
 
 Both clients request the next card from the same library. New cards enter the due queue immediately. Counts, selection and rating exclude suspended cards. Revealing hints or answers changes only the client session.
 

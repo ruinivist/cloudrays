@@ -2,7 +2,35 @@
 
 Git owns the words. D1 owns the schedule. Discord reviews published cards;
 its note index is independent. The [architecture guide](study-architecture.md)
-shows where changes belong. A browser client is not included.
+shows where changes belong.
+
+## Review in a local browser
+
+**Ratings change the live Discord schedule.** Check that `wrangler.study.jsonc`
+targets the same `cloudrays-study` database as `wrangler.jsonc`. From Cloudrays
+with Node 24.2 or newer and a Cloudflare account with D1 access, run:
+
+```sh
+npm ci
+npx wrangler login
+npm run study
+```
+
+Open **http://127.0.0.1:8787/**, not `localhost`. Wrangler authenticates the
+Worker's remote binding. No notes checkout, browser token or deployment is
+needed. Markdown, math and fonts are served locally. Use a trusted machine:
+local processes can access the service. Stop it with Ctrl+C when done.
+
+Start on All cards or select a repository, folder or note. Arrows only expand
+and collapse branches. Recall privately, then click **Show answer** or press
+Space on the prompt. Click **Again**, **Hard**, **Good** or **Easy**, or press
+1, 2, 3 or 4 respectively. Only rating writes to D1.
+
+The queue refreshes on selection and after a rating. If another client or
+publication changed the card, the app explains the conflict and refreshes.
+If the save could not be confirmed, use **Reload** to check the queue rather
+than submitting again. Reload only reads, including when the rating succeeded
+but the next prompt failed to load.
 
 ## Install the portable skill
 

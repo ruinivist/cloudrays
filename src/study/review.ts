@@ -31,13 +31,38 @@ export async function dueCount(db: D1Database) {
   return row!.count;
 }
 
+export const noteSource = "substr(source, 1, instr(source || '#', '#') - 1)";
+export type QuestionRow = Omit<Question, "hints"> & { hints: string };
+
+/** Prepare the same ordered selection for standalone reads and queue batches. */
+export function dueQuestion(db: D1Database, cutoff: number, scope = "") {
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/main\//.exec(scope);
+  const bindings: (string | number)[] = [cutoff];
+  let filter = "";
+  if (scope) {
+    filter = "AND repository = ?2";
+    bindings.push(match ? match[1] : scope);
+    if (match) {
+      filter += scope.endsWith("/") ? ` AND instr(${noteSource}, ?3) = 1` : ` AND ${noteSource} = ?3`;
+      bindings.push(scope);
+    }
+  }
+
+  return db.prepare(`
+    SELECT id, version, prompt, answer, source, kind, hints FROM cards
+    WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
+  `).bind(...bindings);
+}
+
+/** Restore the ordered hints stored as JSON. */
+export function question(row: QuestionRow): Question {
+  return { ...row, hints: JSON.parse(row.hints) };
+}
+
 /** Read the oldest due card without changing its schedule or version. */
 export async function get_due_cards(db: D1Database): Promise<Question | null> {
-  const row = await db.prepare(`
-    SELECT id, version, prompt, answer, source, kind, hints FROM cards
-    WHERE suspended = 0 AND due <= ? ORDER BY due, id LIMIT 1
-  `).bind(Date.now()).first<Omit<Question, "hints"> & { hints: string }>();
-  return row && { ...row, hints: JSON.parse(row.hints) };
+  const row = await dueQuestion(db, Date.now()).first<QuestionRow>();
+  return row && question(row);
 }
 
 /** Revalidate a session prompt after another client may have edited or rated it. */

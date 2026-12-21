@@ -1,0 +1,80 @@
+/* Study layout: navigation | review column.
+   Scroll panes independently so long answers don't move the tree. */
+:root {
+  color-scheme: light dark;
+  font: 100%/1.65 "JetBrains Mono", ui-monospace, monospace;
+  --line: color-mix(in srgb, CanvasText 18%, Canvas);
+  --tint: color-mix(in srgb, CanvasText 8%, Canvas);
+}
+
+body {
+  margin: 0;
+  display: grid;
+  grid-template-columns: clamp(14rem, 23vw, 21rem) 1fr;
+  height: 100dvh;
+}
+
+nav, main { overflow: auto; }
+nav {
+  border-right: 1px solid var(--line);
+  padding: 1.5rem .75rem;
+  font-size: .875rem;
+}
+
+fieldset, nav ul {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  list-style: none;
+}
+
+nav ul ul { padding-left: 1rem; }
+nav li > div, header { display: flex; align-items: baseline; }
+#tree > ul > li > ul { padding: 1rem 0 0; }
+button {
+  font: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: .4rem;
+  padding: .45rem 1rem;
+  cursor: pointer;
+}
+
+button:disabled { cursor: wait; }
+button:enabled:hover, [aria-current] { background: var(--tint); }
+:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+nav button { border: none; padding: .35rem; }
+nav button[aria-expanded] { flex: 0 0 1.6rem; }
+.scope {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+li li .scope:only-child { margin-left: 1.6rem; }
+.zero, header { color: color-mix(in srgb, CanvasText 65%, Canvas); }
+section {
+  max-width: 68ch;
+  margin: auto;
+  padding: 2rem clamp(1rem, 5vw, 5rem);
+  overflow-wrap: anywhere;
+}
+
+header { justify-content: space-between; gap: 1rem; font-size: .875rem; }
+#due { white-space: nowrap; }
+#status:not(:empty), article { margin-top: 3rem; }
+#answer { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+pre, .katex-display, table { overflow-x: auto; }
+table { display: block; }
+pre { background: var(--tint); padding: 1rem; }
+footer { text-align: center; margin-top: 2rem; }
+#ratings:not([hidden]) { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
+
+@media (max-width: 42rem) {
+  body { grid-template-columns: 1fr; grid-template-rows: 30dvh 1fr; }
+  nav { border-right: none; border-bottom: 1px solid var(--line); padding: .75rem; }
+}

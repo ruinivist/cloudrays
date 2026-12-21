@@ -4,6 +4,8 @@
   "type": "module",
   "engines": { "node": ">=24.0.0" },
   "scripts": {
+    "prestudy": "mkdir -p browser/vendor && cp node_modules/markdown-it/dist/browser/markdown-it.umd.min.js browser/vendor/markdown-it.min.js && cp -R node_modules/katex/dist/katex.min.* node_modules/katex/dist/fonts browser/vendor/",
+    "study": "echo 'Ratings write to live cloudrays-study D1.' && X_LOCAL_EXPLORER=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.study.jsonc --ip 127.0.0.1 --port 8787",
     "build": "wrangler deploy --dry-run",
     "build:skill": "node scripts/build-skill.mjs",
     "check": "wrangler types && tsc --noEmit",
@@ -15,6 +17,8 @@
     "agents": "0.37.1",
     "ai": "7.1.15",
     "discord-interactions": "4.4.0",
+    "katex": "0.19.1",
+    "markdown-it": "15.2.0",
     "ts-fsrs": "6.0.1"
   },
   "devDependencies": {

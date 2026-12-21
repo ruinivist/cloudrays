@@ -1,0 +1,17 @@
+/*
+ * npm run study -> loopback Worker -> authenticated remote D1
+ * Keep assets behind the Worker checks. Never deploy this local entry point.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cloudrays-local-study",
+  "main": "src/local-study.ts",
+  "compatibility_date": "2026-12-02",
+  "assets": { "directory": "./browser", "binding": "ASSETS", "run_worker_first": true },
+  "d1_databases": [{
+    "binding": "STUDY_DB",
+    "database_name": "cloudrays-study",
+    "database_id": "e768ae1f-87d1-41c5-9e14-7685fae172b0",
+    "remote": true
+  }]
+}

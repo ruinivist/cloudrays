@@ -1,6 +1,6 @@
 # Cloudrays
 
-A personal study assistant that works only in your direct messages with the Discord bot. Runs on Cloudflare Workers Free.
+A personal study assistant for Discord DMs and [local browser review](docs/study-setup.md#review-in-a-local-browser). Both clients share one Cloudflare D1 schedule.
 
 ## Review map
 

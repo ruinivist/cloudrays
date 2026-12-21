@@ -47,6 +47,9 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
 
   // Real HTTP ingress with an untouched and then altered signed body.
   assert.equal((await server.fetch("/")).status, 404);
+  for (const route of ["/api/queue", "/api/rate"]) {
+    assert.equal((await server.fetch(route, { method: "POST" })).status, 404);
+  }
   const body = '{"type":1,"test":"café"}';
   const timestamp = String(Math.floor(Date.now() / 1000));
   const bytes = new TextEncoder().encode(timestamp + body);

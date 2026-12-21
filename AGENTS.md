@@ -7,8 +7,8 @@ use the current specs for expected behavior.
 ## Where changes belong
 
 - Keep Discord signature and owner checks in `src/discord.ts`. The `StudyAgent`
-  in `src/index.ts` manages DM sessions and presents questions. The browser
-  client is planned separately.
+  in `src/index.ts` manages DM sessions and presents questions. Keep `browser/`
+  and its loopback Worker `src/local-study.ts` out of the deployed Worker.
 - Keep card parsing, publication, selection, FSRS scheduling and study SQL in
   `src/study/`. Only a current rating may advance the schedule and record a
   review. Commit both together. See [study architecture](docs/study-architecture.md)
