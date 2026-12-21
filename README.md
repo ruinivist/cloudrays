@@ -81,7 +81,7 @@ Ordinary DMs and `/chat` share the full conversation from the start of the open 
 
 Repeat `/study` to see an unanswered question again. Closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, even if the same card appears again. Buttons carry the card ID and version. The first rating advances that version, invalidating every other button for it.
 
-`src/tools/study.ts` stores cards and reviews in D1 and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
+`src/study/review.ts` stores cards and reviews in D1 and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
 
 ## Daily reminders
 

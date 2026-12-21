@@ -59,7 +59,7 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { traceTurn } from "./tracing";
 import type { Turn } from "./turn";
-import { type CardRef, type ReviewRating, enrollCards, get_due_cards, dueCount, record_fsrs_review, type Question } from "./tools/study";
+import { type CardRef, type ReviewRating, enrollCards, get_due_cards, dueCount, record_fsrs_review, type Question } from "./study/review";
 
 type StudyEnv = Env & {
   DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;

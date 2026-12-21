@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { createEmptyCard, fsrs, Rating } from "ts-fsrs";
 import { memoryExporter } from "agents/observability";
 import worker, { StudyAgent as ProductionAgent } from "../src/index.ts";
-import { enrollCards } from "../src/tools/study.ts";
+import { enrollCards } from "../src/study/review.ts";
 import { getStudyAgent } from "../src/study-agent-binding.ts";
 import { traceTurn } from "../src/tracing.ts";
 import { attempt } from "../src/turn.ts";

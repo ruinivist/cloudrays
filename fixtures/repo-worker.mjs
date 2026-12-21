@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { StudyAgent as ProductionAgent } from "../src/index.ts";
 import { noteTools } from "../src/tools/notes.ts";
-import { enrollCards } from "../src/tools/study.ts";
+import { enrollCards } from "../src/study/review.ts";
 export { default } from "../src/index.ts";
 
 const repo = "ruinivist/notes";

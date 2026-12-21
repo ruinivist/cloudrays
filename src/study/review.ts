@@ -21,7 +21,7 @@ export const ratings = ["Again", "Hard", "Good", "Easy"] as const;
 export type ReviewRating = typeof ratings[number];
 export type CardRef = { id: string; version: number };
 
-export type Question = CardRef & { prompt: string; answer: string };
+export type Question = CardRef & { prompt: string; answer: string; source: string };
 const scheduler = fsrs();
 
 /** Count due cards without loading their contents. */
@@ -46,7 +46,7 @@ export async function enrollCards(db: D1Database, items: { id: string; url: stri
 /** Read the oldest due card without changing its schedule or version. */
 export function get_due_cards(db: D1Database) {
   return db.prepare(`
-    SELECT id, version, prompt, answer FROM cards WHERE due <= ? ORDER BY due, id LIMIT 1
+    SELECT id, version, prompt, answer, source FROM cards WHERE due <= ? ORDER BY due, id LIMIT 1
   `).bind(Date.now()).first<Question>();
 }
 

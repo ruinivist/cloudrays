@@ -49,7 +49,7 @@ import {
   MessageComponentTypes,
   verifyKey,
 } from "discord-interactions";
-import { ratings, type CardRef, type ReviewRating } from "./tools/study.ts";
+import { ratings, type CardRef, type ReviewRating } from "./study/review.ts";
 import { getStudyAgent } from "./study-agent-binding.ts";
 import { attempt, localCommand } from "./turn.ts";
 
