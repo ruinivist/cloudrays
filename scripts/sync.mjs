@@ -21,15 +21,16 @@ export function snapshot(cwd) {
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin);
   if (!match) throw new Error("Expected a GitHub owner/repository origin");
   const repository = match[1].toLowerCase();
-  git("fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/main");
-  const sha = decode(git("rev-parse", "--verify", "FETCH_HEAD^{commit}")).trim();
+  // FETCH_HEAD is shared with unrelated fetches. Pin the advertised main instead.
+  const sha = decode(git("ls-remote", "--exit-code", "origin", "refs/heads/main")).split("\t")[0];
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid pushed revision");
+  git("fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "origin", sha);
   if (decode(git("rev-parse", "HEAD")).trim() !== sha || git("status", "--porcelain", "--untracked-files=all").length) {
     console.warn("Local checkout differs from pushed main; local changes are excluded.");
   }
 
   const tree = new Map();
-  for (const entry of decode(git("ls-tree", "-rz", sha)).split("\0")) {
+  for (const entry of decode(git("ls-tree", "--full-tree", "-rz", sha)).split("\0")) {
     if (!entry) continue;
     const [header, ...parts] = entry.split("\t");
     const path = parts.join("\t");

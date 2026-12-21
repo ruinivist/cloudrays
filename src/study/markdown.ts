@@ -30,11 +30,24 @@ function scan(text: string, unclosed?: (line: number) => void) {
       opening = index + 1;
     } else if (fence && run?.startsWith(fence) && raw.trim() === run) fence = "";
 
-    const visible = literal ? " ".repeat(raw.length)
-      : raw.replace(/(`+)(?!`).*?(?<!`)\1(?!`)/g, match => " ".repeat(match.length));
+    return { raw, literal, line: index + 1 };
+  });
+  if (fence) unclosed?.(opening);
+
+  // Code spans may cross lines but not fenced blocks or paragraph breaks.
+  const visible = lines.map(row => row.literal ? " ".repeat(row.raw.length) : row.raw);
+  for (let i = 0; i < lines.length;) {
+    if (lines[i].literal || !visible[i].trim()) { i++; continue; }
+    const start = i++;
+    while (i < lines.length && !lines[i].literal && visible[i].trim()) i++;
+    const masked = visible.slice(start, i).join("\n")
+      .replace(/(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, match => match.replace(/[^\n]/g, " "));
+    masked.split("\n").forEach((line, n) => { visible[start + n] = line; });
+  }
+  return lines.map(({ raw, line }, index) => {
     const heading = /^ {0,3}#{1,6}[ \t]+(.+)/.exec(raw);
     let anchor;
-    if (!literal && heading) {
+    if (heading && visible[index].trimStart().startsWith("#")) {
       const base = heading[1].trim().toLowerCase()
         .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
         .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").trim().replaceAll(" ", "-");
@@ -42,10 +55,8 @@ function scan(text: string, unclosed?: (line: number) => void) {
       for (let n = 1; anchors.has(anchor); n++) anchor = `${base}-${n}`;
       anchors.add(anchor);
     }
-    return { raw, visible, anchor, line: index + 1 };
+    return { raw, visible: visible[index], anchor, line };
   });
-  if (fence) unclosed?.(opening);
-  return lines;
 }
 
 /** Separate the outer question and answer from nested hints in reading order. */
@@ -155,7 +166,7 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
       else slugs.set(slug, location);
 
       const start = i;
-      while (i < lines.length && lines[i].anchor === undefined && !/^\s*<!--\s*sr:/.test(lines[i].visible)) i++;
+      while (i < lines.length && lines[i].anchor === undefined && !/^\s*<!--\s*sr\b/i.test(lines[i].visible)) i++;
       const body = lines.slice(start, i);
       const raw = body.map(row => row.raw).join("\n");
       const syntax = body.map(row => row.visible).join("\n");

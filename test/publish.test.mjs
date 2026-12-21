@@ -34,6 +34,7 @@ test("preview fetches pushed main only and fails closed on invalid or missing sn
   writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
   const warn = t.mock.method(console, "warn", () => {});
   const deck = snapshot(cwd);
+  assert.deepEqual(snapshot(join(cwd, "sr")), deck);
   assert.equal(deck.repository, "owner/notes");
   assert.equal(deck.cards[0].answer, "first");
   assert.match(warn.mock.calls[0].arguments[0], /excluded/);
@@ -45,7 +46,7 @@ test("preview fetches pushed main only and fails closed on invalid or missing sn
   git("push", "origin", "main");
   assert.deepEqual(snapshot(cwd).cards, []);
   rmSync(join(cwd, ".git/remote"), { recursive: true });
-  assert.throws(() => snapshot(cwd), /fetch/);
+  assert.throws(() => snapshot(cwd), /ls-remote/);
 });
 
 const card = { slug: "a", source: "source", kind: "qa", hints: [], prompt: "Q", answer: "A" };

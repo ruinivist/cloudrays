@@ -117,3 +117,19 @@ test("structural diagnostics locate the failure without including private conten
     assert.deepEqual(result.cards, []);
   }
 });
+
+test("broken adjacent markers cannot merge previously independent cards", () => {
+  for (const marker of ["<!-- sr -->", "<!-- sr :two -->", "<!-- SR:two -->"]) {
+    const result = deck(`<!-- sr:one -->\n==one==\n${marker}\n==two==`);
+    assert.deepEqual(result.cards, []);
+    assert.match(result.errors[0], /:3: missing or invalid slug marker/);
+  }
+});
+
+test("multiline code spans preserve literal cloze and marker syntax", () => {
+  const literal = "``example `\n==literal==\n<!-- sr:fake -->\n# Fake\n``";
+  const result = deck(`<!-- sr:one -->\n${literal}\n==real==`);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.cards[0].answer, `${literal}\nreal`);
+  assert.equal(result.cards[0].prompt, `${literal}\n[...]`);
+});
