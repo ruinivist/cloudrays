@@ -12,7 +12,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 
 ## 2. Markdown
 
-- [ ] 2.1 `feat: parse markdown study cards` — Document the format and test nested hints, multiline cloze masking and reveal, KaTeX, fenced examples, nested paths and optional or repeated headings with GitHub anchors.
+- [x] 2.1 `feat: parse markdown study cards` — Document the format and test nested hints, multiline cloze masking and reveal, KaTeX, fenced examples, nested paths and optional or repeated headings with GitHub anchors.
 - [ ] 2.2 `feat: validate markdown study decks` — Validate complete decks offline. Verify valid decks pass and orphan mirrors, missing or duplicate slugs, malformed details and empty or unmatched blanks produce actionable path and line diagnostics.
 
 ## 3. Publishing
