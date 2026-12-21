@@ -3,7 +3,7 @@
  * Run at the notes root. Never follow links outside the checkout or load Wrangler.
  */
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { validateDeck } from "../../src/study/markdown.ts";
+import { validateDeck } from "../src/study/markdown.ts";
 
 /** Decode strictly: replacement characters would silently alter a prompt. */
 export function decode(bytes) {

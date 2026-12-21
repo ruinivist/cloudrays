@@ -5,6 +5,7 @@
   "engines": { "node": ">=24.0.0" },
   "scripts": {
     "build": "wrangler deploy --dry-run",
+    "build:skill": "node scripts/build-skill.mjs",
     "check": "wrangler types && tsc --noEmit",
     "register:discord": "node scripts/register-discord.mjs",
     "test": "node --test"

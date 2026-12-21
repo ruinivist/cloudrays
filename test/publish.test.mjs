@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { receipt, snapshot } from "../scripts/study/sync.mjs";
+import { receipt, snapshot } from "../scripts/sync.mjs";
 import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";

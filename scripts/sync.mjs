@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { preview, publish } from "../../src/study/publish.ts";
+import { preview, publish } from "../src/study/publish.ts";
 import { checked, decode } from "./validate.mjs";
 
 /** Pin one complete fetched main, ignoring local branches and replacement objects. */
@@ -73,6 +73,8 @@ async function main([command, ...args]) {
   const configPath = fileURLToPath(new URL("./wrangler.json", import.meta.url));
   const [target] = JSON.parse(readFileSync(configPath, "utf8")).d1_databases;
   if (target.remote !== true || !target.database_id) throw new Error("Expected a remote study database");
+  // Keep Wrangler account and runtime caches out of the notes checkout.
+  process.chdir(import.meta.dirname);
   const { getPlatformProxy } = await import("wrangler");
   const proxy = await getPlatformProxy({ configPath, persist: false, envFiles: [], remoteBindings: true });
   try {
