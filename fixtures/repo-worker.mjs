@@ -115,7 +115,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await this.repo("add", "Ruinivist/Notes", "add"), /Indexed 2/);
     assert.match(await this.repo("list", "", "list"), /ruinivist\/notes/);
     assert.deepEqual(this.matches("ordinary"), [{ repo, path: "one.md", revision: main }]);
-    assert.deepEqual(sql.exec("SELECT * FROM cards").toArray(), []);
+    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards").all()).results, []);
     // A joint query may describe separate notes. Prefer a complete hit when one exists.
     const search = noteTools(sql).tools.search_notes;
     const split = await search.execute({ query: "ordinary and obsolete", repo });
@@ -133,17 +133,16 @@ export class StudyAgent extends ProductionAgent {
     const selected = ["one.md", "old.md"].map(path => ({
       id: path, url: `https://github.com/${repo}/blob/${main}/${path}`, question: `Recall ${path}?`, answer: "Original",
     }));
-    assert.equal(enrollCards(this.ctx.storage, selected), 2);
-    sql.exec("UPDATE cards SET pending_id = 'review', pending_version = 1 WHERE id = 'old.md'");
-    assert.match(this.rateReview("review", "Good", "rate"), /Rated/);
-    const enrolled = sql.exec("SELECT * FROM cards ORDER BY id").toArray();
-    const review = sql.exec("SELECT * FROM reviews").one();
+    assert.equal(await enrollCards(this.env.STUDY, selected), 2);
+    assert.match(await this.rateReview({ id: "old.md", version: 1 }, "Good", "rate"), /Rated/);
+    const enrolled = (await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY id").all()).results;
+    const review = await this.env.STUDY.prepare("SELECT * FROM reviews").first();
     revision = next;
     files = { "one.md": "revised prose", "new.md": "added" };
     assert.equal(this.matches("ordinary").length, 1);
     failure = true;
     assert.match(await this.repo("sync", repo, "fail"), /Kept the previous snapshot/);
-    assert.match(this.gatewayStatus(), /asleep.*\nDue cards: 1.*\n.*aaaaaaa: Failed:/);
+    assert.match(await this.gatewayStatus(), /asleep.*\nDue cards: 1.*\n.*aaaaaaa: Failed:/);
     assert.equal(this.matches("obsolete").length, 1);
     assert.deepEqual(this.matches("revised"), []);
 
@@ -157,13 +156,13 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.matches("added"), []);
 
     assert.match(await this.repo("sync", repo, "retry"), /Indexed 2/);
-    assert.match(this.gatewayStatus(), /bbbbbbb: Indexed 2/);
+    assert.match(await this.gatewayStatus(), /bbbbbbb: Indexed 2/);
     assert.deepEqual(this.matches("obsolete OR ordinary"), []);
     assert.deepEqual(this.matches("added"), [{ repo, path: "new.md", revision: next }]);
     assert.equal(sql.exec("SELECT content FROM notes WHERE repo = ? AND path = 'one.md'", repo).one().content,
       "revised prose");
-    assert.deepEqual(sql.exec("SELECT * FROM cards ORDER BY id").toArray(), enrolled);
-    assert.deepEqual(sql.exec("SELECT * FROM reviews").one(), review);
+    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY id").all()).results, enrolled);
+    assert.deepEqual(await this.env.STUDY.prepare("SELECT * FROM reviews").first(), review);
 
     // A rename reuses its blob while a changed file needs a download.
     revision = "c".repeat(40);
@@ -179,7 +178,7 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision }]);
     assert.deepEqual(sql.exec("SELECT * FROM notes WHERE repo = ?", repo).toArray(), []);
     assert.deepEqual(sql.exec("SELECT * FROM note_blobs WHERE repo = ?", repo).toArray(), []);
-    assert.doesNotMatch(this.gatewayStatus(), /ruinivist\/notes/);
+    assert.doesNotMatch(await this.gatewayStatus(), /ruinivist\/notes/);
 
     // A valid empty snapshot is different from an unchanged revision.
     revision = "e".repeat(40);
@@ -231,6 +230,6 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(heldSignal.aborted, true);
     assert.deepEqual(this.matches("stale"), []);
     assert.deepEqual(this.matches("current"), [{ repo, path: "new.md", revision }]);
-    assert.match(this.gatewayStatus(), /ddddddd: Indexed 1/);
+    assert.match(await this.gatewayStatus(), /ddddddd: Indexed 1/);
   }
 }

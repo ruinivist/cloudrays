@@ -10,13 +10,13 @@
 
 /** Send the due count only while the caller's daily claim is current. */
 export async function sendReminder(
-  token: string, ownerId: string, date: string, count: number, current: () => boolean,
+  token: string, ownerId: string, date: string, count: number, current: () => boolean | Promise<boolean>,
 ): Promise<"sent" | "cancelled" | "failed"> {
   /** Keep the body identical across attempts, even after an ambiguous timeout. */
   async function post(path: string, payload: object): Promise<Response | "cancelled" | "failed"> {
     const body = JSON.stringify(payload);
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (!current()) return "cancelled";
+      if (!await current()) return "cancelled";
 
       const response = await fetch(`https://discord.com/api/v10${path}`, {
         method: "POST",

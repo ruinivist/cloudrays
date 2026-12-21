@@ -43,6 +43,7 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
   const server = createTestHarness({ workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
+  await server.getWorker().applyD1Migrations("STUDY");
 
   // Real HTTP ingress with an untouched and then altered signed body.
   assert.equal((await server.fetch("/")).status, 404);

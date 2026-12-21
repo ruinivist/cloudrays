@@ -49,6 +49,7 @@ import {
   MessageComponentTypes,
   verifyKey,
 } from "discord-interactions";
+import { ratings, type CardRef, type ReviewRating } from "./tools/study.ts";
 import { getStudyAgent } from "./study-agent-binding.ts";
 import { attempt, localCommand } from "./turn.ts";
 
@@ -85,8 +86,6 @@ const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
 const signatureWindowMs = 300_000;
-const ratings = ["Again", "Hard", "Good", "Easy"] as const;
-export type ReviewRating = typeof ratings[number];
 const studyLabels = {
   remember: "Remember this", next: "Next question", all: "Add all", preview: "Preview", practice: "Practice only",
 } as const;
@@ -154,15 +153,16 @@ function buttonClick(data: Interaction["data"]) {
 
   if (data.custom_id === "start_studying") return "study" as const;
 
-  const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}):([A-Za-z]+)$/.exec(data.custom_id);
+  const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?::([1-9][0-9]*))?:([A-Za-z]+)$/.exec(data.custom_id);
   if (!match) return;
   if (match[1] === "practice") {
-    if (!Object.hasOwn(studyLabels, match[3])) return;
-    return { studyAction: match[3] as StudyAction, id: match[2] };
+    if (match[3] || !Object.hasOwn(studyLabels, match[4])) return;
+    return { studyAction: match[4] as StudyAction, id: match[2] };
   }
 
-  const label = ratings.find((rating) => rating === match[3]);
-  if (label) return { reviewId: match[2], label };
+  const label = ratings.find((rating) => rating === match[4]);
+  const version = Number(match[3]);
+  if (label && Number.isSafeInteger(version)) return { card: { id: match[2], version }, label };
 }
 
 /** Return the raw body only if Discord signed it and the timestamp is fresh. */
@@ -249,16 +249,16 @@ async function editReply(
 
 /** Post in the session channel; retry one short 429 only while that lease is current. */
 export async function postChannelReply(
-  channelId: string, token: string, content: string, isCurrent: () => boolean, reviewId?: string,
+  channelId: string, token: string, content: string, isCurrent: () => boolean, card?: CardRef,
   controls?: { id: string; proposal: boolean },
 ) {
-  const components = controls ? studyButtons(controls.id, controls.proposal) : reviewId ? [{
+  const components = controls ? studyButtons(controls.id, controls.proposal) : card ? [{
     type: MessageComponentTypes.ACTION_ROW,
     components: ratings.map((label) => ({
       type: MessageComponentTypes.BUTTON,
       style: ButtonStyleTypes.PRIMARY,
       label,
-      custom_id: `review:${reviewId}:${label}`,
+      custom_id: `review:${card.id}:${card.version}:${label}`,
     })),
   }] : undefined;
 
@@ -343,7 +343,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   // Never interpret component data as a slash command.
   let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) |
-    { reminder: ReminderCommand; id: string } | { reviewId: string; label: ReviewRating } | StudyClick;
+    { reminder: ReminderCommand; id: string } | { card: CardRef; label: ReviewRating } | StudyClick;
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
     const click = buttonClick(interaction.data);
     if (!click) return message("This interaction is not supported.");
@@ -458,7 +458,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
           }
           reply = "action" in command
             ? await rpc("repo", stub => stub.repo(command.action, command.name, runId, command.id, verified.expiresAt))
-            : await rpc("rateReview", stub => stub.rateReview(command.reviewId, command.label, runId));
+            : await rpc("rateReview", stub => stub.rateReview(command.card, command.label, runId));
       }
       if (warning && typeof reply === "string") reply = `${warning}\n${reply}`;
     } catch {

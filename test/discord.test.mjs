@@ -448,14 +448,14 @@ test("non-owner and malformed schedules are denied privately before work", async
 });
 
 test("feedback buttons route a signed owner rating to a private deferred reply", async (t) => {
-  const reviewId = crypto.randomUUID();
+  const card = { id: crypto.randomUUID(), version: 12 };
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
-  await postChannelReply(channelId, "test-token", "feedback", () => true, reviewId);
+  await postChannelReply(channelId, "test-token", "feedback", () => true, card);
   const { components } = JSON.parse(fetch.mock.calls[0].arguments[1].body);
   assert.deepEqual(components, [{
     type: 1,
     components: ["Again", "Hard", "Good", "Easy"].map((label) => ({
-      type: 2, style: 1, label, custom_id: `review:${reviewId}:${label}`,
+      type: 2, style: 1, label, custom_id: `review:${card.id}:12:${label}`,
     })),
   }]);
 
@@ -480,7 +480,7 @@ test("feedback buttons route a signed owner rating to a private deferred reply",
 
   assert.equal(rateReview.mock.callCount(), 1);
   const [id, label, runId] = rateReview.mock.calls[0].arguments;
-  assert.equal(id, reviewId);
+  assert.deepEqual(id, card);
   assert.equal(label, "Good");
   assert.equal(typeof runId, "string");
   assert.equal(fetch.mock.callCount(), 2);
@@ -590,17 +590,18 @@ test("a private practice retry cannot deliver a question replaced by a due revie
 
 test("non-owner and malformed rating clicks are denied privately without work", async () => {
   const id = "abcdef01-2345-4678-9abc-def012345678";
-  const data = { component_type: 2, custom_id: `review:${id}:Good` };
+  const data = { component_type: 2, custom_id: `review:${id}:1:Good` };
   const click = { ...chat, type: 3, data };
   for (const interaction of [
     { ...click, user: { id: app } },
     { ...click, type: 2 },
     { ...click, data: { ...data, component_type: 3, name: "study" } },
     ...[
-      null, [data.custom_id], `other:${id}:Good`, `review:${id}:good`, `${data.custom_id}:extra`,
-      `review:${id.toUpperCase()}:Good`, `review:${id.replace("-4", "-1")}:Good`,
-      `review:${id.replace("-9", "-0")}:Good`, "review:bad:Good",
-      `practice:${id}:Good`, `practice:${id}:next:extra`, "practice:bad:next",
+      `review:${id}:Good`, `review:${id}:0:Good`, `review:${id}:9007199254740992:Good`,
+      null, [data.custom_id], `other:${id}:1:Good`, `review:${id}:1:good`, `${data.custom_id}:extra`,
+      `review:${id.toUpperCase()}:1:Good`, `review:${id.replace("-4", "-1")}:1:Good`,
+      `review:${id.replace("-9", "-0")}:1:Good`, "review:bad:1:Good",
+      `practice:${id}:1:Good`, `practice:${id}:next:extra`, "practice:bad:next",
     ].map((custom_id) => ({ ...click, data: { ...data, custom_id } })),
   ]) {
     const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);

@@ -29,15 +29,15 @@
  * See gateway.ts for heartbeats, filtering, and reconnects.
  *
  *   /study -> one unanswered question on the lease -> next owner message
- *            -> reference answer + buttons -> signed rating -> SQLite
+ *            -> reference answer + buttons -> signed rating -> D1
  *   practice -> delivering -> waiting -> feedback -> answered -> Next
  *                   |              (memory only, no study mutations)
  *             failed delivery: discard
  *   set -> Preview / Practice only: same candidates, no regeneration
- *       -> Add all / Remember this: current signed selection -> SQLite
+ *       -> Add all / Remember this: current signed selection -> D1
  *
  * Closing discards unanswered questions. Once answered, the
- * pending rating lives in SQLite and does not need a connected Gateway.
+ * button carries a card ID and version, independent of the Gateway.
  *
  *   /repo -> Repositories -> GitHub snapshot -> SQLite full-text index
  *   /schedule set -> SDK job -> arm next date -> count due -> claim day -> DM
@@ -51,7 +51,7 @@
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply, type ReminderCommand, type ReviewRating, type StudyAction } from "./discord";
+import { handleDiscord, postChannelReply, type ReminderCommand, type StudyAction } from "./discord";
 import { DiscordGateway } from "./gateway";
 import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice } from "./model";
 import { sendReminder } from "./reminder-dm";
@@ -59,7 +59,7 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { traceTurn } from "./tracing";
 import type { Turn } from "./turn";
-import { answerCard, enrollCards, get_due_cards, initStudy, record_fsrs_review, type Question } from "./tools/study";
+import { type CardRef, type ReviewRating, enrollCards, get_due_cards, dueCount, record_fsrs_review, type Question } from "./tools/study";
 
 type StudyEnv = Env & {
   DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;
@@ -106,10 +106,9 @@ export class StudyAgent extends Agent<StudyEnv> {
   #gateway?: DiscordGateway;
   #repos: Repositories;
 
-  /** Prepare study and repository storage independently of the Gateway. */
+  /** Prepare local agent and repository storage independently of the Gateway. */
   constructor(ctx: DurableObjectState, env: StudyEnv) {
     super(ctx, env);
-    initStudy(ctx.storage.sql);
     this.#repos = new Repositories(ctx.storage);
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS search_usage (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
@@ -138,8 +137,9 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (!session || session !== this.#session) return "The DM session closed. Run /study again.";
 
     if (!session.question) {
-      const card = get_due_cards(this.ctx.storage.sql);
-      if (card) session.question = { ...card, selectedAt: Date.now() };
+      const card = await get_due_cards(this.env.STUDY);
+      if (session !== this.#session) return "The DM session closed. Run /study again.";
+      if (card && !session.question) session.question = { ...card, selectedAt: Date.now() };
     }
     console.log({ event: "study.question", runId, due: !!session.question });
     if (!session.question) return { sessionId: session.id, content: "No cards are due." };
@@ -154,9 +154,9 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Apply a signed owner rating without waking or extending the channel. */
-  rateReview(reviewId: string, rating: ReviewRating, runId: string) {
-    const due = record_fsrs_review(this.ctx.storage, reviewId, rating);
-    console.log({ event: "study.rating", runId, reviewId, applied: due !== null });
+  async rateReview(card: CardRef, rating: ReviewRating, runId: string) {
+    const due = await record_fsrs_review(this.env.STUDY, card, rating);
+    console.log({ event: "study.rating", runId, applied: due !== null });
     if (due === null) return "This review is already rated or out of date. Use /study for a current card.";
     return `Rated **${rating}**. Next review: <t:${Math.ceil(due / 1000)}:f>.`;
   }
@@ -260,7 +260,7 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Resolve signed controls against the live selection; button data never supplies card text. */
-  studyAction(channelId: string, id: string, action: StudyAction, runId: string) {
+  async studyAction(channelId: string, id: string, action: StudyAction, runId: string) {
     const session = this.#session;
     const stale = "This question or study set is no longer active.";
     if (!session || session.channelId !== channelId) return stale;
@@ -286,8 +286,8 @@ export class StudyAgent extends Agent<StudyEnv> {
       return { content, embeds, previewId: id };
     }
     if (action === "all") {
-      const result = this.#enroll(set.items, runId);
-      session.set = undefined;
+      const result = await this.#enroll(set.items, runId);
+      if (session.set === set) session.set = undefined;
       return result;
     }
     if (action !== "practice") return stale;
@@ -299,8 +299,8 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Insert only missing IDs. A failed transaction leaves the selection available for retry. */
-  #enroll(items: Candidate[], runId: string) {
-    const added = enrollCards(this.ctx.storage, items);
+  async #enroll(items: Candidate[], runId: string) {
+    const added = await enrollCards(this.env.STUDY, items);
     console.log({ event: "study.enrollment", runId, selected: items.length, added });
     if (!added) return "Already enrolled. No schedules changed.";
     return `Added ${added} ${added === 1 ? "card" : "cards"} to /study. No rating recorded.`;
@@ -390,11 +390,6 @@ export class StudyAgent extends Agent<StudyEnv> {
     return next;
   }
 
-  /** Count only enrolled cards, without retiring pending ratings as /study does. */
-  #due() {
-    return this.ctx.storage.sql.exec<{ count: number }>("SELECT count(*) AS count FROM cards WHERE due <= ?", Date.now()).one().count;
-  }
-
   /** Share one readout between /schedule show and /status. */
   #reminderStatus(row = this.#reminder()) {
     if (!row?.job) return "Reminders: off. Use /schedule set to enable.";
@@ -459,18 +454,19 @@ export class StudyAgent extends Agent<StudyEnv> {
     const day = reminderDay(row.zone, now);
     if (reminderDay(row.zone, next) === day || reminderDay(row.zone, Date.now()) !== day) return;
     if (!sql.exec("INSERT OR IGNORE INTO reminder_days VALUES (?, ?, 'pending')", row.owner, day).rowsWritten) return;
-    const count = this.#due();
+    const count = await dueCount(this.env.STUDY);
     console.log({ event: "reminder.check", runId, day, count, next });
     const token = this.env.DISCORD_BOT_TOKEN;
-    const outcome = !count ? "empty" : token ? await sendReminder(token, row.owner, day, count, () =>
-      this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day && this.#due() > 0,
+    const outcome = !count ? "empty" : token ? await sendReminder(token, row.owner, day, count, async () =>
+      await dueCount(this.env.STUDY) > 0 && this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day,
     ) : "failed";
     sql.exec("UPDATE reminder_days SET outcome = ? WHERE owner = ? AND day = ?", outcome, row.owner, day);
     console.log({ event: "reminder.delivery", runId, day, outcome });
   }
 
   /** Read the schedules after the slash handler's wake attempt. */
-  gatewayStatus() {
+  async gatewayStatus() {
+    const count = await dueCount(this.env.STUDY);
     const session = this.#session;
     const state = this.#gateway?.state ?? "connecting";
     const channel = session
@@ -479,7 +475,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     const reminder = this.#reminder();
     const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "DM expiry" :
       reminder?.next ? "reminder check" : "none";
-    const status = `${channel}\nDue cards: ${this.#due()}. ${this.#reminderStatus(reminder)} Next job: ${job}.`;
+    const status = `${channel}\nDue cards: ${count}. ${this.#reminderStatus(reminder)} Next job: ${job}.`;
     const repos = this.#repos.status(1999 - status.length);
     return repos ? `${status}\n${repos}` : status;
   }
@@ -565,16 +561,13 @@ export class StudyAgent extends Agent<StudyEnv> {
     const item = session.practice;
     const practicing = item?.phase === "waiting" && writtenAt > item.selectedAt;
     if (practicing) item.phase = "feedback";
-    let feedback: ReturnType<typeof answerCard> | undefined;
+    let feedback: { content: string; card: CardRef } | undefined;
     if (question && writtenAt > question.selectedAt) {
       session.question = undefined;
-      try {
-        feedback = answerCard(this.ctx.storage.sql, question, prompt);
-        console.log({ event: "study.answer", runId, reviewId: feedback.reviewId });
-      } catch {
-        console.warn({ event: "study.answer_failed", runId });
-        feedback = { content: "Could not save this review. Run /study to try again." };
-      }
+      const { id, version, answer } = question;
+      const label = prompt.trim() === answer.trim() ? "Exact match." : "Compare your answer with the reference:";
+      feedback = { content: `${label}\n${answer.slice(0, 1800)}\n\nRate your recall:`, card: { id, version } };
+      console.log({ event: "study.answer", runId });
     }
 
     // Ordinary text refreshes through chat below. Answers bypass chat.
@@ -618,7 +611,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     try {
       const controls = nextId ? { id: nextId, proposal: false } :
         pending && typeof reply !== "string" && "proposal" in reply ? { id: pending, proposal: true } : undefined;
-      const status = await postChannelReply(session.channelId, token, content, current, feedback?.reviewId, controls);
+      const status = await postChannelReply(session.channelId, token, content, current, feedback?.card, controls);
       if (status === null) return;
       sent = status >= 200 && status < 300;
       turn.outcome = sent ? "delivered" : "failed";

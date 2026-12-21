@@ -1,7 +1,7 @@
 /*
  * Gateway integration tests in isolated local Workers.
  *
- *   test -> Wrangler RPC -> fixture StudyAgent -> Gateway + SQLite + FSRS
+ *   test -> Wrangler RPC -> fixture StudyAgent -> Gateway + SQLite + D1 + FSRS
  *
  * The fixture substitutes Discord and AI, not the session or scheduler.
  * Each scenario gets a fresh isolate and a bounded wait for pending work.
@@ -16,10 +16,12 @@ import { getStudyAgent } from "../src/study-agent-binding.ts";
 async function sessionWorker(t, vars = {}) {
   const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
   config.main = "./session-worker.mjs";
+  config.d1_databases[0].migrations_dir = "../migrations";
   config.vars = { DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token", TAVILY_API_KEY: "fake-search", ...vars };
   const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
+  await server.getWorker().applyD1Migrations("STUDY");
   return server;
 }
 

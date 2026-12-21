@@ -27,7 +27,17 @@ make test
 make build
 ```
 
-The tests use local SQLite and do not call Workers AI or Discord. The build is a dry run.
+The tests use local D1 and Durable Object SQLite and do not call Workers AI or Discord. The build is a dry run.
+
+## Study database
+
+The Worker uses a single D1 database named `cloudrays-study` through the `STUDY` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. Apply the schema before deploying.
+
+```sh
+npx wrangler d1 migrations apply STUDY --remote
+```
+
+For local development, use `npx wrangler d1 migrations apply STUDY --local`. Tests apply the migration automatically in isolated databases.
 
 ## Discord setup
 
@@ -69,9 +79,9 @@ Ordinary DMs and `/chat` share the full conversation from the start of the open 
 
 `/study` shows a due question. Your next plain-text DM is your answer. Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date.
 
-Repeat `/study` to see an unanswered question again. Closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, unless the card has changed or been presented again.
+Repeat `/study` to see an unanswered question again. Closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, even if the same card appears again. Buttons carry the card ID and version. The first rating advances that version, invalidating every other button for it.
 
-`src/tools/study.ts` stores cards and reviews in SQLite and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
+`src/tools/study.ts` stores cards and reviews in D1 and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
 
 ## Daily reminders
 

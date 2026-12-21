@@ -15,10 +15,12 @@ async function repoAgent(t) {
   const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
   // Keep the project's real .env outside the fixture's secret lookup.
   config.main = "./repo-worker.mjs";
+  config.d1_databases[0].migrations_dir = "../migrations";
   config.vars = { GITHUB_TOKEN: "fake" };
   const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
+  await server.getWorker().applyD1Migrations("STUDY");
   return getStudyAgent(await server.getWorker().getEnv());
 }
 
