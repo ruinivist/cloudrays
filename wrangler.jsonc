@@ -7,7 +7,7 @@
  *          +-- StudyAgent export ---> STUDY_AGENT durable object binding
  *          |                               |
  *          |                         v1 SQLite migration
- *          +-- STUDY binding -------> D1 cards and reviews
+ *          +-- STUDY_DB binding -------> D1 cards and reviews
  *          +-- LLM binding ---------> Workers AI
  *          +-- observability -------> Cloudflare logs
  *
@@ -33,7 +33,7 @@
     "bindings": [{ "name": "STUDY_AGENT", "class_name": "StudyAgent" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StudyAgent"] }],
-  "d1_databases": [{ "binding": "STUDY", "database_name": "cloudrays-study", "database_id": "e768ae1f-87d1-41c5-9e14-7685fae172b0" }],
+  "d1_databases": [{ "binding": "STUDY_DB", "database_name": "cloudrays-study", "database_id": "e768ae1f-87d1-41c5-9e14-7685fae172b0" }],
   "ai": { "binding": "LLM" },
   "otlp": { "binding": "OTLP" },
   "observability": { "enabled": true, "traces": { "enabled": false } }

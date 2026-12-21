@@ -351,7 +351,7 @@ export class StudyAgent extends ProductionAgent {
     const { requests, responses, delayed, started, request, search, ask, send } = this.practiceProvider(socket);
     const sha = "a".repeat(40);
     await this.seed("untouched");
-    const cards = (await this.env.STUDY.prepare("SELECT * FROM cards").all()).results;
+    const cards = (await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results;
 
     // Inventory is rendered from the index in a single call, without model additions.
     responses.push({ name: "list_repos", args: { display: true } }, { name: "list_notes", args: { display: true, path: "RAFT" } },
@@ -410,7 +410,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match(fallback, /passage to review/);
     assert.match(fallback, /majority votes/);
     assert.doesNotMatch(fallback, /hidden reference|Bad\?/);
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards").all()).results, cards);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, cards);
 
     // Interleaving a newer turn must not allow the slow one to replace it.
     responses.push(search, delayed.promise, search, ask("Newer?"));
@@ -433,8 +433,8 @@ export class StudyAgent extends ProductionAgent {
     fresh.message("study", "hello");
     await Promise.all(this.turns);
     assert.equal(posts.at(-1)[1], "After sleep.");
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards").all()).results, cards);
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results, []);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, cards);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
 
     // A lost delivery acknowledgement must not block practice for the whole lease.
     responses.push(search, ask("Lost?"));
@@ -481,7 +481,7 @@ export class StudyAgent extends ProductionAgent {
     /** Use the same signed-channel boundary as Discord's verified handler. */
     const click = (id, action) => this.studyAction(channel, id, action, crypto.randomUUID());
     /** Read persisted state, including schedules and versions. */
-    const cards = async () => (await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY prompt").all()).results;
+    const cards = async () => (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY prompt").all()).results;
 
     // Only a successfully delivered, still-allowed set can be confirmed.
     const incomplete = { name: "study_set", args: { items: [items[0], { ...items[1], answer: "" }] } };
@@ -551,7 +551,7 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual([saved.prompt, saved.answer, saved.source, saved.fsrs],
       [items[0].question, items[0].answer, url, null]);
     assert.ok(saved.due <= now);
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results, []);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
 
     // A later selection containing the same ID must not reset its rated schedule.
     assert.match((await this.study(channel, "due")).content, /Who votes/);
@@ -560,11 +560,11 @@ export class StudyAgent extends ProductionAgent {
     assert.match(await this.rateReview({ id: cardId, version: Number(version) }, "Good", "rate"), /Rated/);
     const [rated] = await cards();
     assert.ok(rated.fsrs && rated.due > now);
-    assert.equal(await enrollCards(this.env.STUDY, [
+    assert.equal(await enrollCards(this.env.STUDY_DB, [
       { ...items[0], id: saved.id, url }, { ...items[1], id: "different", url },
     ]), 1);
     assert.deepEqual((await cards()).find(c => c.id === saved.id), rated);
-    assert.equal((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results.length, 1);
+    assert.equal((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results.length, 1);
 
     // A failed second insert rolls the first back. Retry uses exactly the previewed set.
     responses.push(search, proposal);
@@ -574,10 +574,10 @@ export class StudyAgent extends ProductionAgent {
     const beforeCalls = requests.length;
     assert.deepEqual((await click(bulk.practiceId, "preview")).embeds, preview.embeds);
     assert.match(await this.studyAction("wrong", bulk.practiceId, "all", "wrong"), /no longer active/);
-    await this.env.STUDY.prepare(`CREATE TRIGGER fail_enroll BEFORE INSERT ON cards WHEN NEW.prompt = 'What wins?'
+    await this.env.STUDY_DB.prepare(`CREATE TRIGGER fail_enroll BEFORE INSERT ON cards WHEN NEW.prompt = 'What wins?'
       BEGIN SELECT RAISE(ABORT, 'rollback enrollment'); END`).run();
     await assert.rejects(click(bulk.practiceId, "all"), /rollback enrollment/);
-    await this.env.STUDY.prepare("DROP TRIGGER fail_enroll").run();
+    await this.env.STUDY_DB.prepare("DROP TRIGGER fail_enroll").run();
     assert.deepEqual(await cards(), before);
     assert.match(await click(bulk.practiceId, "all"), /Added 2 cards/);
     assert.match(await click(bulk.practiceId, "all"), /no longer active/);
@@ -716,7 +716,7 @@ export class StudyAgent extends ProductionAgent {
     await command("set", "19:30");
     const second = await daily();
     assert.equal(second.time, first.time + 86400 + 1800);
-    const cards = (await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY id").all()).results;
+    const cards = (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results;
     assert.match(await this.gatewayStatus(), /asleep.*\nDue cards: 1/);
 
     const dm = { type: 1, id: "123456789012345678" };
@@ -739,7 +739,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match(posts[1][1].content, /1 card due/);
     assert.equal(posts[1][1].nonce, "cloudrays:2032-01-16");
     assert.equal(sockets.length, 1);
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
 
     // Updating the time does not buy a second notification on the same local day.
     const replaced = await daily();
@@ -782,7 +782,7 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(posts.length, 6);
     assert.match(await this.gatewayStatus(), /connected.*\nDue cards: 1.*off/);
     await this.expiry();
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
     await this.sleepGateway("cleanup");
     assert.deepEqual(await this.listSchedules(), []);
 
@@ -804,7 +804,7 @@ export class StudyAgent extends ProductionAgent {
 
   /** Insert cards only in the isolated test Worker, never via a Discord action. */
   seed(id, due = now) {
-    return this.env.STUDY.prepare(
+    return this.env.STUDY_DB.prepare(
       "INSERT INTO cards (id, source, prompt, answer, due) VALUES (?, 'test.md', ?, 'Paris', ?)",
     ).bind(id, `Question ${id}?`, due).run();
   }
@@ -823,9 +823,9 @@ export class StudyAgent extends ProductionAgent {
     await this.seed("older", now - 1);
     assert.deepEqual(await this.study(channel, "again"), first);
     await this.sleepGateway("abandon");
-    assert.deepEqual(await this.env.STUDY.prepare("SELECT due, fsrs FROM cards WHERE id = 'one'").first(),
+    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards WHERE id = 'one'").first(),
       { due, fsrs: null });
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results, []);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
 
     // A cold /study must not invite an answer before the socket is ready.
     const cold = await this.study(channel, "new");
@@ -843,7 +843,7 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(buttons.length, 1);
     assert.deepEqual(buttons[0].map(({ label }) => label), ["Again", "Hard", "Good", "Easy"]);
     assert.ok(posts.some(([, content]) => content.includes("Compare") && content.includes("Paris")));
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results, []);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
     await this.sleepGateway("cleanup");
   }
 
@@ -876,16 +876,16 @@ export class StudyAgent extends ProductionAgent {
     assert.ok(failures > 0);
     const edited = await answer();
     assert.deepEqual(edited, old);
-    await this.env.STUDY.prepare("UPDATE cards SET version = version + 1").run();
+    await this.env.STUDY_DB.prepare("UPDATE cards SET version = version + 1").run();
     assert.match(await this.rateReview(edited, "Hard", "changed"), /out of date/);
-    assert.deepEqual((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results, []);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
 
     const card = await answer();
     // Fail the second statement to verify rollback of the history insert.
-    await this.env.STUDY.prepare("CREATE TRIGGER fail_review BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test rollback'); END").run();
+    await this.env.STUDY_DB.prepare("CREATE TRIGGER fail_review BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test rollback'); END").run();
     await assert.rejects(this.rateReview(card, "Good", "failed"), /test rollback/);
-    await this.env.STUDY.prepare("DROP TRIGGER fail_review").run();
-    assert.deepEqual(await this.env.STUDY.prepare("SELECT due, fsrs FROM cards").first(), { due, fsrs: null });
+    await this.env.STUDY_DB.prepare("DROP TRIGGER fail_review").run();
+    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards").first(), { due, fsrs: null });
 
     const scheduler = fsrs();
     const expected = scheduler.next(createEmptyCard(new Date(due)), new Date(now), Rating.Good).card;
@@ -896,9 +896,9 @@ export class StudyAgent extends ProductionAgent {
     assert.match(confirmation, /Good/);
     assert.ok(confirmation.includes(`<t:${Math.ceil(next / 1000)}:f>`));
     assert.match(await this.rateReview(card, "Easy", "duplicate"), /already rated/);
-    assert.deepEqual(await this.env.STUDY.prepare("SELECT card_id, version, rating, reviewed_at, next_due FROM reviews").first(),
+    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT card_id, version, rating, reviewed_at, next_due FROM reviews").first(),
       { card_id: card.id, version: card.version, rating: "Good", reviewed_at: now, next_due: next });
-    assert.deepEqual(await this.env.STUDY.prepare("SELECT due, fsrs FROM cards").first(), { due: next, fsrs: JSON.stringify(expected) });
+    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards").first(), { due: next, fsrs: JSON.stringify(expected) });
     assert.match((await this.study(channel, "early")).content, /No cards are due/);
 
     // A subsequent rating uses saved FSRS state even after the Gateway sleeps.
@@ -908,8 +908,8 @@ export class StudyAgent extends ProductionAgent {
     const repeated = scheduler.next(expected, new Date(now), Rating.Easy).card;
     assert.match(await this.rateReview(second, "Easy", "second"), /Easy/);
     assert.match(await this.gatewayStatus(), /asleep/);
-    assert.equal((await this.env.STUDY.prepare("SELECT fsrs FROM cards").first()).fsrs, JSON.stringify(repeated));
-    assert.equal((await this.env.STUDY.prepare("SELECT * FROM reviews").all()).results.length, 2);
+    assert.equal((await this.env.STUDY_DB.prepare("SELECT fsrs FROM cards").first()).fsrs, JSON.stringify(repeated));
+    assert.equal((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results.length, 2);
   }
 
   /** A management wake and /chat renew one lease without discarding the pending card. */

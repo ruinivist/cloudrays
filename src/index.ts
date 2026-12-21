@@ -137,7 +137,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (!session || session !== this.#session) return "The DM session closed. Run /study again.";
 
     if (!session.question) {
-      const card = await get_due_cards(this.env.STUDY);
+      const card = await get_due_cards(this.env.STUDY_DB);
       if (session !== this.#session) return "The DM session closed. Run /study again.";
       if (card && !session.question) session.question = { ...card, selectedAt: Date.now() };
     }
@@ -155,7 +155,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Apply a signed owner rating without waking or extending the channel. */
   async rateReview(card: CardRef, rating: ReviewRating, runId: string) {
-    const due = await record_fsrs_review(this.env.STUDY, card, rating);
+    const due = await record_fsrs_review(this.env.STUDY_DB, card, rating);
     console.log({ event: "study.rating", runId, applied: due !== null });
     if (due === null) return "This review is already rated or out of date. Use /study for a current card.";
     return `Rated **${rating}**. Next review: <t:${Math.ceil(due / 1000)}:f>.`;
@@ -300,7 +300,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Insert only missing IDs. A failed transaction leaves the selection available for retry. */
   async #enroll(items: Candidate[], runId: string) {
-    const added = await enrollCards(this.env.STUDY, items);
+    const added = await enrollCards(this.env.STUDY_DB, items);
     console.log({ event: "study.enrollment", runId, selected: items.length, added });
     if (!added) return "Already enrolled. No schedules changed.";
     return `Added ${added} ${added === 1 ? "card" : "cards"} to /study. No rating recorded.`;
@@ -454,11 +454,11 @@ export class StudyAgent extends Agent<StudyEnv> {
     const day = reminderDay(row.zone, now);
     if (reminderDay(row.zone, next) === day || reminderDay(row.zone, Date.now()) !== day) return;
     if (!sql.exec("INSERT OR IGNORE INTO reminder_days VALUES (?, ?, 'pending')", row.owner, day).rowsWritten) return;
-    const count = await dueCount(this.env.STUDY);
+    const count = await dueCount(this.env.STUDY_DB);
     console.log({ event: "reminder.check", runId, day, count, next });
     const token = this.env.DISCORD_BOT_TOKEN;
     const outcome = !count ? "empty" : token ? await sendReminder(token, row.owner, day, count, async () =>
-      await dueCount(this.env.STUDY) > 0 && this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day,
+      await dueCount(this.env.STUDY_DB) > 0 && this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day,
     ) : "failed";
     sql.exec("UPDATE reminder_days SET outcome = ? WHERE owner = ? AND day = ?", outcome, row.owner, day);
     console.log({ event: "reminder.delivery", runId, day, outcome });
@@ -466,7 +466,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Read the schedules after the slash handler's wake attempt. */
   async gatewayStatus() {
-    const count = await dueCount(this.env.STUDY);
+    const count = await dueCount(this.env.STUDY_DB);
     const session = this.#session;
     const state = this.#gateway?.state ?? "connecting";
     const channel = session

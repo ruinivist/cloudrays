@@ -14,8 +14,8 @@ export async function studyDatabase(t) {
   t.after(() => server.close());
   await server.listen();
   const worker = server.getWorker();
-  await worker.applyD1Migrations("STUDY");
-  return (await worker.getEnv()).STUDY;
+  await worker.applyD1Migrations("STUDY_DB");
+  return (await worker.getEnv()).STUDY_DB;
 }
 
 test("two clients agree on due ordering and cannot both rate a version", async t => {

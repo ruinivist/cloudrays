@@ -20,7 +20,7 @@ async function repoAgent(t) {
   const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
   t.after(() => server.close());
   await server.listen();
-  await server.getWorker().applyD1Migrations("STUDY");
+  await server.getWorker().applyD1Migrations("STUDY_DB");
   return getStudyAgent(await server.getWorker().getEnv());
 }
 

@@ -7,7 +7,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 - [x] 1.1 `docs: specify shared study architecture` — Commit the guide and OpenSpec artifacts. Verify the guide links resolve and `openspec validate add-markdown-study-cards --strict` passes.
 - [x] 1.2 `test: verify wrangler study database access` — Exercise authenticated access from outside the checkout against disposable D1. Prove parameterized reads, conditional writes, rollback on failure and a single winner for competing publications before relying on this adapter.
 - [x] 1.3 `refactor: extract shared study library` — Move selection, counts, FSRS and versioned writes from `src/tools/study.ts` into `src/study/`. Verify two independent callers agree on due ordering, including ties, and simultaneous ratings record one review.
-- [ ] 1.4 `refactor: rename study database binding` — Update Wrangler, callers, generated types, fixtures, tests and setup docs to use `STUDY_DB`. Verify the database ID is unchanged and type checks and local D1 tests pass.
+- [x] 1.4 `refactor: rename study database binding` — Update Wrangler, callers, generated types, fixtures, tests and setup docs to use `STUDY_DB`. Verify the database ID is unchanged and type checks and local D1 tests pass.
 - [ ] 1.5 `feat: extend study database schema` — Add repository and slug identity, kind, hints, suspension, published SHA and generation. Test fresh and populated local databases, one-time legacy cleanup, uniqueness and exclusion of suspended cards from selection, counts and ratings. Reserve production cleanup for a backed-up cutover.
 
 ## 2. Markdown

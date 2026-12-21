@@ -31,13 +31,13 @@ The tests use local D1 and Durable Object SQLite and do not call Workers AI or D
 
 ## Study database
 
-The Worker uses a single D1 database named `cloudrays-study` through the `STUDY` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. Apply the schema before deploying.
+The Worker uses a single D1 database named `cloudrays-study` through the `STUDY_DB` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. Apply the schema before deploying.
 
 ```sh
-npx wrangler d1 migrations apply STUDY --remote
+npx wrangler d1 migrations apply STUDY_DB --remote
 ```
 
-For local development, use `npx wrangler d1 migrations apply STUDY --local`. Tests apply the migration automatically in isolated databases.
+For local development, use `npx wrangler d1 migrations apply STUDY_DB --local`. Tests apply the migration automatically in isolated databases.
 
 ## Discord setup
 
