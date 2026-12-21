@@ -742,6 +742,11 @@ export class StudyAgent extends ProductionAgent {
     await db.prepare(`UPDATE cards SET hints = '["first clue","second clue"]'`).run();
     const first = await this.study(channel, "first");
     assert.match(first.content, /hint/);
+    const deliver = globalThis.fetch;
+    globalThis.fetch = async () => new Response(null, { status: 503 });
+    socket.message("study", "hint");
+    await Promise.all(this.turns);
+    globalThis.fetch = deliver;
     assert.equal(await send("hint"), "first clue");
     assert.deepEqual(await this.study(channel, "repeat"), first);
     assert.equal(await send("Hint"), "second clue");
@@ -750,11 +755,21 @@ export class StudyAgent extends ProductionAgent {
     assert.equal(buttons.length, 0);
     await db.prepare("UPDATE cards SET suspended = 1, version = version + 1").run();
     assert.match((await this.study(channel, "stale")).content, /No cards/);
+    const padding = "long text ".repeat(210);
     await db.prepare(`UPDATE cards SET suspended = 0, kind = 'cloze', hints = '[]', version = 3,
-      prompt = '[...] and [...]', answer = 'one and two'`).run();
+      prompt = ?, answer = ?`).bind(`${padding}[...] and [...]`, `${padding}one and two`).run();
     assert.match((await this.study(channel, "cloze")).content, /\[...\] and \[...\]/);
     responses.push("Both correct.");
-    assert.match(await send("one, two"), /Both correct.*\none and two/);
+    const parts = [];
+    globalThis.fetch = async (url, request) => {
+      parts.push(JSON.parse(request.body));
+      return deliver(url, request);
+    };
+    await send("one, two");
+    assert.equal(parts.map(part => part.content).join(""), `Both correct.\n${padding}one and two\n\nRate your recall:`);
+    assert.ok(parts.every(part => part.content.length <= 2000));
+    assert.equal(parts[0].components, undefined);
+    assert.equal(parts.at(-1).components[0].components.length, 4);
     assert.match(JSON.stringify(requests[0]), /one and two/);
     assert.equal(buttons.length, 1);
     assert.equal(buttons[0].length, 4);

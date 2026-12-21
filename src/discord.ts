@@ -207,20 +207,33 @@ function message(content: string) {
   });
 }
 
+/** Split authored Markdown at Discord's limit without separating a surrogate pair. */
+export function studyMessages(content: string) {
+  const parts: string[] = [];
+  while (content.length > 2000) {
+    const end = /[\uD800-\uDBFF]/.test(content[1999]) ? 1999 : 2000;
+    parts.push(content.slice(0, end));
+    content = content.slice(end);
+  }
+  return [...parts, content];
+}
+
 /** Update the original deferred reply, with at most one retry within the deadline. */
 async function editReply(
-  applicationId: string, token: string, content: string, deadline: number, current?: () => Promise<boolean>,
+  applicationId: string, token: string, content: string, deadline: number, current?: () => Promise<boolean>, followup = false,
 ) {
-  const url = `https://discord.com/api/v10/webhooks/${applicationId}/${encodeURIComponent(token)}/messages/@original`;
+  const webhook = `https://discord.com/api/v10/webhooks/${applicationId}/${encodeURIComponent(token)}`;
+  const url = followup ? webhook : `${webhook}/messages/@original`;
 
   /** Patch the message once and return the status and retry delay. */
   const send = async () => {
     if (current && !await current()) return { status: null, retryAfter: NaN };
     const reply = await attempt("discord.edit", url, {
-      method: "PATCH",
+      method: followup ? "POST" : "PATCH",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(Math.min(4_000, Math.max(1, deadline - Date.now()))),
-      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless }),
+      body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: mentionless,
+        flags: followup ? InteractionResponseFlags.EPHEMERAL : undefined }),
     });
 
     await reply.body?.cancel();
@@ -462,20 +475,27 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
     // Deliver the answer within the follow-up budget.
     let sent = false;
+    let recordedParts = false;
     try {
       let status;
       if (typeof reply === "string") {
         status = await editReply(application_id, token, reply, deadline);
       } else if (!("practiceId" in reply)) {
         const { content, sessionId } = reply;
-        status = await editReply(application_id, token, content, deadline,
-          () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)));
+        const parts = command === "study" ? studyMessages(content) : [content];
+        recordedParts = parts.length > 1;
+        for (const [index, part] of parts.entries()) {
+          status = await editReply(application_id, token, part, deadline,
+            () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)), index > 0);
+          if (status === null || status < 200 || status >= 300) break;
+          if (recordedParts) await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, part));
+        }
       } else {
         const id = reply.practiceId;
         status = await editReply(application_id, token, reply.content, deadline,
           () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id)));
       }
-      sent = status !== null && status >= 200 && status < 300;
+      sent = status != null && status >= 200 && status < 300;
       turn.outcome = status === null ? "suppressed" : sent ? "delivered" : "failed";
       console.log({ event: "discord.followup", runId, status });
     } catch {
@@ -495,7 +515,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
       }
     }
     // A delivered question remains visible even if /study replaced it during the PATCH.
-    if (sent && typeof reply !== "string" && "sessionId" in reply) {
+    if (sent && typeof reply !== "string" && !recordedParts) {
       try {
         const { sessionId, content } = reply;
         await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, content));

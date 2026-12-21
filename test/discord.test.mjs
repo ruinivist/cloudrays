@@ -607,3 +607,26 @@ test("channel delivery retries a short rate limit only while the channel lease i
   assert.equal(await postChannelReply(channelId, "test-token", "an answer", () => false), 429);
   assert.equal(fetch.mock.callCount(), 4);
 });
+
+test("long scheduled prompts remain private and deliver the last blank intact", async t => {
+  const content = "q".repeat(1999) + "🌱 [...]";
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
+  const agent = {
+    study: async () => ({ content, sessionId: "open" }),
+    canDeliverSession: async () => true, replyDelivered: t.mock.fn(),
+  };
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => agent } };
+  let background;
+  await handleDiscord(await signedRequest({ ...chat, data: { name: "study" } }), env, {
+    /** Capture the deferred private responses. */
+    waitUntil(promise) { background = promise; },
+  });
+  await background;
+  const requests = fetch.mock.calls.map(call => call.arguments[1]);
+  assert.deepEqual(requests.map(request => request.method), ["PATCH", "POST"]);
+  const parts = requests.map(request => JSON.parse(request.body));
+  assert.equal(parts[1].flags, 64);
+  assert.equal(parts[1].content, "🌱 [...]");
+  assert.equal(parts.map(part => part.content).join(""), content);
+  assert.equal(agent.replyDelivered.mock.calls.map(call => call.arguments[1]).join(""), content);
+});

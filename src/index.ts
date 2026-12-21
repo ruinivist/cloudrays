@@ -49,7 +49,7 @@
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply, type ReminderCommand, type StudyAction } from "./discord";
+import { handleDiscord, postChannelReply, studyMessages, type ReminderCommand, type StudyAction } from "./discord";
 import { DiscordGateway } from "./gateway";
 import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice } from "./model";
 import { sendReminder } from "./reminder-dm";
@@ -72,7 +72,7 @@ type ChannelSession = {
   history: ChatMessage[];
   scheduleId?: string;
   expiryAttempt?: symbol;
-  question?: Question & { selectedAt: number; hint: number };
+  question?: Question & { selectedAt: number; hint: number; sendingHint?: boolean };
   latestChat?: string;
   practice?: Candidate & {
     phase: "delivering" | "waiting" | "feedback" | "answered" | "next"; selectedAt: number;
@@ -145,9 +145,8 @@ export class StudyAgent extends Agent<StudyEnv> {
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected before answering. ";
     const hint = session.question.hints.length ? " Type `hint` for a clue." : "";
     const source = `\n[Source](<${session.question.source}>)`;
-    const content = `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Reply here with your answer.${hint}`;
-    if (content.length + source.length <= 2000) return { sessionId: session.id, content: content + source };
-    return { sessionId: session.id, content };
+    const content = `${notice}${session.question.prompt}\n\n${wait}Reply here with your answer.${hint}`;
+    return { sessionId: session.id, content: content + source };
   }
 
   /** Apply a signed owner rating without waking or extending the channel. */
@@ -507,15 +506,14 @@ export class StudyAgent extends Agent<StudyEnv> {
         if (session.question === scheduled) session.question = undefined;
         reply = "This question is out of date. Run /study again.";
       } else if (hint) {
-        if (session.question !== scheduled) return;
+        if (session.question !== scheduled || scheduled.sendingHint) return;
         reply = scheduled.hints[scheduled.hint] ?? "No more hints. Reply with your answer.";
-        if (scheduled.hint < scheduled.hints.length) scheduled.hint++;
       } else {
         const exact = prompt.trim() === answer.trim();
         const result = exact ? undefined : await practiceFeedback(this.env.LLM,
           { question: scheduled.prompt, answer }, prompt, runId);
-        const label = exact ? "Exact match." : result?.feedback?.slice(0, 500) ?? "Compare your answer with the reference:";
-        reply = `${label}\n${answer.slice(0, 1960 - label.length)}\n\nRate your recall:`;
+        const label = exact ? "Exact match." : result?.feedback ?? result?.error ?? "Compare your answer with the reference:";
+        reply = `${label}\n${answer}\n\nRate your recall:`;
         rating = { id, version };
         console.log({ event: "study.answer", runId });
       }
@@ -544,25 +542,35 @@ export class StudyAgent extends Agent<StudyEnv> {
     // Post only in the original channel, and only for its still-current lease.
     const content = typeof reply === "string" ? reply : reply.content;
     const pending = typeof reply === "string" ? undefined : reply.practiceId;
-    const current = () => this.#session === session && (!pending || this.canDeliverPractice(pending)) &&
+    const clue = hint && scheduled === session.question ? scheduled : undefined;
+    const current = () => this.#session === session && (!clue || session.question === clue) && (!pending || this.canDeliverPractice(pending)) &&
       (!nextId || session.practice?.id === nextId);
     if (!current()) return;
     let sent = false;
+    if (clue) clue.sendingHint = true;
     try {
-      const status = await postChannelReply(session.channelId, token, content, current, rating, nextId);
-      if (status === null) return;
-      sent = status >= 200 && status < 300;
-      turn.outcome = sent ? "delivered" : "failed";
-      if (sent) {
-        this.replyDelivered(session.id, content);
+      const parts = scheduled ? studyMessages(content) : [content];
+      for (const [index, part] of parts.entries()) {
+        if (!current()) return;
+        const controls = index === parts.length - 1 ? rating : undefined;
+        const status = await postChannelReply(session.channelId, token, part, current, controls, nextId);
+        if (status === null) return;
+        if (status < 200 || status >= 300) {
+          turn.outcome = "failed";
+          console.warn({ event: "gateway.channel_reply_failed", runId, status });
+          return;
+        }
+        this.replyDelivered(session.id, part);
         console.log({ event: "gateway.channel_reply", runId, status });
-      } else {
-        console.warn({ event: "gateway.channel_reply_failed", runId, status });
       }
+      sent = true;
+      turn.outcome = "delivered";
+      if (clue && clue.hint < clue.hints.length) clue.hint++;
     } catch {
       turn.outcome = "failed";
       console.warn({ event: "gateway.channel_reply_failed", runId });
     } finally {
+      if (clue) clue.sendingHint = false;
       if (pending) this.practiceDelivered(pending, sent);
       if (!sent && nextId && item && session.practice === item && item.phase === "answered") item.phase = "waiting";
     }
