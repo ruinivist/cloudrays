@@ -11,4 +11,3 @@ export async function studyDatabase(t) {
   await worker.applyD1Migrations("STUDY_DB");
   return (await worker.getEnv()).STUDY_DB;
 }
-
