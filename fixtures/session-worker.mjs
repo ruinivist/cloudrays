@@ -805,7 +805,7 @@ export class StudyAgent extends ProductionAgent {
   /** Insert cards only in the isolated test Worker, never via a Discord action. */
   seed(id, due = now) {
     return this.env.STUDY_DB.prepare(
-      "INSERT INTO cards (id, source, prompt, answer, due) VALUES (?, 'test.md', ?, 'Paris', ?)",
+      "INSERT INTO cards (id, source, prompt, answer, due, repository, slug) VALUES (?1, 'test.md', ?2, 'Paris', ?3, 'test', ?1)",
     ).bind(id, `Question ${id}?`, due).run();
   }
 

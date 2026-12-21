@@ -26,7 +26,7 @@ const scheduler = fsrs();
 
 /** Count due cards without loading their contents. */
 export async function dueCount(db: D1Database) {
-  const row = await db.prepare("SELECT count(*) AS count FROM cards WHERE due <= ?")
+  const row = await db.prepare("SELECT count(*) AS count FROM cards WHERE suspended = 0 AND due <= ?")
     .bind(Date.now()).first<{ count: number }>();
   return row!.count;
 }
@@ -36,7 +36,7 @@ export async function enrollCards(db: D1Database, items: { id: string; url: stri
   if (!items.length) return 0;
   const due = Date.now();
   const insert = db.prepare(`
-    INSERT INTO cards (id, source, prompt, answer, due) VALUES (?, ?, ?, ?, ?)
+    INSERT INTO cards (id, source, prompt, answer, due, repository, slug) VALUES (?1, ?2, ?3, ?4, ?5, 'discord', ?1)
     ON CONFLICT(id) DO NOTHING
   `);
   const results = await db.batch(items.map(item => insert.bind(item.id, item.url, item.question, item.answer, due)));
@@ -46,13 +46,13 @@ export async function enrollCards(db: D1Database, items: { id: string; url: stri
 /** Read the oldest due card without changing its schedule or version. */
 export function get_due_cards(db: D1Database) {
   return db.prepare(`
-    SELECT id, version, prompt, answer, source FROM cards WHERE due <= ? ORDER BY due, id LIMIT 1
+    SELECT id, version, prompt, answer, source FROM cards WHERE suspended = 0 AND due <= ? ORDER BY due, id LIMIT 1
   `).bind(Date.now()).first<Question>();
 }
 
 /** Check the version again in the atomic batch so only one concurrent rating wins. */
 export async function record_fsrs_review(db: D1Database, card: CardRef, rating: ReviewRating) {
-  const state = await db.prepare("SELECT due, fsrs FROM cards WHERE id = ? AND version = ?")
+  const state = await db.prepare("SELECT due, fsrs FROM cards WHERE suspended = 0 AND id = ? AND version = ?")
     .bind(card.id, card.version).first<{ due: number; fsrs: string | null }>();
   if (!state) return null;
 
@@ -64,10 +64,10 @@ export async function record_fsrs_review(db: D1Database, card: CardRef, rating: 
   const [, update] = await db.batch([
     db.prepare(`
       INSERT INTO reviews (id, card_id, version, rating, reviewed_at, next_due)
-      SELECT ?, id, version, ?, ?, ? FROM cards WHERE id = ? AND version = ?
+      SELECT ?, id, version, ?, ?, ? FROM cards WHERE suspended = 0 AND id = ? AND version = ?
     `).bind(crypto.randomUUID(), rating, now, due, card.id, card.version),
     db.prepare(`
-      UPDATE cards SET fsrs = ?, due = ?, version = version + 1 WHERE id = ? AND version = ?
+      UPDATE cards SET fsrs = ?, due = ?, version = version + 1 WHERE suspended = 0 AND id = ? AND version = ?
     `).bind(JSON.stringify(next), due, card.id, card.version),
   ]);
   return update.meta.changes ? due : null;
