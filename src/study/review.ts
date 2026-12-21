@@ -21,7 +21,7 @@ export const ratings = ["Again", "Hard", "Good", "Easy"] as const;
 export type ReviewRating = typeof ratings[number];
 export type CardRef = { id: string; version: number };
 
-export type Question = CardRef & { prompt: string; answer: string; source: string };
+export type Question = CardRef & { prompt: string; answer: string; source: string; kind: "qa" | "cloze"; hints: string[] };
 const scheduler = fsrs();
 
 /** Count due cards without loading their contents. */
@@ -32,10 +32,18 @@ export async function dueCount(db: D1Database) {
 }
 
 /** Read the oldest due card without changing its schedule or version. */
-export function get_due_cards(db: D1Database) {
-  return db.prepare(`
-    SELECT id, version, prompt, answer, source FROM cards WHERE suspended = 0 AND due <= ? ORDER BY due, id LIMIT 1
-  `).bind(Date.now()).first<Question>();
+export async function get_due_cards(db: D1Database): Promise<Question | null> {
+  const row = await db.prepare(`
+    SELECT id, version, prompt, answer, source, kind, hints FROM cards
+    WHERE suspended = 0 AND due <= ? ORDER BY due, id LIMIT 1
+  `).bind(Date.now()).first<Omit<Question, "hints"> & { hints: string }>();
+  return row && { ...row, hints: JSON.parse(row.hints) };
+}
+
+/** Revalidate a session prompt after another client may have edited or rated it. */
+export async function isCurrent(db: D1Database, card: CardRef) {
+  return !!await db.prepare("SELECT 1 FROM cards WHERE id = ? AND version = ? AND suspended = 0")
+    .bind(card.id, card.version).first();
 }
 
 /** Check the version again in the atomic batch so only one concurrent rating wins. */

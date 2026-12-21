@@ -77,11 +77,11 @@ Ordinary DMs and `/chat` share the full conversation from the start of the open 
 
 ## Study reviews
 
-`/study` shows a due question. Your next plain-text DM is your answer. Comparison is literal; you judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date.
+`/study` shows a due question. For a question with clues, reply `hint` to see the next one without grading. Otherwise your next plain-text DM is your answer. Exact matches show the reference directly; other answers get AI feedback when available. You judge recall yourself. Only your first valid click on **Again**, **Hard**, **Good** or **Easy** changes the schedule. The bot confirms your rating and next due date.
 
 Repeat `/study` to see an unanswered question again. Closing the session discards it without changing the due date. Once answered, you can still rate it after `/sleep`, even if the same card appears again. Buttons carry the card ID and version. The first rating advances that version, invalidating every other button for it.
 
-`src/study/review.ts` stores cards and reviews in D1 and uses `ts-fsrs` for scheduling. A confirmed card starts due with its question, reference answer and source link. Later note edits or deletions leave the card and its history intact.
+`src/study/review.ts` stores cards and reviews in D1 and uses `ts-fsrs` for scheduling. A published card starts due. Only approved publication updates content or suspends missing cards. Edits, moves and restoration keep the schedule and invalidate older buttons.
 
 ## Daily reminders
 

@@ -57,7 +57,7 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { traceTurn } from "./tracing";
 import type { Turn } from "./turn";
-import { type CardRef, type ReviewRating, get_due_cards, dueCount, record_fsrs_review, type Question } from "./study/review";
+import { type CardRef, type ReviewRating, get_due_cards, isCurrent, dueCount, record_fsrs_review, type Question } from "./study/review";
 
 type StudyEnv = Env & {
   DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;
@@ -72,7 +72,7 @@ type ChannelSession = {
   history: ChatMessage[];
   scheduleId?: string;
   expiryAttempt?: symbol;
-  question?: Question & { selectedAt: number };
+  question?: Question & { selectedAt: number; hint: number };
   latestChat?: string;
   practice?: Candidate & {
     phase: "delivering" | "waiting" | "feedback" | "answered" | "next"; selectedAt: number;
@@ -126,10 +126,15 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (warning) return warning;
     if (!session || session !== this.#session) return "The DM session closed. Run /study again.";
 
+    const pending = session.question;
+    if (pending && !await isCurrent(this.env.STUDY_DB, pending) && session.question === pending) {
+      session.question = undefined;
+    }
+    if (session !== this.#session) return "The DM session closed. Run /study again.";
     if (!session.question) {
       const card = await get_due_cards(this.env.STUDY_DB);
       if (session !== this.#session) return "The DM session closed. Run /study again.";
-      if (card && !session.question) session.question = { ...card, selectedAt: Date.now() };
+      if (card && !session.question) session.question = { ...card, selectedAt: Date.now(), hint: 0 };
     }
     console.log({ event: "study.question", runId, due: !!session.question });
     if (!session.question) return { sessionId: session.id, content: "No cards are due." };
@@ -138,7 +143,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     session.practice = undefined;
     session.latestChat = undefined;
     const wait = this.#gateway?.state === "connected" ? "" : "Wait for /status to show connected before answering. ";
-    const content = `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Reply here with your answer.`;
+    const hint = session.question.hints.length ? " Type `hint` for a clue." : "";
+    const source = `\n[Source](<${session.question.source}>)`;
+    const content = `${notice}${session.question.prompt.slice(0, 1750)}\n\n${wait}Reply here with your answer.${hint}`;
+    if (content.length + source.length <= 2000) return { sessionId: session.id, content: content + source };
     return { sessionId: session.id, content };
   }
 
@@ -481,17 +489,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     const item = session.practice;
     const practicing = item?.phase === "waiting" && writtenAt > item.selectedAt;
     if (practicing) item.phase = "feedback";
-    let feedback: { content: string; card: CardRef } | undefined;
-    if (question && writtenAt > question.selectedAt) {
-      session.question = undefined;
-      const { id, version, answer } = question;
-      const label = prompt.trim() === answer.trim() ? "Exact match." : "Compare your answer with the reference:";
-      feedback = { content: `${label}\n${answer.slice(0, 1800)}\n\nRate your recall:`, card: { id, version } };
-      console.log({ event: "study.answer", runId });
-    }
-
-    // Ordinary text refreshes through chat below. Answers bypass chat.
-    if (practicing || feedback) {
+    const scheduled = question && writtenAt > question.selectedAt ? question : undefined;
+    const hint = scheduled && scheduled.hints.length > 0 && prompt.trim().toLowerCase() === "hint";
+    if (scheduled && !hint) session.question = undefined;
+    if (practicing || scheduled) {
       session.history.push({ role: "user", content: prompt });
       if (await this.wakeGateway(session.channelId, runId)) return;
     }
@@ -499,7 +500,26 @@ export class StudyAgent extends Agent<StudyEnv> {
 
     let reply: string | { content: string; practiceId?: string };
     let nextId: string | undefined;
-    if (practicing) {
+    let rating: CardRef | undefined;
+    if (scheduled) {
+      const { id, version, answer } = scheduled;
+      if (!await isCurrent(this.env.STUDY_DB, scheduled)) {
+        if (session.question === scheduled) session.question = undefined;
+        reply = "This question is out of date. Run /study again.";
+      } else if (hint) {
+        if (session.question !== scheduled) return;
+        reply = scheduled.hints[scheduled.hint] ?? "No more hints. Reply with your answer.";
+        if (scheduled.hint < scheduled.hints.length) scheduled.hint++;
+      } else {
+        const exact = prompt.trim() === answer.trim();
+        const result = exact ? undefined : await practiceFeedback(this.env.LLM,
+          { question: scheduled.prompt, answer }, prompt, runId);
+        const label = exact ? "Exact match." : result?.feedback?.slice(0, 500) ?? "Compare your answer with the reference:";
+        reply = `${label}\n${answer.slice(0, 1960 - label.length)}\n\nRate your recall:`;
+        rating = { id, version };
+        console.log({ event: "study.answer", runId });
+      }
+    } else if (practicing) {
       if (session.practice !== item) return;
       const result = this.#allowed(item) ? await practiceFeedback(this.env.LLM, item, prompt, runId) : undefined;
       if (this.#session !== session || session.practice !== item) return;
@@ -517,7 +537,7 @@ export class StudyAgent extends Agent<StudyEnv> {
       }
     } else {
       // Gateway messages bypass the 28-second deferred interaction deadline.
-      reply = feedback?.content ?? await this.#chat(prompt, runId, session.channelId, 36_000);
+      reply = await this.#chat(prompt, runId, session.channelId, 36_000);
     }
     if (this.#session !== session) return;
 
@@ -529,7 +549,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     if (!current()) return;
     let sent = false;
     try {
-      const status = await postChannelReply(session.channelId, token, content, current, feedback?.card, nextId);
+      const status = await postChannelReply(session.channelId, token, content, current, rating, nextId);
       if (status === null) return;
       sent = status >= 200 && status < 300;
       turn.outcome = sent ? "delivered" : "failed";

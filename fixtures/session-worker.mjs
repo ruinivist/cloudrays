@@ -590,6 +590,9 @@ export class StudyAgent extends ProductionAgent {
     assert.equal((await daily()).id, first.id);
 
     // No due cards: rearm silently. No model, socket or private channel is needed.
+    await this.seed("suspended");
+    await this.env.STUDY_DB.prepare("UPDATE cards SET suspended = 1 WHERE id = 'suspended'").run();
+    assert.match(await this.gatewayStatus(), /Due cards: 0/);
     await this.seed("future", now + 7 * 86400000);
     await fire(first);
     assert.deepEqual(posts, []);
@@ -721,11 +724,42 @@ export class StudyAgent extends ProductionAgent {
     fresh.message("study", "Lyon");
     fresh.message("study", "ordinary chat");
     await Promise.all(this.turns);
-    assert.deepEqual(this.prompts, ["ordinary chat"]);
+    assert.ok(this.prompts.includes("ordinary chat"));
+    assert.ok(this.prompts.some(text => text.includes('"reference":"Paris"')));
     assert.equal(buttons.length, 1);
     assert.deepEqual(buttons[0].map(({ label }) => label), ["Again", "Hard", "Good", "Easy"]);
-    assert.ok(posts.some(([, content]) => content.includes("Compare") && content.includes("Paris")));
+    assert.ok(posts.some(([, content]) => content.includes("Lyon") && content.includes("Paris")));
     assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
+    await this.sleepGateway("cleanup");
+  }
+
+  /** Exercise authored hints and cloze feedback on a live lease without rating. */
+  async checkAuthored() {
+    const socket = await this.startSession();
+    const { send, responses, requests } = this.practiceProvider(socket);
+    const db = this.env.STUDY_DB;
+    await this.seed("hints");
+    await db.prepare(`UPDATE cards SET hints = '["first clue","second clue"]'`).run();
+    const first = await this.study(channel, "first");
+    assert.match(first.content, /hint/);
+    assert.equal(await send("hint"), "first clue");
+    assert.deepEqual(await this.study(channel, "repeat"), first);
+    assert.equal(await send("Hint"), "second clue");
+    assert.match(await send("hint"), /No more hints/);
+    assert.equal(requests.length, 0);
+    assert.equal(buttons.length, 0);
+    await db.prepare("UPDATE cards SET suspended = 1, version = version + 1").run();
+    assert.match((await this.study(channel, "stale")).content, /No cards/);
+    await db.prepare(`UPDATE cards SET suspended = 0, kind = 'cloze', hints = '[]', version = 3,
+      prompt = '[...] and [...]', answer = 'one and two'`).run();
+    assert.match((await this.study(channel, "cloze")).content, /\[...\] and \[...\]/);
+    responses.push("Both correct.");
+    assert.match(await send("one, two"), /Both correct.*\none and two/);
+    assert.match(JSON.stringify(requests[0]), /one and two/);
+    assert.equal(buttons.length, 1);
+    assert.equal(buttons[0].length, 4);
+    assert.equal(await db.prepare("SELECT * FROM reviews").first(), null);
+    assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 3);
     await this.sleepGateway("cleanup");
   }
 

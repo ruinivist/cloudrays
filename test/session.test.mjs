@@ -117,3 +117,7 @@ test("a late owner message beats delayed expiry, but only a new wake reopens a c
 test("a Gateway reconnect resumes the same DM without resetting expiry", { timeout: 15_000 }, async (t) => {
   await (await sessionAgent(t)).checkResume();
 });
+
+test("authored hints advance without grading and cloze answers share one rating", async t => {
+  await (await sessionAgent(t)).checkAuthored();
+});

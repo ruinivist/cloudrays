@@ -274,7 +274,7 @@ export async function generateStudyReply(
 }
 
 /** Compare only against this question's evidence, without any retrieval or rating tools. */
-export async function practiceFeedback(binding: Ai, item: Practice, response: string, runId: string) {
+export async function practiceFeedback(binding: Ai, item: { question: string; answer: string; quote?: string }, response: string, runId: string) {
   const started = Date.now();
   try {
     const { text, usage, finishReason } = await generateText({
