@@ -22,8 +22,9 @@ export function snapshot(cwd) {
   if (!match) throw new Error("Expected a GitHub owner/repository origin");
   const repository = match[1].toLowerCase();
   // FETCH_HEAD is shared with unrelated fetches. Pin the advertised main instead.
-  const sha = decode(git("ls-remote", "--exit-code", "origin", "refs/heads/main")).split("\t")[0];
-  if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid pushed revision");
+  const refs = decode(git("ls-remote", "--exit-code", "origin", "refs/heads/main"));
+  const sha = refs.split("\n").find(row => row.endsWith("\trefs/heads/main"))?.split("\t")[0];
+  if (!sha || !/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid pushed revision");
   git("fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "origin", sha);
   if (decode(git("rev-parse", "HEAD")).trim() !== sha || git("status", "--porcelain", "--untracked-files=all").length) {
     console.warn("Local checkout differs from pushed main; local changes are excluded.");

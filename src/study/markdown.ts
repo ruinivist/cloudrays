@@ -41,7 +41,7 @@ function scan(text: string, unclosed?: (line: number) => void) {
     const start = i++;
     while (i < lines.length && !lines[i].literal && visible[i].trim()) i++;
     const masked = visible.slice(start, i).join("\n")
-      .replace(/(?<!`)(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, match => match.replace(/[^\n]/g, " "));
+      .replace(/(?<![\\`])(?:\\\\)*(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, match => match.replace(/[^\n]/g, " "));
     masked.split("\n").forEach((line, n) => { visible[start + n] = line; });
   }
   return lines.map(({ raw, line }, index) => {

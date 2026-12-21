@@ -133,3 +133,9 @@ test("multiline code spans preserve literal cloze and marker syntax", () => {
   assert.equal(result.cards[0].answer, `${literal}\nreal`);
   assert.equal(result.cards[0].prompt, `${literal}\n[...]`);
 });
+
+test("escaped backticks cannot swallow the next card's identity", () => {
+  const result = deck("<!-- sr:one -->\n==one== \\`\n<!-- sr:two -->\n\\` ==two==");
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.cards.map(card => card.slug), ["one", "two"]);
+});

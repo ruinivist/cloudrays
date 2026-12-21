@@ -39,6 +39,8 @@ test("preview fetches pushed main only and fails closed on invalid or missing sn
   assert.equal(deck.cards[0].answer, "first");
   assert.match(warn.mock.calls[0].arguments[0], /excluded/);
   git("commit", "-am", "invalid");
+  git("push", "origin", "HEAD:refs/heads/a/refs/heads/main");
+  assert.deepEqual(snapshot(cwd), deck);
   git("push", "origin", "main");
   assert.throws(() => snapshot(cwd), /missing or invalid slug/);
   git("rm", "sr/a.md");
