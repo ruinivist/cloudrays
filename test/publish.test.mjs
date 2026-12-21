@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { receipt, snapshot } from "../scripts/sync.mjs";
+import { checked } from "../scripts/validate.mjs";
 import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";
@@ -110,4 +111,53 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   await publish(db, remove);
   assert.equal((await read()).suspended, 1);
   assert.equal(await db.prepare("SELECT suspended FROM cards WHERE repository='other'").first("suspended"), 0);
+});
+
+test("one authored card retains identity, history and schedule across the full lifecycle", async t => {
+  const db = await studyDatabase(t);
+  const repo = "fixture/notes";
+  const read = () => db.prepare("SELECT * FROM cards").first();
+  const history = () => db.prepare("SELECT * FROM reviews").all().then(result => result.results);
+  /** Parse each revision the way the portable skill does, including a valid empty deck. */
+  async function commit(revision, path, text) {
+    const files = new Map();
+    if (path) {
+      files.set(path, "# Topic");
+      files.set(`sr/${path}`, `# Topic\n<!-- sr:stable -->\n${text}`);
+    }
+    const plan = await preview(db, repo, revision, checked(repo, files));
+    await publish(db, plan);
+    return read();
+  }
+  const original = await commit("first", "One.md", "==one== then ==two==");
+  assert.deepEqual(await history(), []);
+  const discord = await get_due_cards(db);
+  const other = await get_due_cards(db);
+  assert.deepEqual(discord, other);
+  assert.equal(discord.prompt, "[...] then [...]");
+  assert.equal(discord.answer, "one then two");
+  const due = await record_fsrs_review(db, other, "Good");
+  assert.equal(await record_fsrs_review(db, discord, "Easy"), null);
+  assert.equal(await get_due_cards(db), null);
+  const rated = await read();
+  const reviews = await history();
+  assert.equal(reviews.length, 1);
+  const text = "==one== before ==two==";
+  const edited = await commit("edit", "One.md", text);
+  const moved = await commit("move", "Two.md", text);
+  assert.match(moved.source, /Two.md#topic$/);
+  const unchanged = await commit("same", "Two.md", text);
+  assert.deepEqual(unchanged, moved);
+  const suspended = await commit("empty");
+  assert.equal(suspended.suspended, 1);
+  const restored = await commit("restore", "Two.md", text);
+  assert.equal(restored.suspended, 0);
+  assert.deepEqual([edited, moved, suspended, restored].map(row => row.version), [3, 4, 5, 6]);
+  for (const row of [edited, moved, suspended, restored]) {
+    assert.equal(row.id, original.id);
+    assert.equal(row.due, due);
+    assert.equal(row.fsrs, rated.fsrs);
+    assert.equal(await record_fsrs_review(db, { id: row.id, version: row.version - 1 }, "Again"), null);
+  }
+  assert.deepEqual(await history(), reviews);
 });
