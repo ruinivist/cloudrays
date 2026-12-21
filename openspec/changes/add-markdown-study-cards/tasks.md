@@ -23,7 +23,7 @@ Each checkbox represents one planned commit. Include relevant tests and document
 ## 4. Authoring skill
 
 - [x] 4.1 `build: bundle study skill scripts` — Package format guidance, `validate.mjs`, `sync.mjs`, shared logic and nonsecret Wrangler configuration. Verify offline validation and authenticated publishing from an unrelated fixture repository without a Cloudrays checkout or Discord registration.
-- [ ] 4.2 `feat: add flashcard authoring skill` — Exercise creation and revision against repository conventions. Verify stable markers, untouched notes, validation before commit, repository-specific and fallback commit messages, preserved staged work and safe stops on overlap or failure. Confirm no implicit push and no apply after declined approval.
+- [x] 4.2 `feat: add flashcard authoring skill` — Exercise creation and revision against repository conventions. Verify stable markers, untouched notes, validation before commit, repository-specific and fallback commit messages, preserved staged work and safe stops on overlap or failure. Confirm no implicit push and no apply after declined approval.
 
 ## 5. Discord
 

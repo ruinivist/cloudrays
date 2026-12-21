@@ -17,6 +17,7 @@ for (const file of ["docs/card-format.md", "scripts/validate.mjs", "scripts/sync
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(file, dest);
 }
+copyFileSync("skills/flashcards/SKILL.md", join(output, "SKILL.md"));
 writeFileSync(join(output, "scripts/wrangler.json"), JSON.stringify({
   name: "cloudrays-study-sync", compatibility_date,
   d1_databases: [{ binding, database_name, database_id, remote: true }],
