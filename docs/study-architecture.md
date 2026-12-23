@@ -6,23 +6,25 @@ The owner reviews cards exclusively in the browser. The browser defines how a pu
 
 The local skill already publishes approved Git snapshots to D1. Maintaining a separate GitHub index for the bot meant storing private notes again, managing credentials and refreshing cached text. Browser review only needs the published cards and their source links. We retired the bot and its index together.
 
-## One library, two entry points
+## One schedule across devices
 
-    Notes checkout                  Browser tab
-          |                              |
-    Local skill                   Loopback Worker
-          |                              |
-          +---------- src/study/ --------+
-                          |
-                   cloudrays-study (D1)
+    Notes checkout       Local tab         Hosted tab
+          |                  |                  |
+    Local skill        Loopback Worker    Access + hosted Worker
+          |                  |                  |
+          |                  +-- study-http.ts -+
+          |                          |
+          +-------- src/study/ ------+
+                        |
+                 cloudrays-study (D1)
 
-Each process imports the parts of the library it uses. There is no shared application server to deploy or public sync endpoint to secure. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
+The hosted Worker verifies the signed Access assertion before dispatching any request. Both entry points pin their origin and require same-origin JSON requests for the queue and ratings. The website has no sync endpoint. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
 
 | Owner | Responsibilities |
 | --- | --- |
 | Study library | Parse mirrors, resolve sources, compare decks, apply approved changes, select cards, order hints, mask and reveal blanks, run FSRS and execute study SQL. |
 | Local skill | Read note conventions, edit mirrors, run bundled scripts, read local commits, present changes and obtain approval. |
-| Local browser and its Worker | Start on loopback, render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker. |
+| Browser and its Workers | Render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker. |
 
 Keep client dependencies outside the library. Pass the D1 binding into storage operations. Return structured data, including card ID, version, source, Markdown and review outcomes. The browser renders these results. Keep scheduling policy and SQL in the library.
 

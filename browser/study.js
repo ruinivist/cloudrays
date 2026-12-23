@@ -22,14 +22,32 @@ let scope = "";
 let request = 0;
 let card = null;
 
+const signInRequired = new Error("Sign in required");
+
 /** Send only same-origin study requests, leaving outcome checks to the caller. */
-function post(route, data) {
-  return fetch(`/api/${route}`, {
+async function post(route, data) {
+  const response = await fetch(`/api/${route}`, {
     method: "POST",
     mode: "same-origin",
+    redirect: "manual",
     headers: { "Content-Type": "application/json", "X-Study": "1" },
     body: JSON.stringify(data),
   });
+  if (response.type === "opaqueredirect" || response.status === 401 || response.status === 403) {
+    throw signInRequired;
+  }
+  return response;
+}
+
+/** Access login needs a top-level navigation. Never replay an interrupted write. */
+function recover(error, retry) {
+  reload.hidden = false;
+  if (error === signInRequired) {
+    status.textContent += " Sign in again to continue.";
+    reload.onclick = () => location.reload();
+  } else {
+    reload.onclick = retry;
+  }
 }
 
 /** Build independent disclosure and selection buttons in published order. */
@@ -112,11 +130,10 @@ async function load(next, notice = "", saved = false) {
     status.textContent = notice;
     article.hidden = show.hidden = false;
     prompt.focus({ preventScroll: true });
-  } catch {
+  } catch (error) {
     if (current !== request) return;
     status.textContent = `${saved ? "Rating saved. " : ""}${notice}Could not load the queue.`;
-    reload.hidden = false;
-    reload.onclick = () => load(scope, notice, saved);
+    recover(error, () => load(scope, notice, saved));
   }
 }
 
@@ -145,11 +162,10 @@ async function rate(rating) {
     } else if (response.status !== 200 || (await response.json()).saved !== true) {
       throw new Error("Unconfirmed rating");
     }
-  } catch {
+  } catch (error) {
     status.textContent = "Could not confirm the save. Reload to check the queue.";
     ratings.hidden = true;
-    reload.hidden = false;
-    reload.onclick = () => load(scope);
+    recover(error, () => load(scope));
     reload.focus();
     return;
   } finally {

@@ -132,3 +132,19 @@ test("disclosure preserves reveal, latest scope wins and missing scopes return t
   assert.deepEqual(calls.map(([, body]) => body.scope), ["", "repo", "note", "repo", ""]);
   assert.match(nodes["#status"].textContent, /Showing All cards/);
 });
+
+test("Access redirects require navigation without replaying the rating", async t => {
+  const { nodes, calls, responses, buttons } = await tab(t);
+  const reload = t.mock.fn();
+  t.after(() => delete globalThis.location);
+  globalThis.location = { reload };
+
+  nodes["#show"].onclick();
+  responses.push({ type: "opaqueredirect" });
+  await buttons[2].onclick();
+  assert.match(nodes["#status"].textContent, /Could not confirm.*Sign in/);
+  assert.equal(nodes["#ratings"].hidden, true);
+  nodes["#reload"].onclick();
+  assert.equal(reload.mock.callCount(), 1);
+  assert.deepEqual(calls.map(([url]) => url), ["/api/queue", "/api/rate"]);
+});

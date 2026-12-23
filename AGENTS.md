@@ -6,8 +6,9 @@ use the current specs for expected behavior.
 
 ## Where changes belong
 
-- Keep the canonical browser review UI in `browser/` and its Worker in
-  `src/local-study.ts`. Serve only on loopback.
+- Keep the canonical browser review UI in `browser/` and shared HTTP handling in
+  `src/study-http.ts`. Keep `src/local-study.ts` loopback-only. Deploy only
+  `src/hosted-study.ts` behind owner-only Cloudflare Access with previews off.
 - Keep card parsing, publication, selection, FSRS scheduling and study SQL in
   `src/study/`. Only a current rating may advance the schedule and record a
   review. Commit both together. See [study architecture](docs/study-architecture.md)

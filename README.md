@@ -1,8 +1,12 @@
 # Cloudrays
 
-Review Markdown flashcards in a local browser. Git holds the authored cards. Cloudflare D1 holds the published deck, FSRS schedules and review history.
+Review Markdown flashcards in the browser. Git holds the authored cards. Cloudflare D1 holds the published deck, FSRS schedules and review history.
 
 ## Study
+
+Open [Cloudrays](https://cloudrays.ruinivist.workers.dev/) after [setting up Access](docs/study-setup.md#hosted-review). Sign in with the owner email and PIN. Hosted and local ratings update the same live schedule.
+
+### Run locally
 
 Use Node.js 24.2 or newer and an account with access to the database in `wrangler.study.jsonc`.
 
@@ -28,6 +32,6 @@ make test
 make build
 ```
 
-Tests use isolated databases. The build dry-runs the local Worker bundle. Run `npm run build:skill` to produce the portable skill. Keep the study service on loopback.
+Tests use isolated databases. The build dry-runs both Worker bundles. Run `npm run build:skill` to produce the portable skill. Keep the local service on loopback.
 
 Review scripts and direct dependencies in `package.json`. npm generates `package-lock.json` to pin the dependency tree and integrity hashes for `npm ci`.

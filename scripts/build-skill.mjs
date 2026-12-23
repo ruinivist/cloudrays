@@ -15,7 +15,7 @@ const { binding, database_name, database_id } = d1_databases.find(db => db.bindi
 for (const file of ["docs/card-format.md", "scripts/validate.mjs", "scripts/sync.mjs",
   "scripts/flashcards.mjs", "scripts/preview.mjs", "browser/preview.html", "browser/preview.css", "browser/preview.js",
   "browser/render.js", "browser/study.css", "browser/index.html", "browser/study.js",
-  "wrangler.study.jsonc", "src/local-study.ts", "src/study/queue.ts", "src/study/review.ts",
+  "wrangler.study.jsonc", "src/local-study.ts", "src/study-http.ts", "src/study/queue.ts", "src/study/review.ts",
   "src/study/markdown.ts", "src/study/publish.ts"]) {
   const dest = join(output, file);
   mkdirSync(dirname(dest), { recursive: true });

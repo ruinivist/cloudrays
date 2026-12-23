@@ -3,6 +3,37 @@
 Git owns the words. D1 owns the schedule. The [architecture guide](study-architecture.md)
 shows where changes belong.
 
+## Hosted review
+
+Use **https://cloudrays.ruinivist.workers.dev/** from a phone or desktop.
+Sign in with the owner's email PIN. If a session expires, choose **Reload**
+to sign in again and read the queue. The browser never repeats a rating
+automatically. Both review modes write to the same live D1 schedule.
+
+### Deploy or update
+
+1. Verify the Wrangler account, subdomain and `cloudrays-study` database ID
+   in both configurations. Never deploy `wrangler.study.jsonc`.
+2. Before enabling the route, set up [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
+   for the entire production hostname as a self-hosted application. Select
+   only one-time PIN login. Set a 30-day application session and a single
+   Allow policy for the exact owner email. Check that a different address
+   is denied. Leave other Workers and account-wide session settings alone.
+3. Prepare a private JSON file outside the repository with three string
+   values. Use `ACCESS_TEAM` for the team slug before `.cloudflareaccess.com`,
+   `ACCESS_AUD` for this application's audience tag and `OWNER_EMAIL` for
+   the exact allowed address. The Worker checks the signed token against
+   these settings before serving assets or calling D1.
+4. Run `npm ci`, `npm run check`, `make test` and `make build`. The build
+   copies the browser dependencies and dry-runs both bundles. After checking
+   Access, run `npx wrangler deploy --config wrangler.hosted.jsonc --secrets-file /path/to/private.json`.
+   Keep version URLs disabled and do not connect branch previews or custom domains.
+5. Check signed-out requests to the page, JavaScript and both API routes.
+   Expect an Access challenge or denial. Check sign-in, scope and reveal
+   without rating a live card. If protection fails, disable the Worker's
+   production route immediately. Always disable the route before removing
+   Access. Local review still works.
+
 ## Review in a local browser
 
 **Ratings change the live D1 schedule.** With the installed skill, run

@@ -71,7 +71,7 @@ test("study starts bundled Wrangler from outside Git and rejects overrides", t =
     assert.deepEqual(process.argv.slice(2), ["dev", "--config", "wrangler.study.jsonc", "--ip", "127.0.0.1", "--port", "8787"]);
     assert.equal(process.env.X_LOCAL_EXPLORER, "false");
     assert.equal(process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV, "false");
-    for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "browser/index.html", "browser/study.js"]) accessSync(file);
+    for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "src/study-http.ts", "browser/index.html", "browser/study.js"]) accessSync(file);
   `);
   const run = (...args) => execFileSync(process.execPath, [cli, "study", ...args], {
     cwd: root, encoding: "utf8", stdio: "pipe",

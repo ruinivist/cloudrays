@@ -9,13 +9,14 @@
     "prestudy": "node scripts/copy-vendor.mjs browser/vendor",
     "study": "node scripts/flashcards.mjs study",
     "prebuild": "npm run prestudy",
-    "build": "wrangler deploy --config wrangler.study.jsonc --dry-run",
+    "build": "wrangler deploy --config wrangler.study.jsonc --dry-run && wrangler deploy --config wrangler.hosted.jsonc --dry-run",
     "build:skill": "node scripts/build-skill.mjs",
     "install:skill": "node scripts/install-skill.mjs",
     "check": "wrangler types --config wrangler.study.jsonc && tsc --noEmit",
     "test": "node --test"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "katex": "0.19.1",
     "markdown-it": "15.2.0",
     "ts-fsrs": "6.0.1"
