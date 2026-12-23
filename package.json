@@ -5,7 +5,7 @@
   "engines": { "node": ">=24.0.0" },
   "scripts": {
     "prestudy": "node scripts/copy-vendor.mjs browser/vendor",
-    "study": "echo 'Ratings write to live cloudrays-study D1.' && X_LOCAL_EXPLORER=false CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.study.jsonc --ip 127.0.0.1 --port 8787",
+    "study": "node scripts/flashcards.mjs study",
     "build": "wrangler deploy --dry-run",
     "build:skill": "node scripts/build-skill.mjs",
     "install:skill": "node scripts/install-skill.mjs",

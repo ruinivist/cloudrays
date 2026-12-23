@@ -14,7 +14,8 @@ const { compatibility_date, d1_databases } = experimental_readRawConfig({ config
 const { binding, database_name, database_id } = d1_databases.find(db => db.binding === "STUDY_DB");
 for (const file of ["docs/card-format.md", "scripts/validate.mjs", "scripts/sync.mjs",
   "scripts/flashcards.mjs", "scripts/preview.mjs", "browser/preview.html", "browser/preview.css", "browser/preview.js",
-  "browser/render.js", "browser/study.css",
+  "browser/render.js", "browser/study.css", "browser/index.html", "browser/study.js",
+  "wrangler.study.jsonc", "src/local-study.ts", "src/study/queue.ts", "src/study/review.ts",
   "src/study/markdown.ts", "src/study/publish.ts"]) {
   const dest = join(output, file);
   mkdirSync(dirname(dest), { recursive: true });
@@ -29,5 +30,7 @@ writeFileSync(join(output, "scripts/wrangler.json"), JSON.stringify({
   d1_databases: [{ binding, database_name, database_id, remote: true }],
 }, null, 2));
 writeFileSync(join(output, "package.json"), JSON.stringify({
-  private: true, type: "module", engines: pkg.engines, dependencies: { wrangler: pkg.devDependencies.wrangler },
+  private: true, type: "module", engines: pkg.engines, dependencies: {
+    wrangler: pkg.devDependencies.wrangler, "ts-fsrs": pkg.dependencies["ts-fsrs"],
+  },
 }, null, 2));

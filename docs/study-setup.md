@@ -6,7 +6,10 @@ shows where changes belong.
 
 ## Review in a local browser
 
-**Ratings change the live Discord schedule.** Check that `wrangler.study.jsonc`
+**Ratings change the live Discord schedule.** With the installed skill, run
+`flashcards study` from any directory. For offline drafts use `flashcards preview`.
+
+To run from source, check that `wrangler.study.jsonc`
 targets the same `cloudrays-study` database as `wrangler.jsonc`. From Cloudrays
 with Node 24.2 or newer and a Cloudflare account with D1 access, run:
 
@@ -64,7 +67,7 @@ Use `npm run build:skill` for a local build in `dist/flashcards` without install
 
 The build copies the instructions, [format](card-format.md), CLI, shared study
 modules and offline browser assets. The generated private npm manifest pins
-Wrangler for sync. `scripts/wrangler.json` contains only the remote D1
+Wrangler for sync and study, plus ts-fsrs for scheduling. `scripts/wrangler.json` contains only the remote D1
 binding, name and compatibility date. No credentials are bundled. Keep the
 skill outside any notes checkout. Rebuild after implementation or target changes.
 

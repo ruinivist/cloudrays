@@ -56,3 +56,26 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
   assert.throws(validate);
   assert.equal(git("rev-parse", "HEAD"), head);
 });
+
+test("study starts bundled Wrangler from outside Git and rejects overrides", t => {
+  const root = mkdtempSync(join(tmpdir(), "study-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const skill = join(root, "skill");
+  execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
+  const cli = join(skill, "scripts/flashcards.mjs");
+  const bin = join(skill, "node_modules/wrangler/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "wrangler.js"), `
+    import assert from "node:assert/strict";
+    import { accessSync } from "node:fs";
+    assert.deepEqual(process.argv.slice(2), ["dev", "--config", "wrangler.study.jsonc", "--ip", "127.0.0.1", "--port", "8787"]);
+    assert.equal(process.env.X_LOCAL_EXPLORER, "false");
+    assert.equal(process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV, "false");
+    for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "browser/index.html", "browser/study.js"]) accessSync(file);
+  `);
+  const run = (...args) => execFileSync(process.execPath, [cli, "study", ...args], {
+    cwd: root, encoding: "utf8", stdio: "pipe",
+  });
+  assert.match(run(), /live Discord schedule/);
+  assert.throws(() => run("--ip", "0.0.0.0"), /Usage: flashcards/);
+});
