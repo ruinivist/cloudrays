@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateDeck } from "../src/study/markdown.ts";
+import { answerParts, validateDeck } from "../src/study/markdown.ts";
 
 const path = "Options/Bond #1.md";
 const url = "https://github.com/me/notes/blob/main/Options/Bond%20%231.md";
@@ -160,4 +160,14 @@ test("escaped backticks cannot swallow the next card's identity", () => {
   const result = deck("<!-- sr:one -->\n⟦one⟧ \\`\n<!-- sr:two -->\n\\` ⟦two⟧");
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.cards.map(card => card.slug), ["one", "two"]);
+});
+
+test("an explanation supplements a solution and ignores markers in code", () => {
+  const marker = "\n<!-- explanation -->\n";
+  const parse = body => deck(`<!-- sr:q -->\n<details><summary>Q</summary>${body}</details>`);
+  const answer = "A\n```html" + marker + "```" + marker + "Reason";
+  assert.deepEqual(answerParts(parse(answer).cards[0].answer), ["A\n```html" + marker + "```", "Reason"]);
+  for (const body of [marker + "Reason", "A" + marker, "A" + marker + "B" + marker + "C"]) {
+    assert.match(parse(body).errors[0], /explanation/);
+  }
 });

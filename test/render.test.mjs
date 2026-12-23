@@ -35,3 +35,14 @@ test("display equations can continue on a line starting with a plus sign", () =>
   assert.match(html, /class="katex-display"/);
   assert.doesNotMatch(html, /<ul>/);
 });
+
+test("only card roles become spans in Markdown and math", () => {
+  const html = markdown(String.raw`[$x$](#target) [mean](#concept) $\htmlClass{condition}{q=0}$`);
+  assert.match(html, /<span class="target"><span class="katex">/);
+  assert.match(html, /<span class="concept">mean<\/span>/);
+  assert.match(html, /class="enclosing condition"/);
+  assert.doesNotMatch(html, /<a /);
+  const unsafe = markdown(String.raw`[x](#other) $\htmlClass{target other}{x}$ $\htmlStyle{display:none}{x}$`);
+  assert.doesNotMatch(unsafe, /<a |class="enclosing|style="display:none/);
+  assert.match(markdown("`[x](#target)`"), /<code>\[x\]\(#target\)<\/code>/);
+});

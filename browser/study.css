@@ -2,6 +2,7 @@
    Scroll panes independently so long answers don't move the tree. */
 :root {
   color-scheme: light dark;
+  background: light-dark(Canvas, #1c1b22);
   font: 100%/1.65 "JetBrains Mono", ui-monospace, monospace;
   --line: color-mix(in srgb, CanvasText 18%, Canvas);
   --tint: color-mix(in srgb, CanvasText 8%, Canvas);
@@ -68,6 +69,22 @@ header { justify-content: space-between; gap: 1rem; font-size: .875rem; }
 #due { white-space: nowrap; }
 #status:not(:empty), article { margin-top: 3rem; }
 #answer { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+article {
+  --target: light-dark(#15569b, #91c6ff);
+  --concept: light-dark(#00654d, #8cdec1);
+  --condition: light-dark(#854700, #ffd18a);
+  color: light-dark(#43434b, #cbcbd2);
+}
+article .katex { color: light-dark(#101014, white); }
+article .target, .target .katex, article summary { color: var(--target); }
+article .concept, .concept .katex { color: var(--concept); }
+article .condition, .condition .katex { color: var(--condition); }
+article span.concept:not(.katex *) { font-weight: bold; }
+article details { margin-top: 1.5rem; }
+article details + details { margin-top: .7rem; }
+article summary { cursor: pointer; }
+#answer .katex-block { font-size: 1.12rem; }
+
 pre, .katex-block, table { overflow-x: auto; }
 .katex-block { margin: 0; }
 table { display: block; }

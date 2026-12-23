@@ -55,7 +55,7 @@ The app SHALL start on All cards. Selecting a repository, folder or note SHALL r
 - **THEN** the app shows a retryable error instead of reporting completion
 
 ### Requirement: Self-graded recall
-The browser SHALL present the prompt alone with Show answer, then reveal the reference answer and four ratings. It SHALL support Markdown, literal code and KaTeX, require no typed answer and make no AI requests. Viewing and revealing SHALL leave the schedule and history unchanged.
+The browser SHALL present the prompt with optional collapsed hints and Show answer, then reveal the reference answer and four ratings. It SHALL support Markdown, literal code and KaTeX, require no typed answer and make no AI requests. Viewing and revealing SHALL leave the schedule and history unchanged.
 
 #### Scenario: Reveal a question
 - **WHEN** the owner clicks Show answer or uses Space on the prompt
@@ -87,6 +87,17 @@ After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 
 
 ### Requirement: Consistent card rendering
 Offline preview, local review and hosted review SHALL interpret the same card Markdown consistently, preserving literal prices and code and distinguishing inline from display math.
+
+#### Scenario: Optional recall aids
+- **WHEN** a question includes hints and an explanation
+- **THEN** hints are individually expandable before reveal and the explanation is unavailable
+- **AND** reveal shows the solution above the ordered hints and explanation, all aids collapsed
+- **AND** opening an aid does not record a review
+
+#### Scenario: Emphasis
+- **WHEN** the card marks a recall target, concept or condition
+- **THEN** each view uses blue, mint green or amber respectively, with theme-appropriate contrast
+- **AND** ordinary math stands out from muted prose without requiring markup
 
 #### Scenario: Prices beside a formula
 - **WHEN** a card contains `Price $5 or $10 with $x$.`

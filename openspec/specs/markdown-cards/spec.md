@@ -37,6 +37,16 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 - **WHEN** the first card precedes all headings and two later cards follow `## Macaulay duration` with a fenced example containing another heading
 - **THEN** all three cards share the same path without a fragment or heading diagnostics
 
+#### Scenario: Optional explanation
+- **WHEN** a Q&A answer includes a standalone `<!-- explanation -->` outside code
+- **THEN** it separates the solution from the explanation within the stored answer
+- **AND** validation rejects multiple separators or an empty solution or explanation
+
+#### Scenario: Semantic emphasis
+- **WHEN** Markdown links use the exact fragments `#target`, `#concept` or `#condition`
+- **THEN** the renderer treats them as emphasis without navigation
+- **AND** KaTeX permits only those three role names in `\htmlClass` while other trusted HTML commands remain disabled
+
 #### Scenario: Question with hints
 - **WHEN** a marker precedes an outer `<details>` with a question summary, two nested details with summary `Hint`, and an answer
 - **THEN** the parser returns the question, both hint bodies in order and the remaining answer separately, preserving inline and display math

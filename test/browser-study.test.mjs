@@ -43,19 +43,20 @@ async function tab(t, deck) {
 
 test("preview resets hints, answer and focus when navigating local cards", async t => {
   const { get, calls, key } = await tab(t, [
-    { ...card, slug: "a", path: "sr/A.md", hints: ["First", "Second"] },
+    { ...card, kind: "qa", answer: "Reference\n<!-- explanation -->\nReason", slug: "a", path: "sr/A.md", hints: ["First", "Second"] },
     { ...card, slug: "b", path: "sr/B.md", hints: [] },
   ]);
   assert.equal(document.activeElement, get("#prompt"));
-  get("#hint").click();
-  await setImmediate();
-  assert.match(get("article").textContent, /First/);
-  assert.doesNotMatch(get("article").textContent, /Second/);
-  get("#hint").click();
+  assert.equal(get("details").open, false);
+  assert.doesNotMatch(get("article").textContent, /Reason|Reference/);
+  get("summary").click();
+  assert.equal(get("details").open, true);
   get("#show").click();
   await setImmediate();
-  assert.match(get("article").textContent, /First[\s\S]*Second[\s\S]*Reference/);
-  assert.equal(get("#hint"), null);
+  assert.match(get("article").textContent, /Reference[\s\S]*First[\s\S]*Second[\s\S]*Reason/);
+  assert.equal(get("details[open]"), null);
+  assert.equal(get("#answer").textContent.trim(), "Reference");
+  assert.equal(get("details:last-child summary").textContent, "Explanation");
   assert.equal(get("#ratings"), null);
   get("#show").click();
   await setImmediate();
@@ -65,7 +66,7 @@ test("preview resets hints, answer and focus when navigating local cards", async
   assert.ok(get("#answer"));
   key("ArrowRight");
   await setImmediate();
-  assert.equal(get("blockquote, #answer, #hint"), null);
+  assert.equal(get("details, #answer"), null);
   assert.equal(document.activeElement, get("#prompt"));
   assert.ok(get("#next").disabled);
   get("li li .scope").click();

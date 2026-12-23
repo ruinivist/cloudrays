@@ -43,7 +43,41 @@ if x == ⟦42⟧:
 Blanks can span lines but cannot nest. `==` is literal text.
 Blank lines stay inside the card. A new marker, heading or end of file ends it.
 For Q&A, put the question in the outer summary. Optional nested details with
-summary `Hint` appear in order. The remaining body is the answer.
+summary `Hint` appear in order. The remaining body is the answer. To add a
+collapsed explanation, put `<!-- explanation -->` on its own line after the
+solution, then write the explanation. Both parts must have content. Hints
+are available before reveal. Revealing shows the solution first, followed
+by collapsed hints and then the collapsed explanation, when present.
+
+## Optional emphasis
+
+Use Markdown link syntax with three reserved fragments. Review renders
+these as colored text. Use `#target` for the recall target, `#condition`
+for assumptions and `#concept` for key ideas. Inside KaTeX, use
+`\htmlClass{concept}{...}` with one of the same three names, without `#`.
+These are the only allowed classes. Leave colors and theme choices to the UI.
+
+```markdown
+<!-- sr:bs-d2 -->
+<details>
+<summary>Under Black–Scholes [$(q=0)$](#condition), express [$d_2$](#target) as the [standardized distance](#concept) from $\ln K$ to $\mathbb E^{\mathbb Q}[\ln S_T]$ in terms of $S_0,K,r,\sigma,T$.</summary>
+
+$$
+\htmlClass{target}{d_2} =
+\frac{\overbrace{\ln(S_0/K)+(r-\tfrac12\sigma^2)T}^{\small\textstyle\htmlClass{concept}{\mathbb E^{\mathbb Q}[\ln S_T]-\ln K}}}
+{\underbrace{\sigma\sqrt T}_{\small\textstyle\htmlClass{concept}{\operatorname{SD}^{\mathbb Q}(\ln S_T)}}}
+$$
+
+<details><summary>Hint</summary>Which term in the terminal log price varies across outcomes?</details>
+
+<!-- explanation -->
+Under the risk-neutral measure, $\ln S_T=\ln S_0+(r-\tfrac12\sigma^2)T+\sigma\sqrt T Z$ with $Z$ standard normal.
+
+The random term averages to zero. Subtracting $\ln K$ from the mean gives the numerator because $\ln S_0-\ln K=\ln(S_0/K)$. Only the random term varies, so the standard deviation is $\sigma\sqrt T$.
+</details>
+```
+
+## Notes and validation
 
 Headings organize cards freely. They need no counterpart in a note.
 If the published commit contains a regular file at the same path outside

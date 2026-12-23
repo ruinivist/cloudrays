@@ -39,6 +39,27 @@ with Ctrl+C. Neither command requires a Git remote or Cloudflare login.
 For preview alone, do not edit, commit, push or sync. If asked to preview edits
 before committing, pause after validation for the owner's review.
 
+## Card style
+
+Follow the user's preferences for emphasis, hints and explanations over these
+defaults. Prefer concise mathematical notation when it makes recall faster.
+Use emphasis sparingly and consistently across the question and answer.
+Keep the question understandable without color and avoid giving away the answer.
+
+- Blue marks the recall target, e.g. `[$d_2$](#target)`.
+- Mint green marks a key concept, relationship or explanatory annotation,
+  e.g. `[standardized distance](#concept)`.
+- Amber marks an assumption or constraint, e.g. `[$q=0$](#condition)`.
+
+Inside a formula use the same roles with `\htmlClass{target}{d_2}`.
+Leave ordinary math and prose unmarked. The UI chooses colors.
+For Q&A cards, consider each aid independently.
+
+- A hint should suggest an intermediate step without giving away the answer.
+  Omit it when there is no useful cue.
+- Add a brief explanation for a non-obvious connection or derivation.
+  Keep extended teaching in the source note. See the [format](docs/card-format.md).
+
 ## Author and commit
 
 1. Read existing and related cards. When working from a note, read it in

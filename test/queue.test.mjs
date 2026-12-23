@@ -25,6 +25,7 @@ test("active paths group standalone cards, retain future notes and follow moves"
     ["c", "Alpha.md", Date.now() + 86400000], ["d", note, 3, "b/notes"],
     ["e", "gone.md", 0, "c/hidden", 1],
   ]);
+  await db.prepare("UPDATE cards SET hints = ? WHERE id = 'a'").bind('["First","Second"]').run();
   const { tree, card } = await readQueue(db, "");
   assert.equal(tree.due, 3);
   assert.deepEqual(tree.children.map(r => [r.label, r.due]), [["a/notes", 2], ["b/notes", 1]]);
@@ -34,6 +35,8 @@ test("active paths group standalone cards, retain future notes and follow moves"
   assert.equal(folder.due, 2);
   assert.deepEqual(folder.children[0].children, [{ label: "%20#", scope: base + note, due: 2, children: [] }]);
   assert.equal(card.source, null);
+  assert.deepEqual(card.hints, ["First", "Second"]);
+  assert.equal(card.kind, "qa");
   assert.equal(card.path, "a/notes / My folder / sub / %20#");
 
   await db.prepare("UPDATE cards SET path = ? WHERE id = 'a'").bind("Moved.md").run();

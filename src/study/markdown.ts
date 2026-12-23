@@ -50,6 +50,17 @@ function scan(text: string, unclosed: (line: number) => void) {
   });
 }
 
+/** Keep the explanation in the stored answer, ignoring literal examples in code. */
+export function answerParts(answer: string) {
+  if (!answer.includes("<!-- explanation -->")) return [answer];
+  const parts = [""];
+  for (const { raw, visible } of scan(answer, () => {})) {
+    if (raw === visible && visible.trim() === "<!-- explanation -->") parts.push("");
+    else parts[parts.length - 1] += raw + "\n";
+  }
+  return parts.map(part => part.trim());
+}
+
 /** Separate the outer question and answer from nested hints in reading order. */
 function question(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
   const stack: { summary: string; body: string }[] = [];
@@ -95,6 +106,8 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
   }
   if (stack.length || !answer) return fail(0, "unclosed details or summary");
   if (raw.slice(cursor).trim()) return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
+  const parts = answerParts(answer);
+  if (parts.length > 2 || parts.includes("")) return fail(0, "expected an answer and one nonempty explanation");
   return { kind: "qa" as const, prompt, answer, hints };
 }
 

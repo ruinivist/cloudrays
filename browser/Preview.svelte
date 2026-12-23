@@ -8,7 +8,6 @@
   let root = $state.raw();
   let position = $state.raw({});
   let { selected, index } = $derived(position);
-  let count = $state(0);
   let revealed = $state(false);
   let status = $state("Loading cards…");
   let card = $derived(selected?.cards[index]);
@@ -25,7 +24,6 @@
   /** Clear hints and answers on every selection. */
   function display(index, row = selected) {
     position = { selected: row, index };
-    count = 0;
     revealed = false;
   }
 
@@ -68,13 +66,10 @@
     <p id="status" role="status">{status}</p>
     {#if card}
       {#key position}
-        <Card {card} preview bind:revealed hints={card.hints.slice(0, count)} />
+        <Card {card} preview bind:revealed />
       {/key}
       <footer>
         <button id="previous" disabled={!index} onclick={() => display(index - 1)}>Previous</button>
-        {#if count < card.hints.length}
-          <button id="hint" onclick={() => count++}>Hint</button>
-        {/if}
         <button id="show" onclick={() => revealed = !revealed}>{revealed ? "Hide answer" : "Show answer"}</button>
         <button id="next" disabled={index + 1 === selected.due} onclick={() => display(index + 1)}>Next</button>
       </footer>
