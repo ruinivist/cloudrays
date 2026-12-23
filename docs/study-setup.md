@@ -89,13 +89,16 @@ Ctrl+C. Set `BROWSER=none` to print the URL without opening it. Use a trusted
 machine because local processes can access the server.
 
 To limit the display, run `flashcards preview "sr/Options/Bond durations.md"`.
-Validation still checks the entire deck. Preview has no ratings, D1 access
-or publication receipts. To inspect edits before the skill commits, ask it
+Validation still checks the entire deck. Preview has no ratings or D1 access. To inspect edits before the skill commits, ask it
 to pause for preview.
 
 ## Author, sync and approve
 
-From the root of a notes checkout with a GitHub `origin` and `main`:
+**Edit to draft. Commit to save. Sync to publish. Push to back up.**
+After committing, you can sync and push in either order. Only an approved
+sync updates the published deck. See [why sync uses local HEAD](study-architecture.md#why-sync-uses-local-head).
+
+From the root of a notes checkout with a configured GitHub `origin`:
 
 1. Ask the flashcards skill to create or revise cards for one note. It checks
    conventions, edits `sr/<note-path>.md`, runs the command below and commits
@@ -106,29 +109,29 @@ From the root of a notes checkout with a GitHub `origin` and `main`:
    flashcards validate
    ```
 
-2. Inspect the commit. When ready to push your local `main`, run these as
-   separate steps. A push alone never updates D1.
+2. Commit the changes you want included, then run
 
    ```sh
-   git push origin main
    flashcards sync
    ```
 
-3. Review the database ID, repository, pushed SHA, prior publication,
-   generation and every changed slug. Local-only edits are excluded. A missing
-   slug suspends the card; an empty deck suspends all active cards in that repo.
-   Stop if this is unexpected. No Discord registration is required. The sync dry run
-   saves only a digest in `~/.cloudrays/previews/`. The agent must ask the owner
-   for approval, not infer it from the presence of a receipt.
-4. Only after explicit approval, use the exact receipt from that dry run:
+   Sync reads local `HEAD` on any branch or detached commit. It uses the
+   configured GitHub origin for identity without fetching or pushing.
+   Source links still target GitHub `main`, so unpushed notes may be missing
+   or out of date there. Sync requires network access to D1.
 
-   ```sh
-   flashcards sync --apply "$receipt"
-   flashcards sync
-   ```
+3. Review the database, repository, local revision, previous publication
+   and each changed slug. The warning counts staged, unstaged and untracked
+   changes across the checkout once per Git status entry. A clean checkout
+   shows no warning. Syncing an older commit can roll back newer content.
+   Missing slugs suspend cards, including every active card in that repository
+   if the committed deck is empty.
 
-   Expect the reviewed revision and no card changes unless main moved again.
-   Stale, missing or changed receipts require a new dry run and approval.
+4. At `Apply these changes? [y/N]`, type `y` or `yes` to publish. Enter cancels.
+   No changes means no prompt. Noninteractive runs only show the diff.
+   If HEAD, repository identity or publication generation changes, run sync again
+   and review the new diff. No Discord registration is required.
+
    Apply supports up to 49 material changes plus the revision in one batch.
    It rejects larger publications without writing. Never split a reviewed
    snapshot into partial imports. If a network failure leaves the outcome

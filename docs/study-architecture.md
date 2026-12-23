@@ -23,7 +23,7 @@ Each process imports the parts of the library it uses. The box represents shared
 | Owner | Responsibilities |
 | --- | --- |
 | Study library | Parse mirrors, resolve sources, compare decks, apply approved changes, select cards, order hints, mask and reveal blanks, run FSRS and execute study SQL. |
-| Local skill | Read note conventions, edit mirrors, run bundled scripts, fetch Git revisions, present changes and obtain approval. |
+| Local skill | Read note conventions, edit mirrors, run bundled scripts, read local commits, present changes and obtain approval. |
 | Local browser and its Worker | Start on loopback, render Markdown and KaTeX, handle keyboard input and maintain the current interaction. The Worker alone accesses D1. |
 | Discord | Authorize the owner, manage DM sessions, present questions, provide AI feedback and deliver reminders. |
 
@@ -33,18 +33,54 @@ Keep client dependencies outside the library. Pass the D1 binding into storage o
 
 | Data | Authority | Identity |
 | --- | --- | --- |
-| Authored cards and source links | Pushed Git `main` | Repository and immutable slug |
+| Authored cards and source links | Local Git `HEAD` at sync | Repository and immutable slug |
 | Published deck | Last approved snapshot in D1 | Repository and published commit SHA |
 | Due dates, FSRS state and reviews | Shared remote D1 | Stable card ID and version |
 | Unanswered question and hint position | Current client session | Card ID and version |
 
 A Git commit identifies a snapshot. A slug survives edits and file moves. A version protects a particular review or content revision. These identifiers serve different purposes.
 
+## Why sync uses local HEAD
+
+**Accepted decision for a single owner.** The owner chooses what to publish
+by selecting a local commit and approving the diff. Once committed, a snapshot
+can be published, backed up, or both, in either order.
+
+| Action | Result |
+| --- | --- |
+| Edit | Draft. Validate and preview the working tree, including untracked mirrors. |
+| Commit | Save. Git records a named snapshot that can be inspected and restored. |
+| Sync | Publish. Review the difference between local `HEAD` and D1, then confirm. |
+| Push | Back up. GitHub receives the selected commits independently of publication. |
+
+The working tree can contain half-written cards. A commit gives the owner
+a stable version to review while continuing to edit. Requiring remote
+`main` would force a push and sometimes a merge or rebase before studying
+a saved deck. Publishing on push would also turn every backup into a release.
+Neither suits a single owner who wants to choose when cards enter review.
+
+**Recovery.** To undo a content change, revert it in Git or select an older
+commit, then inspect and approve a fresh sync. Missing slugs are suspended.
+Restoring the same slug in the same repository brings back the card with its
+current schedule and review history. Git cannot rewind ratings or recover an
+unpushed commit lost with the machine. Keep backups of commits you care about.
+
+**Accepted trade-off.** An older checkout can replace newer published cards.
+The confirmation shows the selected and previously published revisions and
+lists changes, including suspensions. The concurrency check catches changes
+during confirmation. It cannot decide whether an older snapshot was intended.
+Check the diff especially carefully when switching machines or branches.
+
+Keep this decision unless the owner changes the requirements. Shared
+publishing by multiple authors or a request to publish unattended would
+justify revisiting who selects a release. A stale checkout alone is already
+covered by this decision.
+
 ## Publishing a deck
 
 1. The skill edits `sr/` and checks the working tree offline. After validation, the agent commits only its mirror changes. Pushing is a separate operation.
-2. After a push, `flashcards sync` reads the complete pushed revision and compares authored content with D1. It lists changes by slug and flags local work outside the published source. A push alone changes nothing in D1.
-3. The owner reviews the diff. Only explicit approval authorizes `flashcards sync --apply <receipt>` for that preview. A changed source revision or superseded preview requires a fresh diff.
+2. `flashcards sync` reads the complete local `HEAD` revision and compares authored content with D1. It lists changes by slug and counts excluded uncommitted changes. A push alone changes nothing in D1.
+3. The owner reviews the diff. A yes in the same terminal session authorizes the displayed plan. Sync rechecks local HEAD and repository identity before the generation-guarded D1 batch. A changed source revision or superseded preview requires a fresh diff.
 4. Apply writes the approved changes and publication revision together. Missing slugs are suspended. Edits and restorations retain scheduling and history. Reviews never flow back into Git.
 
 Discord's `/repo` commands maintain a separate search index in Durable Object SQLite. A note refresh cannot publish or retire a card. Publishing works even when the notes repository has never been registered in Discord.

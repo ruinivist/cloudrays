@@ -1,6 +1,6 @@
 /*
  * Local Git origin + local D1 -> exact publication preview and apply.
- * Simulate GitHub transport with a fixture-only URL rewrite, never network access.
+ * Disable Git transport to verify local publication never needs a remote.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -8,47 +8,59 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { receipt, snapshot } from "../scripts/sync.mjs";
+import { reviewChanges, snapshot } from "../scripts/sync.mjs";
 import { checked } from "../scripts/validate.mjs";
 import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";
 
-test("preview fetches pushed main only and fails closed on invalid or missing snapshots", t => {
+/** Start with a clean single-card checkout without a reachable remote. */
+function notesRepo(t) {
   const cwd = mkdtempSync(join(tmpdir(), "preview-"));
   t.after(() => rmSync(cwd, { recursive: true }));
   const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" });
   git("init", "-b", "main");
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.org");
-  git("init", "--bare", ".git/remote");
+  git("config", "protocol.allow", "never");
   const url = "https://github.com/Owner/Notes.git";
   git("remote", "add", "origin", url);
-  git("config", `url.${cwd}/.git/remote.insteadOf`, url);
   mkdirSync(join(cwd, "sr"));
   writeFileSync(join(cwd, "a.md"), "note");
   writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n==first==");
   git("add", ".");
   git("commit", "-m", "initial");
-  git("push", "origin", "main");
-  writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
+  return { cwd, git };
+}
+
+test("sync counts excluded changes once per status entry and stays quiet on clean HEAD", t => {
+  const { cwd, git } = notesRepo(t);
   const warn = t.mock.method(console, "warn", () => {});
   const deck = snapshot(cwd);
-  assert.deepEqual(snapshot(join(cwd, "sr")), deck);
+  assert.equal(warn.mock.callCount(), 0);
   assert.equal(deck.repository, "owner/notes");
-  assert.equal(deck.cards[0].answer, "first");
-  assert.match(warn.mock.calls[0].arguments[0], /excluded/);
-  git("commit", "-am", "invalid");
-  git("push", "origin", "HEAD:refs/heads/a/refs/heads/main");
+
+  writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
+  git("add", "sr/a.md");
+  writeFileSync(join(cwd, "sr/a.md"), "more edits");
   assert.deepEqual(snapshot(cwd), deck);
-  git("push", "origin", "main");
+  assert.match(warn.mock.calls[0].arguments[0], /^1 uncommitted change is excluded/);
+
+  git("mv", "a.md", "new name.md");
+  writeFileSync(join(cwd, "extra\nnote.md"), "untracked");
+  assert.deepEqual(snapshot(join(cwd, "sr")), deck);
+  assert.match(warn.mock.calls[1].arguments[0], /^3 uncommitted changes are excluded/);
+  assert.equal(warn.mock.callCount(), 2);
+});
+
+test("invalid committed mirrors block sync and committed removals yield an empty deck", t => {
+  const { cwd, git } = notesRepo(t);
+  writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
+  git("commit", "-am", "invalid");
   assert.throws(() => snapshot(cwd), /missing or invalid slug/);
   git("rm", "sr/a.md");
   git("commit", "-m", "empty");
-  git("push", "origin", "main");
   assert.deepEqual(snapshot(cwd).cards, []);
-  rmSync(join(cwd, ".git/remote"), { recursive: true });
-  assert.throws(() => snapshot(cwd), /ls-remote/);
 });
 
 const card = { slug: "a", source: "source", kind: "qa", hints: [], prompt: "Q", answer: "A" };
@@ -69,21 +81,34 @@ test("read-only diff distinguishes changes and an explicitly empty deck", async 
   assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
 });
 
-test("apply requires the stored preview and approval of this exact target and plan", t => {
-  const dir = mkdtempSync(join(tmpdir(), "approval-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const target = { database_id: "test" };
-  const plan = { repository: "notes", sha: "a", generation: 1, changes: [card] };
-  const digest = receipt(target, plan, dir);
-  receipt(target, plan, dir, digest);
-  for (const change of [{ repository: "other" }, { sha: "b" }, { generation: 2 }, { changes: [] }]) {
-    assert.throws(() => receipt(target, { ...plan, ...change }, dir, digest), /stale/);
-  }
-  assert.throws(() => receipt({ database_id: "other" }, plan, dir, digest), /stale/);
-  writeFileSync(join(dir, "test-notes.receipt"), "altered");
-  assert.throws(() => receipt(target, plan, dir, digest), /stale/);
-  rmSync(join(dir, "test-notes.receipt"));
-  assert.throws(() => receipt(target, plan, dir, digest), /ENOENT/);
+test("sync publishes unpushed commits, rejects moved HEAD and restores detached revisions", async t => {
+  const db = await studyDatabase(t);
+  const { cwd, git } = notesRepo(t);
+  const target = { database_name: "local", database_id: "test" };
+  t.mock.method(console, "log", () => {});
+  const original = snapshot(cwd);
+  await reviewChanges(db, target, cwd, original, () => false);
+  assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
+
+  await assert.rejects(reviewChanges(db, target, cwd, original, () => {
+    git("checkout", "-b", "draft");
+    writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n==second==");
+    git("commit", "-am", "second");
+    return true;
+  }), /Local HEAD or repository changed/);
+  assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
+
+  const latest = snapshot(cwd);
+  assert.equal(latest.branch, "draft");
+  await reviewChanges(db, target, cwd, latest, () => true);
+  assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "second");
+  await reviewChanges(db, target, cwd, latest, assert.fail);
+
+  git("checkout", "--detach", original.sha);
+  const detached = snapshot(cwd);
+  assert.equal(detached.branch, "HEAD");
+  await reviewChanges(db, target, cwd, detached, () => true);
+  assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "first");
 });
 
 test("one publisher wins; edits preserve concurrent ratings and failures roll back", async t => {

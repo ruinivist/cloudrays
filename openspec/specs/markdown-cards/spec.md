@@ -4,6 +4,19 @@
 
 Let agents author and check review cards alongside technical notes while preserving the original Markdown and stable card identity.
 
+## Publication decision
+
+Edit drafts in the working tree. Commit to save a reproducible local snapshot.
+Sync to publish that snapshot after review. Push to back up commits on GitHub.
+For one owner, local `HEAD` gives a deliberate, recoverable boundary between
+draft and published content without making study depend on a push, fetch,
+rebase or CI job. The owner can select an older revision and sync again.
+Stable slugs and suspension preserve D1 review history across that rollback.
+
+This deliberately allows an older checkout to supersede newer published
+content after approval. See [why sync uses local HEAD](../../../docs/study-architecture.md#why-sync-uses-local-head)
+for the trade-offs and conditions for reconsidering this decision.
+
 ## Requirements
 
 ### Requirement: Mirror authoring
@@ -82,24 +95,45 @@ The agent SHALL follow the notes repository's commit instructions and keep autho
 - **WHEN** the agent clarifies a question without changing its recall target
 - **THEN** the mirror retains its identity comment and the commit explains the correction without adding an edit log to the card or claiming D1 was updated
 
-### Requirement: Read-only publication preview
-With authenticated local Wrangler, `flashcards sync` SHALL compare complete validated pushed `main` against D1 without writes or Discord registration, identifying repository, revision, additions, edits, suspensions and restorations by slug. Only `flashcards sync --apply <receipt>` SHALL request approved publication. Malformed arguments SHALL fail before network access.
+### Requirement: Independent publication and backup
+Only an approved `flashcards sync` SHALL publish card content to D1. A commit or push alone SHALL leave the published deck unchanged. Sync SHALL use the selected local commit without requiring that GitHub contain it or that any branch be current.
 
-#### Scenario: Local edits are ahead of main
-- **WHEN** mirror changes exist only locally
-- **THEN** the preview flags the discrepancy and excludes those changes from publication
+#### Scenario: Back up a draft deck
+- **WHEN** the owner commits and pushes cards without approving a sync
+- **THEN** the published deck remains unchanged
+
+#### Scenario: Republish an older snapshot
+- **WHEN** the owner checks out a previous commit and approves its diff
+- **THEN** that repository's active cards match the selected commit and existing schedules and review history survive by slug
+
+### Requirement: Read-only publication preview
+With authenticated local Wrangler, `flashcards sync` SHALL compare the complete validated local `HEAD` against D1 without writes or Discord registration, identifying repository, revision, additions, edits, suspensions and restorations by slug. Only an interactive yes in the same invocation SHALL authorize publication. No approval file SHALL be required or written. Extra arguments SHALL fail before network access.
+
+#### Scenario: Uncommitted work
+- **WHEN** the checkout contains staged, unstaged or untracked changes
+- **THEN** sync first reports the number of excluded Git status entries and asks the user to commit them for inclusion
+- **AND** a clean checkout shows no such warning
+
+#### Scenario: Local commit
+- **WHEN** HEAD points to an unpushed commit on any branch or a detached revision
+- **THEN** sync identifies the repository from the configured GitHub origin and reads that local commit without fetching, pushing or modifying the checkout
+- **AND** the diff identifies the local branch or detached state and commit
+
+#### Scenario: Decline or noninteractive use
+- **WHEN** the response is anything other than y or yes, input ends, or the terminal is noninteractive
+- **THEN** sync exits without writing to D1
 
 #### Scenario: Nothing changed
-- **WHEN** the published deck matches the pushed snapshot
-- **THEN** the preview reports no card changes and leaves the publication record untouched
+- **WHEN** the published deck matches the committed snapshot
+- **THEN** the preview reports no card changes without prompting and leaves the publication record untouched
 
 #### Scenario: Cannot establish a complete deck
-- **WHEN** the remote revision is unavailable, incomplete or invalid
+- **WHEN** the local revision is unavailable, incomplete or invalid
 - **THEN** publishing stops with a diagnostic and no cards are suspended
 
 #### Scenario: Invalid sync invocation
-- **WHEN** an author runs `flashcards sync --apply` without a receipt
-- **THEN** the command exits with usage instructions before fetching or accessing D1
+- **WHEN** an author supplies any arguments to `flashcards sync`
+- **THEN** the command exits with usage instructions before accessing Git or D1
 
 ### Requirement: Approved publication
 The skill SHALL obtain explicit owner approval for the displayed diff before applying it. Apply SHALL reject missing or stale previews, commit exactly the approved content changes and repository revision atomically, and preserve existing schedules and reviews. Only material card changes SHALL advance card versions.
@@ -118,7 +152,7 @@ The skill SHALL obtain explicit owner approval for the displayed diff before app
 - **AND** a later approved restoration recovers the same identity, history and schedule
 
 #### Scenario: No approval or stale preview
-- **WHEN** approval is absent, pushed main changes, or a different publication supersedes the preview
+- **WHEN** approval is absent, local HEAD or repository identity changes, or a different publication supersedes the preview
 - **THEN** no changes are applied and a stale preview requires a new diff and approval
 
 #### Scenario: Failed write
@@ -126,7 +160,7 @@ The skill SHALL obtain explicit owner approval for the displayed diff before app
 - **THEN** both the previous deck and its publication record remain intact
 
 ### Requirement: Local card preview
-`flashcards validate` and `flashcards preview [sr/path.md]` SHALL check the full deck offline at the Git worktree root or, if unavailable, the current directory, without Wrangler, credentials or file changes. Preview SHALL serve only local browser assets and parsed cards on loopback, with folder and note navigation, Markdown, KaTeX, ordered hints, masked clozes and answer reveal. It SHALL NOT offer ratings, access D1 or issue approval receipts.
+`flashcards validate` and `flashcards preview [sr/path.md]` SHALL check the full deck offline at the Git worktree root or, if unavailable, the current directory, without Wrangler, credentials or file changes. Preview SHALL serve only local browser assets and parsed cards on loopback, with folder and note navigation, Markdown, KaTeX, ordered hints, masked clozes and answer reveal. It SHALL NOT offer ratings or access D1.
 
 #### Scenario: Launch from a nested directory
 - **WHEN** an author runs either local command inside a Git worktree

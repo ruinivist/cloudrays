@@ -75,21 +75,36 @@ before committing, pause after validation for the owner's review.
    Check the resulting commit and remaining status. On failure, report the
    error and leave work intact. A commit is not a push or a publication.
 
+## Why publication uses local HEAD
+
+Edit to draft, commit to save, sync to publish, push to back up. The owner
+can keep editing drafts while publishing a reproducible local commit. A
+backup can happen before or after publication. No remote freshness check,
+rebase or automatic publication is part of this workflow.
+
+An older checkout can intentionally restore earlier content. Review the
+diff carefully because it can also replace newer cards from another machine.
+Missing slugs suspend cards. Restoring the same slug in the same repository
+preserves its schedule and reviews. Git restores content only. Keep this
+model unless the owner asks to change how publication works.
+
 ## Publish only on request
 
 Never push without separate authorization. Never run sync as a side effect
 of a commit. For publication, use the authenticated local Wrangler installation
 in this skill, not a notes-repository script. No Discord registration is needed.
 
-1. Run `"$skill/scripts/flashcards.mjs" sync`. It fetches pushed `main`, not
-   the working tree. Show the owner the target database and ID, repository,
+1. Run `"$skill/scripts/flashcards.mjs" sync` in an interactive terminal. It reads
+   local HEAD on any branch or detached commit. The GitHub origin identifies
+   the repository. No fetch or push is needed. Relay any count of excluded
+   uncommitted changes. Show the owner the target database and ID, repository,
    previous and proposed SHA, generation, warnings, and every action by slug.
    Explicitly highlight suspensions, especially an empty deck. Report no
    changes when appropriate. Never split or bypass a rejected batch.
-2. Ask for explicit owner approval of this exact preview. If declined,
-   missing or ambiguous, stop. Never treat approval to push as approval to
-   apply. Use only the receipt printed by that approved sync dry run.
-3. Run `"$skill/scripts/flashcards.mjs" sync --apply "$receipt"`. If stale, repeat
-   the diff and obtain new approval. If the outcome is uncertain, check with
-   a new diff rather than retrying blindly. Report publication only after
-   success. Do not expose credentials or copy them into notes.
+2. If there are no changes, stop. Otherwise keep the prompt open and
+   ask for explicit owner approval of this exact preview. If declined,
+   missing or ambiguous, stop by answering no. Push approval never authorizes sync.
+3. Only after approval, answer yes in the same session. If the session ends
+   or the plan is stale, rerun sync and obtain fresh approval. Noninteractive
+   sync only displays the diff. If the outcome is uncertain, inspect a fresh
+   diff without approving it. Report publication only after success.

@@ -1,35 +1,48 @@
 /*
- * GitHub origin/main -> pinned tree -> validated deck -> Wrangler remote D1.
- * Fetch failures never fall back to cached refs. Only read blobs by object ID;
+ * Local HEAD -> pinned tree -> validated deck -> Wrangler remote D1.
+ * Diff -> interactive approval -> recheck HEAD -> generation-guarded write.
+ * Read only local objects. The GitHub origin identifies the repository;
  * no checkout, credentials or Discord registration belongs in the skill.
  */
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { preview, publish } from "../src/study/publish.ts";
 import { checked, decode } from "./validate.mjs";
 
-/** Pin one complete fetched main, ignoring local branches and replacement objects. */
-export function snapshot(cwd) {
-  const git = (...args) => execFileSync("git", ["--no-replace-objects", ...args], {
-    cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024,
+/** Keep Git in the original checkout even after Wrangler changes the working directory. */
+function gitAt(cwd) {
+  return (...args) => execFileSync("git", ["--no-replace-objects", ...args], {
+    cwd, env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
+    stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024,
   });
+}
+
+/** Identify the deck from local Git configuration and pin the checked-out commit. */
+function localHead(git) {
   const origin = decode(git("config", "--get", "remote.origin.url")).trim();
   const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(origin);
   if (!match) throw new Error("Expected a GitHub owner/repository origin");
   const repository = match[1].toLowerCase();
-  // FETCH_HEAD is shared with unrelated fetches. Pin the advertised main instead.
-  const refs = decode(git("ls-remote", "--exit-code", "origin", "refs/heads/main"));
-  const sha = refs.split("\n").find(row => row.endsWith("\trefs/heads/main"))?.split("\t")[0];
-  if (!sha || !/^[a-f0-9]{40}$/.test(sha)) throw new Error("Invalid pushed revision");
-  git("fetch", "--no-write-fetch-head", "--no-tags", "--no-recurse-submodules", "origin", sha);
-  if (decode(git("rev-parse", "HEAD")).trim() !== sha || git("status", "--porcelain", "--untracked-files=all").length) {
-    console.warn("Local checkout differs from pushed main; local changes are excluded.");
+  const sha = decode(git("rev-parse", "--verify", "HEAD^{commit}")).trim();
+  return { repository, sha };
+}
+
+/** Read the complete committed tree, regardless of branch or working directory. */
+export function snapshot(cwd) {
+  const git = gitAt(cwd);
+  // Porcelain v1 quotes embedded newlines and keeps both sides of a rename on one line.
+  const status = git("status", "--porcelain=v1", "--renames", "--untracked-files=all");
+  const count = status.toString().split("\n").length - 1;
+  if (count) {
+    const message = count === 1 ? "1 uncommitted change is excluded. Commit it to include it."
+      : `${count} uncommitted changes are excluded. Commit them to include them.`;
+    console.warn(message);
   }
 
+  const { repository, sha } = localHead(git);
+  const branch = decode(git("rev-parse", "--abbrev-ref", "HEAD")).trim();
   const tree = new Map();
   for (const entry of decode(git("ls-tree", "--full-tree", "-rz", sha)).split("\0")) {
     if (!entry) continue;
@@ -49,29 +62,60 @@ export function snapshot(cwd) {
       if (tree.has(file)) files.set(file, decode(git("cat-file", "blob", tree.get(file))));
     }
   }
-  return { repository, sha, cards: checked(repository, files) };
+  return { repository, sha, branch, cards: checked(repository, files) };
 }
 
-/** Keep only a digest outside the checkout, never an extra copy of private notes. */
-export function receipt(target, plan, directory, approval) {
-  const digest = createHash("sha256").update(JSON.stringify([target, plan])).digest("hex");
-  const file = join(directory, `${target.database_id}-${encodeURIComponent(plan.repository)}.receipt`);
-  if (approval === undefined) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 });
-    writeFileSync(file, digest, { mode: 0o600 });
-    return digest;
+/** Accept a single terminal response. EOF, interruption and pipes cannot approve. */
+async function confirm() {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.log("Run flashcards sync in an interactive terminal to publish.");
+    return false;
   }
-  if (approval !== digest || readFileSync(file, "utf8") !== digest) {
-    throw new Error("Missing or stale approval; review a new diff");
+
+  const terminal = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    terminal.setPrompt("Apply these changes? [y/N] ");
+    terminal.prompt();
+    for await (const line of terminal) return /^(y|yes)$/i.test(line.trim());
+    return false;
+  } finally {
+    terminal.close();
   }
+}
+
+/** Keep the approved plan in memory and guard against concurrent Git and D1 changes. */
+export async function reviewChanges(db, target, cwd, deck, ask = confirm) {
+  const { repository, sha, cards } = deck;
+  const plan = await preview(db, repository, sha, cards);
+  console.log("Database:", target.database_name, target.database_id);
+  console.log("Repository:", repository, "Branch:", deck.branch === "HEAD" ? "(detached)" : deck.branch);
+  console.log("Local HEAD:", sha);
+  console.log("Previous:", plan.previous ?? "none", "Generation:", plan.generation);
+  if (!plan.changes.length) {
+    console.log("No card changes.");
+    return;
+  }
+
+  for (const { action, card } of plan.changes) console.log(action, card.slug);
+  if (!cards.length) console.warn("Empty committed deck. All active cards in this repository will be suspended.");
+  if (!await ask()) {
+    console.log("No changes applied.");
+    return;
+  }
+
+  const current = localHead(gitAt(cwd));
+  if (current.repository !== repository || current.sha !== sha) {
+    throw new Error("Local HEAD or repository changed. Run flashcards sync again to review the new revision.");
+  }
+  await publish(db, plan);
+  console.log("Published", repository, sha, "to", target.database_name);
 }
 
 /** Resolve the target beside the installed script, not from the notes repo. */
 export async function sync(args) {
-  if (args.length && !(args.length === 2 && args[0] === "--apply" && /^[a-f0-9]{64}$/.test(args[1]))) {
-    throw new Error("Usage: flashcards sync [--apply <approved-receipt>]");
-  }
-  const { repository, sha, cards } = snapshot(process.cwd());
+  if (args.length) throw new Error("Usage: flashcards sync");
+  const cwd = process.cwd();
+  const deck = snapshot(cwd);
   const configPath = fileURLToPath(new URL("./wrangler.json", import.meta.url));
   const [target] = JSON.parse(readFileSync(configPath, "utf8")).d1_databases;
   if (target.remote !== true || !target.database_id) throw new Error("Expected a remote study database");
@@ -80,24 +124,13 @@ export async function sync(args) {
   const { getPlatformProxy } = await import("wrangler");
   const proxy = await getPlatformProxy({ configPath, persist: false, envFiles: [], remoteBindings: true });
   try {
-    const plan = await preview(proxy.env.STUDY_DB, repository, sha, cards);
-    const directory = join(homedir(), ".cloudrays", "previews");
-    if (args.length) {
-      receipt(target, plan, directory, args[1]);
-      await publish(proxy.env.STUDY_DB, plan);
-      console.log("Published", repository, sha, "to", target.database_name);
-      return;
-    }
-    console.log(target.database_name, target.database_id, repository, sha, "previous:", plan.previous, "generation:", plan.generation);
-    for (const { action, card } of plan.changes) console.log(action, card.slug);
-    if (!plan.changes.length) console.log("No card changes.");
-    console.log("Receipt for owner approval:", receipt(target, plan, directory));
+    await reviewChanges(proxy.env.STUDY_DB, target, cwd, deck);
   } finally {
     await proxy.dispose();
   }
 }
 
 if (import.meta.main) {
-  console.error("Use flashcards sync [--apply <approved-receipt>]");
+  console.error("Use flashcards sync");
   process.exitCode = 1;
 }

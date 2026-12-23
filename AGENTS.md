@@ -26,9 +26,13 @@ use the current specs for expected behavior.
 - In a notes checkout, edit only the corresponding `sr/` mirrors. Preserve
   slugs across edits and moves. Validate the whole deck offline before
   committing. See the [card format](docs/card-format.md).
-- Pushed `main` owns card content. D1 owns schedules and review history.
+- Preserve the [publication decision](docs/study-architecture.md#why-sync-uses-local-head).
+  Edit to draft, commit to save, sync to publish, push to back up. This lets
+  one owner publish or restore any saved revision independently of GitHub.
+  Refer to the rationale before proposing a remote or automatic workflow.
+- Local `HEAD` supplies card content for sync. D1 owns schedules and review history.
   A push does not publish. Preview the complete snapshot with `flashcards sync`
-  and get explicit owner approval for that exact preview before `flashcards sync --apply <receipt>`.
+  and get explicit owner approval for that exact preview before answering yes.
   Missing slugs suspend cards. If the preview expires or changes, repeat
   both steps. See [publication requirements](openspec/specs/markdown-cards/spec.md).
 

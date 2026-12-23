@@ -31,6 +31,9 @@ The tests use local D1 and Durable Object SQLite and do not call Workers AI or D
 
 ## Study database
 
+**Flashcards** — Edit to draft, commit to save, sync to publish, push to back up.
+[Why sync uses local HEAD](docs/study-architecture.md#why-sync-uses-local-head) explains the decision and how rollback works.
+
 See [study setup](docs/study-setup.md) for the portable flashcards skill, [Markdown format](docs/card-format.md), publishing and rollback. **Existing installations: stop before applying migrations. Migration 0002 deletes legacy cards and their linked reviews. Follow the backup and cutover procedure first.**
 
 The Worker uses a single D1 database named `cloudrays-study` through the `STUDY_DB` binding. For a new account, create the database with `npx wrangler d1 create cloudrays-study` and replace the `database_id` in `wrangler.jsonc`. For a fresh database, apply the schema before deploying.

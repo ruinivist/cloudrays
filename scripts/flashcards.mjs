@@ -6,7 +6,7 @@
 import { enterNotesRoot, localCards } from "./validate.mjs";
 
 const [command, ...args] = process.argv.slice(2);
-const usage = "Usage: flashcards validate | preview [sr/path.md] | sync [--apply <receipt>]";
+const usage = "Usage: flashcards validate | preview [sr/path.md] | sync";
 
 try {
   if (command === "validate" && !args.length) {
@@ -25,6 +25,6 @@ try {
     throw new Error(usage);
   }
 } catch (error) {
-  console.error(error.cmd ? "Cannot read complete pushed main from Git." : error.message);
+  console.error(error.cmd ? "Cannot read the local Git snapshot. Check HEAD and the GitHub origin." : error.message);
   process.exitCode = 1;
 }
