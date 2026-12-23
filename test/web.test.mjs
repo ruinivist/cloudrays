@@ -50,7 +50,7 @@ function turn(t, steps, responses, prompt = "Search the web for Workers limits",
       return Response.json({ choices: [{ index: 0, message, finish_reason: calls ? "tool_calls" : "stop" }] });
     },
   };
-  const reply = generateStudyReply(binding, prompt, "web", sql, previous, key, history);
+  const reply = generateStudyReply({ binding, prompt, runId: "web", sql, previous, tavilyKey: key, history });
   return { reply, inputs, requests, events };
 }
 

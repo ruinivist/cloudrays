@@ -41,7 +41,7 @@ test("Gemma uses direct chat and enables thinking for practice feedback", async 
     },
   };
 
-  assert.equal(await generateStudyReply(binding, "A prompt", "one-call"), "An answer.");
+  assert.equal(await generateStudyReply({ binding, prompt: "A prompt", runId: "one-call" }), "An answer.");
   assert.equal(calls, 1);
   const item = { question: "Who votes?", answer: "Peers", quote: "Peers vote." };
   assert.deepEqual(await practiceFeedback(binding, item, "Peers", "feedback"), { feedback: "An answer." });
@@ -71,7 +71,7 @@ test("a model that keeps asking for tools stops at 32 calls without logging cont
     },
   };
 
-  const reply = await generateStudyReply(binding, "private prompt", "bounded", sql);
+  const reply = await generateStudyReply({ binding, prompt: "private prompt", runId: "bounded", sql });
   assert.match(reply, /turn limit.*sources/i);
   assert.match(reply, /github\.com\/a\/b\/blob/);
   assert.doesNotMatch(reply, /private excerpt/);
@@ -94,8 +94,9 @@ test("context overflow asks for a fresh session without silently retrying shorte
       /** Reject the complete request at the provider boundary. */
       async run() { calls++; throw new Error(error); },
     };
-    const reply = await generateStudyReply(binding, "Follow up", "overflow", undefined, undefined, undefined,
-      [{ role: "user", content: "Earlier message" }]);
+    const reply = await generateStudyReply({
+      binding, prompt: "Follow up", runId: "overflow", history: [{ role: "user", content: "Earlier message" }],
+    });
     assert.match(reply, /\/sleep.*\/chat/);
     assert.equal(calls, 1);
   }
@@ -108,8 +109,8 @@ test("daily Workers AI quota exhaustion is distinct from temporary capacity", as
     async run() { throw new Error(`${code}: Workers AI rejected the call`); },
   });
 
-  const daily = await generateStudyReply(unavailable(3036), "A prompt", "daily-limit");
-  const temporary = await generateStudyReply(unavailable(3040), "A prompt", "temporary-limit");
+  const daily = await generateStudyReply({ binding: unavailable(3036), prompt: "A prompt", runId: "daily-limit" });
+  const temporary = await generateStudyReply({ binding: unavailable(3040), prompt: "A prompt", runId: "temporary-limit" });
   assert.match(daily, /allowance is exhausted.*00:00 UTC/);
   assert.match(temporary, /temporarily rate-limited/);
 });
@@ -145,7 +146,7 @@ function propose(input, previous, { finish = "tool_calls", text = "peers vote; l
         registration: "r", text }] };
     },
   };
-  return generateStudyReply(binding, "Quiz me", "practice", sql, previous);
+  return generateStudyReply({ binding, prompt: "Quiz me", runId: "practice", sql, previous });
 }
 
 test("practice and Next return one verified question each", async t => {

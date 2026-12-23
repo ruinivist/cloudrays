@@ -166,8 +166,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     const warning = await waking;
     if (warning) return warning;
     if (!session || session !== this.#session) return "DM session closed. Run /chat again.";
-    const reply = await generateStudyReply(this.env.LLM, prompt, runId, this.ctx.storage.sql, undefined,
-      this.env.TAVILY_API_KEY, history, timeoutMs);
+    const reply = await generateStudyReply({
+      binding: this.env.LLM, prompt, runId, sql: this.ctx.storage.sql,
+      tavilyKey: this.env.TAVILY_API_KEY, history, timeoutMs,
+    });
     if (session !== this.#session) return "DM session closed. Run /chat again.";
     if (typeof reply === "string") return { sessionId: session.id, content: reply };
     if (session.question) return { sessionId: session.id, content: "Answer your scheduled review before starting practice." };
@@ -239,7 +241,9 @@ export class StudyAgent extends Agent<StudyEnv> {
   async #generateNext(session: ChannelSession, item: NonNullable<ChannelSession["practice"]>, runId: string) {
     session.latestChat = runId;
     item.phase = "next";
-    const reply = await generateStudyReply(this.env.LLM, item.request, runId, this.ctx.storage.sql, item);
+    const reply = await generateStudyReply({
+      binding: this.env.LLM, prompt: item.request, runId, sql: this.ctx.storage.sql, previous: item,
+    });
     if (this.#session !== session || session.practice !== item) return "Practice ended.";
     item.phase = "answered";
     if (!this.#allowed(item)) return "This practice source was removed. Ask for a new question.";
