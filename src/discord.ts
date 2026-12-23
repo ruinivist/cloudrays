@@ -51,7 +51,7 @@ import {
 } from "discord-interactions";
 import { ratings, type CardRef, type ReviewRating } from "./study/review.ts";
 import { getStudyAgent } from "./study-agent-binding.ts";
-import { attempt, localCommand } from "./turn.ts";
+import { attempt, localCommand, type Turn } from "./turn.ts";
 
 type DiscordEnv = Pick<Env, "STUDY_AGENT"> & {
   DISCORD_PUBLIC_KEY?: string;
@@ -86,7 +86,20 @@ const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
 const signatureWindowMs = 300_000;
-type NextClick = { practiceId: string };
+
+type Command =
+  | { kind: "chat"; prompt: string }
+  | { kind: "study" | "status" | "sleep" }
+  | { kind: "schedule"; reminder: ReminderCommand; id: string; expiresAt: number; owner: string }
+  | { kind: "repo"; repo: RepoCommand; id: string; expiresAt: number }
+  | { kind: "next"; practiceId: string }
+  | { kind: "rating"; card: CardRef; label: ReviewRating };
+
+type Reply = string | { content: string; sessionId: string } |
+  { content: string; sessionId: string; practiceId: string };
+type Webhook = { applicationId: string; token: string; deadline: number };
+type AgentStub = ReturnType<typeof getStudyAgent>;
+type Rpc = <T>(operation: string, call: (stub: AgentStub) => T) => Promise<Awaited<T>>;
 
 /** Offer another temporary question after feedback. */
 function studyButtons(id: string) {
@@ -142,21 +155,21 @@ function reminderCommand(options?: CommandOption[]): ReminderCommand | undefined
 }
 
 /** Accept the exact wake button or an opaque practice or rating control. */
-function buttonClick(data: Interaction["data"]) {
+function buttonClick(data: Interaction["data"]): Command | undefined {
   if (data?.component_type !== MessageComponentTypes.BUTTON || typeof data.custom_id !== "string") return;
 
-  if (data.custom_id === "start_studying") return "study" as const;
+  if (data.custom_id === "start_studying") return { kind: "study" };
 
   const match = /^(review|practice):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?::([1-9][0-9]*))?:([A-Za-z]+)$/.exec(data.custom_id);
   if (!match) return;
   if (match[1] === "practice") {
     if (match[3] || match[4] !== "next") return;
-    return { practiceId: match[2] };
+    return { kind: "next", practiceId: match[2] };
   }
 
   const label = ratings.find((rating) => rating === match[4]);
   const version = Number(match[3]);
-  if (label && Number.isSafeInteger(version)) return { card: { id: match[2], version }, label };
+  if (label && Number.isSafeInteger(version)) return { kind: "rating", card: { id: match[2], version }, label };
 }
 
 /** Return the raw body only if Discord signed it and the timestamp is fresh. */
@@ -289,6 +302,172 @@ export async function postChannelReply(
   return isCurrent() ? (await send()).status : null;
 }
 
+/** Parse only verified owner input. Components cannot impersonate slash commands. */
+function parseCommand(interaction: Interaction, owner: string, expiresAt: number, runId: string): Command | Response {
+  const { data, id } = interaction;
+  if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
+    return buttonClick(data) ?? message("This interaction is not supported.");
+  }
+
+  switch (data?.name) {
+    case "schedule": {
+      const reminder = reminderCommand(data.options);
+      if (!reminder) return message("Use /schedule show, off, or set with HH:mm and an IANA time zone.");
+      if (typeof id !== "string" || !snowflake.test(id)) return message("Invalid interaction ID.");
+      return { kind: "schedule", reminder, id, expiresAt, owner };
+    }
+    case "repo": {
+      const repo = repoCommand(data.options);
+      if (!repo) return message("Use /repo list or specify owner/repo for add, sync, or remove.");
+      if (typeof id !== "string" || !snowflake.test(id)) return message("Invalid interaction ID.");
+      return { kind: "repo", repo, id, expiresAt };
+    }
+    case "chat": {
+      const prompt = Array.isArray(data.options) ? data.options.find(option => option?.name === "prompt")?.value : undefined;
+      if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 1000) {
+        console.log({ event: "discord.owner_command", runId, command: "chat" });
+        return message("Send a prompt of 1 to 1,000 characters.");
+      }
+      return { kind: "chat", prompt: prompt.trim() };
+    }
+    case "study":
+    case "sleep":
+    case "status":
+      return { kind: data.name };
+    default:
+      return message("This command is not supported.");
+  }
+}
+
+/** Dispatch one validated action. Chat and study capture the lease inside their RPC. */
+function dispatch(command: Command, channelId: string, runId: string, rpc: Rpc): Promise<Reply> {
+  switch (command.kind) {
+    case "chat":
+      return rpc("chat", stub => stub.chat(command.prompt, runId, channelId));
+    case "study":
+      return rpc("study", stub => stub.study(channelId, runId));
+    case "status":
+      return rpc("gatewayStatus", stub => stub.gatewayStatus());
+    case "sleep":
+      return rpc("sleepGateway", stub => stub.sleepGateway(runId));
+    case "schedule":
+      return rpc("reminders", stub => stub.reminders(command.reminder, command.id, command.expiresAt, runId, command.owner));
+    case "next":
+      return rpc("studyAction", stub => stub.nextPractice(channelId, command.practiceId, runId));
+    case "repo":
+      return rpc("repo", stub => stub.repo(command.repo.action, command.repo.name, runId, command.id, command.expiresAt));
+    case "rating":
+      return rpc("rateReview", stub => stub.rateReview(command.card, command.label, runId));
+  }
+}
+
+/** Record only delivered content and activate temporary questions after confirmation. */
+async function deliver(reply: Reply, study: boolean, rpc: Rpc, turn: Turn, webhook: Webhook) {
+  const { runId } = turn;
+  const { applicationId, token, deadline } = webhook;
+  let sent = false;
+  let recordedParts = false;
+
+  // Check the lease before each attempt, including private follow-ups.
+  try {
+    let status;
+    if (typeof reply === "string") {
+      status = await editReply(applicationId, token, reply, deadline);
+    } else if (!("practiceId" in reply)) {
+      const { content, sessionId } = reply;
+      const parts = study ? studyMessages(content) : [content];
+      recordedParts = parts.length > 1;
+      for (const [index, part] of parts.entries()) {
+        status = await editReply(applicationId, token, part, deadline,
+          () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)), index > 0);
+        if (status === null || status < 200 || status >= 300) break;
+        if (recordedParts) await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, part));
+      }
+    } else {
+      const id = reply.practiceId;
+      status = await editReply(applicationId, token, reply.content, deadline,
+        () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id)));
+    }
+    sent = status != null && status >= 200 && status < 300;
+    turn.outcome = status === null ? "suppressed" : sent ? "delivered" : "failed";
+    console.log({ event: "discord.followup", runId, status });
+  } catch {
+    turn.outcome = "failed";
+    console.warn({ event: "discord.followup_failed", runId });
+  }
+
+  if (typeof reply === "string") return;
+  if ("practiceId" in reply) {
+    // The ID and delivering phase make a lost acknowledgement safe to retry.
+    for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
+      try {
+        const { practiceId } = reply;
+        await rpc("practiceDelivered", stub => stub.practiceDelivered(practiceId, sent));
+        break;
+      } catch {
+        console.warn({ event: "discord.practice_activation_failed", runId, attempt });
+      }
+    }
+  }
+
+  // A delivered question remains visible even if /study replaced it during the PATCH.
+  if (sent && !recordedParts) {
+    try {
+      const { sessionId, content } = reply;
+      await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, content));
+    } catch {
+      console.warn({ event: "discord.reply_ack_failed", runId });
+    }
+  }
+}
+
+/** Resolve the agent only inside the deferred turn and time every RPC. */
+async function runCommand(command: Command, channelId: string, env: DiscordEnv, turn: Turn, webhook: Webhook) {
+  const { runId, started } = turn;
+  let agent: AgentStub;
+  let reply: Reply;
+
+  /** Time each call separately, including lease checks and post-delivery acknowledgements. */
+  async function rpc<T>(operation: string, call: (stub: AgentStub) => T): Promise<Awaited<T>> {
+    const before = Date.now();
+    let completed = false;
+    try {
+      const result = await call(agent);
+      completed = true;
+      return result;
+    } finally {
+      const offsetMs = before - started;
+      const ms = Date.now() - before;
+      turn.rpcs?.push(`${operation} +${offsetMs}ms ${ms}ms ${completed ? "completed" : "failed"}`);
+      console.log({ event: "discord.rpc", runId, operation, offsetMs, ms, completed });
+    }
+  }
+
+  try {
+    agent = getStudyAgent(env);
+
+    // Management commands still run if waking chat fails.
+    let warning: string | null = null;
+    if (command.kind === "status" || command.kind === "repo" || command.kind === "schedule") {
+      try {
+        warning = await rpc("wakeGateway", stub => stub.wakeGateway(channelId, runId));
+      } catch {
+        // A thrown RPC can invalidate the stub for all subsequent calls.
+        agent = getStudyAgent(env);
+        warning = "Could not start DM chat. Try again later.";
+      }
+    }
+
+    reply = await dispatch(command, channelId, runId, rpc);
+    if (warning && typeof reply === "string") reply = `${warning}\n${reply}`;
+  } catch {
+    console.warn({ event: "discord.agent_unavailable", runId });
+    reply = "The study agent could not complete this request. Try again later.";
+  }
+
+  await deliver(reply, command.kind === "study", rpc, turn, webhook);
+}
+
 /** Verify Discord requests, authorize owner commands, and acknowledge them without waiting for AI. */
 export async function handleDiscord(request: Request, env: DiscordEnv, ctx: ExecutionContext, commandTurn = localCommand) {
   const started = Date.now();
@@ -347,45 +526,9 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     return message("This interaction is not supported.");
   }
 
-  // Never interpret component data as a slash command.
-  let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) |
-    { reminder: ReminderCommand; id: string } | { card: CardRef; label: ReviewRating } | NextClick;
-  if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
-    const click = buttonClick(interaction.data);
-    if (!click) return message("This interaction is not supported.");
-    command = click;
-  } else if (interaction.data?.name === "schedule") {
-    const reminder = reminderCommand(interaction.data.options);
-    if (!reminder) return message("Use /schedule show, off, or set with HH:mm and an IANA time zone.");
-    if (typeof interaction.id !== "string" || !snowflake.test(interaction.id)) return message("Invalid interaction ID.");
-    command = { reminder, id: interaction.id };
-  } else if (interaction.data?.name === "repo") {
-    const repo = repoCommand(interaction.data.options);
-    if (!repo) return message("Use /repo list or specify owner/repo for add, sync, or remove.");
-    if (typeof interaction.id !== "string" || !snowflake.test(interaction.id)) return message("Invalid interaction ID.");
-    command = { ...repo, id: interaction.id };
-  } else {
-    const name = interaction.data?.name;
-    if (name !== "chat" && name !== "study" && name !== "status" && name !== "sleep") {
-      return message("This command is not supported.");
-    }
-    command = name;
-  }
-  const label = typeof command === "string" ? command : "action" in command ? "repo" :
-    "reminder" in command ? "schedule" : "practiceId" in command ? "next" : "rating";
-  console.log({ event: "discord.owner_command", runId, command: label });
-
-  // Only /chat takes a prompt.
-  let query = "";
-  if (command === "chat") {
-    const prompt = Array.isArray(interaction.data?.options)
-      ? interaction.data.options.find((option) => option?.name === "prompt")?.value
-      : undefined;
-    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 1000) {
-      return message("Send a prompt of 1 to 1,000 characters.");
-    }
-    query = prompt.trim();
-  }
+  const command = parseCommand(interaction, caller, verified.expiresAt, runId);
+  if (command instanceof Response) return command;
+  console.log({ event: "discord.owner_command", runId, command: command.kind });
 
   // Discord identifiers for editing the original reply.
   const { application_id, token } = interaction;
@@ -400,129 +543,8 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
   }
 
   // Defer the reply without waiting for the agent.
-  const deadline = Date.now() + 28_000;
-
-  ctx.waitUntil(commandTurn(runId, started, async turn => {
-    // A practice question stays inert until the private follow-up succeeds.
-    let reply: string | { content: string; sessionId: string } |
-      { content: string; sessionId: string; practiceId: string };
-    let agent: ReturnType<typeof getStudyAgent>;
-
-    /** Time each call separately, including lease checks and post-delivery acknowledgements. */
-    async function rpc<T>(operation: string, call: (stub: typeof agent) => T): Promise<Awaited<T>> {
-      const before = Date.now();
-      let completed = false;
-      try {
-        const result = await call(agent);
-        completed = true;
-        return result;
-      } finally {
-        const offsetMs = before - started;
-        const ms = Date.now() - before;
-        turn.rpcs?.push(`${operation} +${offsetMs}ms ${ms}ms ${completed ? "completed" : "failed"}`);
-        console.log({ event: "discord.rpc", runId, operation, offsetMs, ms, completed });
-      }
-    }
-
-    try {
-      agent = getStudyAgent(env);
-
-      // Chat and study wake inside their own RPC to capture the exact lease.
-      let warning: string | null = null;
-      if (interaction.type === InteractionType.APPLICATION_COMMAND &&
-          command !== "sleep" && command !== "chat" && command !== "study") {
-        try {
-          warning = await rpc("wakeGateway", stub => stub.wakeGateway(channelId, runId));
-        } catch {
-          // A thrown RPC can invalidate the stub for all subsequent calls.
-          agent = getStudyAgent(env);
-          warning = "Could not start DM chat. Try again later.";
-        }
-      }
-
-      switch (command) {
-        case "chat":
-          reply = await rpc("chat", stub => stub.chat(query, runId, channelId));
-          break;
-        case "study":
-          reply = await rpc("study", stub => stub.study(channelId, runId));
-          break;
-        case "status":
-          reply = await rpc("gatewayStatus", stub => stub.gatewayStatus());
-          break;
-        case "sleep":
-          reply = await rpc("sleepGateway", stub => stub.sleepGateway(runId));
-          break;
-        default:
-          if ("reminder" in command) {
-            reply = await rpc("reminders", stub => stub.reminders(command.reminder, command.id, verified.expiresAt, runId, caller));
-            break;
-          }
-          if ("practiceId" in command) {
-            reply = await rpc("studyAction", stub => stub.nextPractice(channelId, command.practiceId, runId));
-            break;
-          }
-          reply = "action" in command
-            ? await rpc("repo", stub => stub.repo(command.action, command.name, runId, command.id, verified.expiresAt))
-            : await rpc("rateReview", stub => stub.rateReview(command.card, command.label, runId));
-      }
-      if (warning && typeof reply === "string") reply = `${warning}\n${reply}`;
-    } catch {
-      console.warn({ event: "discord.agent_unavailable", runId });
-      reply = "The study agent could not complete this request. Try again later.";
-    }
-
-    // Deliver the answer within the follow-up budget.
-    let sent = false;
-    let recordedParts = false;
-    try {
-      let status;
-      if (typeof reply === "string") {
-        status = await editReply(application_id, token, reply, deadline);
-      } else if (!("practiceId" in reply)) {
-        const { content, sessionId } = reply;
-        const parts = command === "study" ? studyMessages(content) : [content];
-        recordedParts = parts.length > 1;
-        for (const [index, part] of parts.entries()) {
-          status = await editReply(application_id, token, part, deadline,
-            () => rpc("canDeliverSession", stub => stub.canDeliverSession(sessionId)), index > 0);
-          if (status === null || status < 200 || status >= 300) break;
-          if (recordedParts) await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, part));
-        }
-      } else {
-        const id = reply.practiceId;
-        status = await editReply(application_id, token, reply.content, deadline,
-          () => rpc("canDeliverPractice", stub => stub.canDeliverPractice(id)));
-      }
-      sent = status != null && status >= 200 && status < 300;
-      turn.outcome = status === null ? "suppressed" : sent ? "delivered" : "failed";
-      console.log({ event: "discord.followup", runId, status });
-    } catch {
-      turn.outcome = "failed";
-      console.warn({ event: "discord.followup_failed", runId });
-    }
-    if (typeof reply !== "string" && "practiceId" in reply) {
-      // The ID and delivering phase make a lost acknowledgement safe to retry.
-      for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
-        try {
-          const { practiceId } = reply;
-          await rpc("practiceDelivered", stub => stub.practiceDelivered(practiceId, sent));
-          break;
-        } catch {
-          console.warn({ event: "discord.practice_activation_failed", runId, attempt });
-        }
-      }
-    }
-    // A delivered question remains visible even if /study replaced it during the PATCH.
-    if (sent && typeof reply !== "string" && !recordedParts) {
-      try {
-        const { sessionId, content } = reply;
-        await rpc("replyDelivered", stub => stub.replyDelivered(sessionId, content));
-      } catch {
-        console.warn({ event: "discord.reply_ack_failed", runId });
-      }
-    }
-  }));
+  const webhook = { applicationId: application_id, token, deadline: Date.now() + 28_000 };
+  ctx.waitUntil(commandTurn(runId, started, turn => runCommand(command, channelId, env, turn, webhook)));
 
   return Response.json({
     type: InteractionResponseType.DEFERRED_CHANNEL_MESSAGE_WITH_SOURCE,
