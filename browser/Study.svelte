@@ -139,5 +139,8 @@
         <button id="show" onclick={() => revealed = true}>Show answer</button>
       {/if}
     </footer>
+    {#if card?.source}
+      <a id="source" href={card.source} target="_blank" rel="noopener noreferrer">↗ Source note</a>
+    {/if}
   </section>
 </main>

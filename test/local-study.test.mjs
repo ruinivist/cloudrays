@@ -44,8 +44,8 @@ test("only the local application can access the queue and ratings", async () => 
 
 test("concurrent browser ratings advance the queue exactly once", async t => {
   const db = await studyDatabase(t);
-  await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due)
-    VALUES ('a', 'me/deck', 'slug', 'https://github.com/me/deck/blob/main/n.md', 'Q', 'A', 0)`).run();
+  await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due)
+    VALUES ('a', 'me/deck', 'slug', 'n.md', 'Q', 'A', 0)`).run();
   const queue = await post(db, "queue", { scope: "me/deck" });
   assert.equal(queue.status, 200);
   const { card } = await queue.json();

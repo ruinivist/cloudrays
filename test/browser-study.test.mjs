@@ -79,6 +79,25 @@ test("preview resets hints, answer and focus when navigating local cards", async
   assert.deepEqual(calls, [["/cards", undefined]]);
 });
 
+test("review links to the whole note before and after reveal only when available", async t => {
+  const { get, responses, key } = await tab(t);
+  assert.equal(get("#source"), null);
+  const source = "https://github.com/a/notes/blob/main/Topic.md";
+  responses.push(Response.json({ tree, card: { ...card, source } }));
+  get("nav .scope").click();
+  await setImmediate();
+  assert.equal(get("#source").href, source);
+  assert.equal(get("#source").target, "_blank");
+  key(" ");
+  await setImmediate();
+  assert.ok(get("#ratings"));
+  assert.equal(get("#source").href, source);
+  responses.push(Response.json({ saved: true }));
+  key("3");
+  await setImmediate();
+  assert.equal(get("#source"), null);
+});
+
 test("Space reveals and both keys and buttons rate exactly the displayed version", async t => {
   const { get, calls, key, responses } = await tab(t);
   assert.match(get("#prompt").innerHTML, /Question/);

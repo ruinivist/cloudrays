@@ -64,13 +64,42 @@ test("invalid committed mirrors block sync and committed removals yield an empty
   assert.deepEqual(snapshot(cwd).cards, []);
 });
 
-const card = { slug: "a", source: "source", kind: "qa", hints: [], prompt: "Q", answer: "A" };
+test("committed note presence changes the link without changing the card or scope", async t => {
+  const db = await studyDatabase(t);
+  const { cwd, git } = notesRepo(t);
+  const scope = "owner/notes/a.md";
+  const sync = async () => {
+    const { repository, sha, cards } = snapshot(cwd);
+    await publish(db, await preview(db, repository, sha, cards));
+    return (await readQueue(db, scope)).card;
+  };
+
+  git("mv", "a.md", "b.md");
+  git("commit", "-m", "standalone");
+  const standalone = await sync();
+  assert.equal(standalone.source, null);
+  assert.equal(standalone.path, "notes / a");
+
+  git("mv", "b.md", "a.md");
+  git("commit", "-m", "link");
+  const linked = await sync();
+  assert.equal(linked.id, standalone.id);
+  assert.equal(linked.source, "https://github.com/owner/notes/blob/main/a.md");
+
+  git("rm", "a.md");
+  git("commit", "-m", "unlink");
+  const unlinked = await sync();
+  assert.equal(unlinked.id, standalone.id);
+  assert.equal(unlinked.source, null);
+});
+
+const card = { slug: "a", path: "File.md", source: null, kind: "qa", hints: [], prompt: "Q", answer: "A" };
 
 test("read-only diff distinguishes changes and an explicitly empty deck", async t => {
   const db = await studyDatabase(t);
   for (const slug of ["b", "c", "d", "e"]) {
-    await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due, suspended)
-      VALUES (?1, 'repo', ?1, 'source', 'Q', 'A', 0, ?2)`).bind(slug, Number(slug === "c")).run();
+    await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
+      VALUES (?1, 'repo', ?1, 'File.md', 'Q', 'A', 0, ?2)`).bind(slug, Number(slug === "c")).run();
   }
   const before = await db.prepare("SELECT * FROM cards").all();
   const plan = await preview(db, "repo", "main", [card, { ...card, slug: "b", prompt: "edited" },
@@ -185,7 +214,7 @@ test("one authored card retains identity, history and schedule across the full l
   const text = "==one== before ==two==";
   const edited = await commit("edit", "One.md", text);
   const moved = await commit("move", "Two.md", text);
-  assert.match(moved.source, /Two.md#topic$/);
+  assert.match(moved.source, /Two.md$/);
   const unchanged = await commit("same", "Two.md", text);
   assert.deepEqual(unchanged, moved);
   const suspended = await commit("empty");

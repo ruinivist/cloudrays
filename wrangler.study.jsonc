@@ -10,8 +10,8 @@
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },
   "d1_databases": [{
     "binding": "STUDY_DB",
-    "database_name": "cloudrays-study",
-    "database_id": "e768ae1f-87d1-41c5-9e14-7685fae172b0",
+    "database_name": "cloudrays-review",
+    "database_id": "54e8c14a-3476-40d6-8498-90ac915ef3ba",
     "remote": true
   }]
 }

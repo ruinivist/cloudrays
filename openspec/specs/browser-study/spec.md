@@ -18,11 +18,11 @@ The study service SHALL listen only on loopback, restrict study data and actions
 - **THEN** the service rejects the request without disclosing content or changing D1
 
 ### Requirement: Published note hierarchy
-The left pane SHALL show All cards followed by an alphabetical, collapsible hierarchy of repository, folders and note. Each row SHALL count active cards due now in its subtree. Only sources with active published cards SHALL appear, including those with zero due. The tree SHALL end at notes.
+The left pane SHALL show All cards followed by an alphabetical, collapsible hierarchy of repository, folders and note. Each row SHALL count active cards due now in its subtree. The hierarchy SHALL use the repository and required card file path relative to `sr/`, independent of the optional source URL. Only paths with active published cards SHALL appear, including those with zero due.
 
 #### Scenario: Same path in different repositories
-- **WHEN** two repositories publish cards from the same note path and several cards link to different headings in one note
-- **THEN** each repository has its own note row combining all headings for that path
+- **WHEN** two repositories publish cards from the same note path and several cards share a file
+- **THEN** each repository has its own note row combining all cards for that path
 - **AND** All cards counts each due card once
 
 #### Scenario: A note moves or loses its last active card
@@ -34,7 +34,12 @@ The left pane SHALL show All cards followed by an alphabetical, collapsible hier
 - **THEN** its children expand or collapse without changing the current review
 
 ### Requirement: Scoped review queue
-The app SHALL start on All cards. Selecting a repository, folder or note SHALL restrict selection to that exact subtree and highlight the selection. The main pane SHALL show one active due card with its source path and the selected scope's due count, using earliest due time then card ID. Changing scope SHALL discard the previous reveal state without rating.
+The app SHALL start on All cards. Selecting a repository, folder or note SHALL restrict selection to that exact subtree and highlight the selection. The main pane SHALL show one active due card with its card path and the selected scope's due count, using earliest due time then card ID. Changing scope SHALL discard the previous reveal state without rating.
+
+#### Scenario: Optional source note
+- **WHEN** the published card has a matching note
+- **THEN** a bottom-left Source note link below the controls opens the whole GitHub note in a new tab before and after reveal
+- **AND** standalone cards retain their hierarchy without showing a link
 
 #### Scenario: Narrow the queue
 - **WHEN** the owner selects the folder db while an older card is due in db-tools or another repository

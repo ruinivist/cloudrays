@@ -72,6 +72,7 @@ pre, .katex-block, table { overflow-x: auto; }
 .katex-block { margin: 0; }
 table { display: block; }
 pre { background: var(--tint); padding: 1rem; }
+#source { display: inline-block; margin-top: 1.5rem; font-size: .875rem; color: inherit; }
 footer { text-align: center; margin-top: 2rem; }
 #ratings:not([hidden]) { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
 

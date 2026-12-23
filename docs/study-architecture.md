@@ -16,7 +16,7 @@ The local skill already publishes approved Git snapshots to D1. Maintaining a se
           |                          |
           +-------- src/study/ ------+
                         |
-                 cloudrays-study (D1)
+                 cloudrays-review (D1)
 
 The hosted Worker verifies the signed Access assertion before dispatching any request. Both entry points pin their origin and require same-origin JSON requests for the queue and ratings. The website has no sync endpoint. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
 
@@ -84,7 +84,14 @@ covered by this decision.
 
 ## Reviewing a card
 
-The browser starts at All cards (`""`) and can narrow selection to `owner/repo`, a folder or a note. Folder scopes are encoded GitHub `blob/main` URL prefixes ending in `/`, matched literally so `db/` excludes `db-tools/`. Note scopes match the exact URL without a heading fragment. Both require the exact repository. Display labels decode each segment once, omit the final `.md` and include owners for duplicate repository names.
+Each card stores its literal file `path` relative to `sr/`. Sync sets `source`
+to the whole GitHub note URL only when a regular file exists at that path
+outside `sr/` in the committed tree. Otherwise `source` is null.
+
+The browser starts at All cards (`""`). Scopes use `owner/repo`, followed by
+the literal folder or file path. Folder prefixes end in `/` so `db/` excludes
+`db-tools/`. Files match exactly. Display labels omit the final `.md` and
+include owners for duplicate repository names.
 
 `readQueue` batches active note counts and selection at one cutoff. The queue selects by earliest due time, then card ID. An active note with nothing due stays in the tree. If publication removes a selected path, the browser must request All cards again rather than treating the missing scope as complete.
 

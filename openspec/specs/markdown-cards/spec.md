@@ -20,7 +20,7 @@ for the trade-offs and conditions for reconsidering this decision.
 ## Requirements
 
 ### Requirement: Mirror authoring
-The authoring skill SHALL read the source and applicable repository conventions, inspect existing cards, write only the corresponding root `sr/<path>.md` mirror and run the local validation script after edits. It SHALL preserve readable, immutable `<!-- sr:slug -->` identifiers on edits and moves within a repository. Every card SHALL have a repository-unique slug independent of its text and path. The mirror path alone SHALL identify the source.
+The skill SHALL read repository conventions, supplied notes and related cards, edit only files under the root `sr/` directory and validate after edits. It SHOULD mirror note paths and SHALL allow standalone files. Each card SHALL keep its repository-unique `<!-- sr:slug -->` identifier across edits and moves.
 
 #### Scenario: Refine a card
 - **WHEN** an agent corrects a formula for `bond-zcb-sensitivity` in `Bond durations.md`'s deck
@@ -31,11 +31,11 @@ The authoring skill SHALL read the source and applicable repository conventions,
 - **THEN** it writes `sr/Options/Black scholes.md` and leaves all notes and assets byte-for-byte unchanged
 
 ### Requirement: Card bodies and references
-Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macros. The most recent preceding heading of any level SHALL supply the original note's GitHub fragment. Cards before any heading SHALL link to the note top. Fenced code SHALL be literal and SHALL NOT introduce markers, headings, hints or blanks.
+Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macros. Headings SHALL delimit cards without validation against notes. Sync SHALL record whether the committed tree contains a regular file outside `sr/` matching the path after removing the first `sr/` prefix. Fenced code SHALL be literal and SHALL NOT introduce markers, headings, hints or blanks.
 
 #### Scenario: Optional heading
 - **WHEN** the first card precedes all headings and two later cards follow `## Macaulay duration` with a fenced example containing another heading
-- **THEN** the first links to the note top and both later links end in `Bond%20durations.md#macaulay-duration`
+- **THEN** all three cards share the same path without a fragment or heading diagnostics
 
 #### Scenario: Question with hints
 - **WHEN** a marker precedes an outer `<details>` with a question summary, two nested details with summary `Hint`, and an answer
@@ -52,7 +52,7 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 - **THEN** the skill reruns validation after corrections and reports any unresolved errors without modifying source notes
 
 ### Requirement: Read-only validation
-Local validation SHALL check an entire checkout offline using the same card rules as import. It SHALL reject missing sources, missing or duplicate slugs, malformed details, empty questions, hints or answers, and empty or unmatched cloze delimiters. Diagnostics SHALL identify path, line and reason without exposing card text.
+Local validation SHALL check an entire checkout offline using the same card rules as import. It SHALL accept missing notes without warnings and reject missing or duplicate slugs, malformed details, empty questions, hints or answers, and empty or unmatched cloze delimiters. Diagnostics SHALL identify path, line and reason without exposing card text.
 
 #### Scenario: Duplicate across mirrors
 - **WHEN** two mirrors declare the same slug

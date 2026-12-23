@@ -12,7 +12,7 @@ type Change = { action: "add" | "edit" | "restore" | "suspend"; card: AuthoredCa
 export async function preview(db: D1Database, repository: string, sha: string, cards: AuthoredCard[]) {
   const [publication, rows] = await db.batch([
     db.prepare("SELECT sha, generation FROM publications WHERE repository = ?").bind(repository),
-    db.prepare("SELECT slug, source, kind, prompt, answer, hints, suspended FROM cards WHERE repository = ?").bind(repository),
+    db.prepare("SELECT slug, path, source, kind, prompt, answer, hints, suspended FROM cards WHERE repository = ?").bind(repository),
   ]);
   const prior = publication.results[0] as { sha: string; generation: number } | undefined;
   const existing = new Map((rows.results as Row[]).map(row => [row.slug, row]));
@@ -22,7 +22,8 @@ export async function preview(db: D1Database, repository: string, sha: string, c
     existing.delete(card.slug);
     if (!old) changes.push({ action: "add", card });
     else if (old.suspended) changes.push({ action: "restore", card });
-    else if (old.source !== card.source || old.kind !== card.kind || old.prompt !== card.prompt ||
+    else if (old.path !== card.path || old.source !== card.source ||
+        old.kind !== card.kind || old.prompt !== card.prompt ||
         old.answer !== card.answer || old.hints !== JSON.stringify(card.hints)) changes.push({ action: "edit", card });
   }
   for (const { suspended, hints, ...card } of existing.values()) {
@@ -39,19 +40,19 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
   const guard = "COALESCE((SELECT generation FROM publications WHERE repository = ?1), 0) = ?2";
   const due = Date.now();
   const batch = changes.map(({ action, card }) => {
-    const { slug, source, kind, prompt, answer, hints } = card;
+    const { slug, source, path, kind, prompt, answer, hints } = card;
     if (action === "suspend") {
       return db.prepare(`UPDATE cards SET suspended = 1, version = version + 1
         WHERE repository = ?1 AND slug = ?3 AND ${guard}`).bind(repository, generation, slug);
     }
     if (action === "add") {
-      return db.prepare(`INSERT INTO cards(repository, slug, source, kind, prompt, answer, hints, id, due)
-        SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE ${guard}`)
-        .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints), crypto.randomUUID(), due);
+      return db.prepare(`INSERT INTO cards(repository, slug, source, kind, prompt, answer, hints, id, due, path)
+        SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE ${guard}`)
+        .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints), crypto.randomUUID(), due, path);
     }
     return db.prepare(`UPDATE cards SET source = ?4, kind = ?5, prompt = ?6, answer = ?7, hints = ?8,
-      suspended = 0, version = version + 1 WHERE repository = ?1 AND slug = ?3 AND ${guard}`)
-      .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints));
+      path = ?9, suspended = 0, version = version + 1 WHERE repository = ?1 AND slug = ?3 AND ${guard}`)
+      .bind(repository, generation, slug, source, kind, prompt, answer, JSON.stringify(hints), path);
   });
   batch.push(db.prepare(`INSERT INTO publications(repository, sha, generation)
     SELECT ?1, ?3, ?2 + 1 WHERE ${guard}

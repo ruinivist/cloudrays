@@ -22,7 +22,7 @@ The browser SHALL be the canonical review interface. Local and hosted review SHA
 - **THEN** the local tab reports an outdated review and only the hosted rating commits
 
 ### Requirement: Confirmed review scheduling
-An authorized rating SHALL atomically advance FSRS, increment the active card's version and record one review only if the submitted version is current. Content, source, suspension and restoration changes SHALL invalidate previous versions without advancing FSRS.
+An authorized rating SHALL atomically advance FSRS, increment the active card's version and record one review only if the submitted version is current. Content, path, source, suspension and restoration changes SHALL invalidate previous versions without advancing FSRS.
 
 #### Scenario: Owner confirms a review
 - **WHEN** the owner selects Good on a current revealed card

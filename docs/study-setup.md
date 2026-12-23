@@ -12,7 +12,7 @@ automatically. Both review modes write to the same live D1 schedule.
 
 ### Deploy or update
 
-1. Verify the Wrangler account, subdomain and `cloudrays-study` database ID
+1. Verify the Wrangler account, subdomain and `cloudrays-review` database ID
    in both configurations. Never deploy `wrangler.study.jsonc`.
 2. Before enabling the route, set up [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
    for the entire production hostname as a self-hosted application. Select
@@ -73,7 +73,7 @@ The domain should be enabled and the owner address should show a verification da
 `flashcards study` from any directory. For offline drafts use `flashcards preview`.
 
 To run from source, check that `wrangler.study.jsonc`
-targets the intended `cloudrays-study` database. From Cloudrays
+targets the intended `cloudrays-review` database. From Cloudrays
 with Node 24.2 or newer and a Cloudflare account with D1 access, run:
 
 ```sh
@@ -166,10 +166,10 @@ sync updates the published deck. See [why sync uses local HEAD](study-architectu
 
 From the root of a notes checkout with a configured GitHub `origin`:
 
-1. Ask the flashcards skill to create or revise cards for one note. It checks
-   conventions, edits `sr/<note-path>.md`, runs the command below and commits
-   only its own validated mirrors. It stops on overlapping edits or validation
-   errors. To check the working tree yourself, run:
+1. Ask the flashcards skill for standalone cards or cards based on a note.
+   It checks conventions, prefers `sr/<note-path>.md` for a matching note,
+   runs the command below and commits only its own validated card files.
+   It stops on overlapping edits or validation errors. To check the working tree yourself, run:
 
    ```sh
    flashcards validate
@@ -205,15 +205,21 @@ From the root of a notes checkout with a configured GitHub `origin`:
 
 ## Existing databases
 
-New databases start with the complete schema in `0001_study.sql`. Databases
-that already applied both original migrations need no changes. Leave their
-migration history intact. Never run an older checkout's migrations against
-a new database. Its `0002_mirrors.sql` would delete cards and linked reviews.
+The current `0001_study.sql` initializes an empty database. Older installations
+can have the same migration name with a different schema. Check
+`PRAGMA table_info(cards)` for a required `path` and nullable `source`.
+Never apply an older checkout’s `0002_mirrors.sql`. It deletes cards and reviews.
 
-If an older installation applied only the original `0001_study.sql`, stop.
-It lacks the current schema and needs a separate upgrade.
+To replace the previous URL-only schema, follow the backup procedure below.
+Create a fresh D1 database, apply the current baseline there and import only
+the converted cards, reviews and publications. Strip each old URL fragment,
+then remove the repository’s GitHub `blob/main/` prefix and percent-decode
+once to obtain `path`. Keep the fragment-free URL as `source`. Preserve IDs,
+versions, schedules and publication generations. Compare all rows with the
+converted backup and recheck the original for new writes before switching
+both Wrangler bindings. Keep the original database available for rollback.
 
-Before applying future migrations, verify the target and back up the database.
+Before applying migrations, verify the target and back up the database.
 
 1. Pause reviews and all publishers. Record the database ID. Export to a new private location outside
    Git. Record the counts from the live database while writes are paused.
@@ -232,7 +238,8 @@ Before applying future migrations, verify the target and back up the database.
    in secure durable storage, not only in the temporary directory.
 2. Check pending migrations with `npx wrangler d1 migrations list STUDY_DB --config wrangler.study.jsonc --remote`.
    Apply the reviewed changes with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote`.
-   Check the queue in the browser before resuming normal use.
+   Deploy the updated review app and rebuild installed skills with
+   `npm run install:skill`. Check the queue before resuming normal use.
 3. For rollback, pause writes again and export the current database separately
    to preserve post-migration reviews for reconciliation. Restore `before.sql`
    into an **empty** replacement D1 database with `wrangler d1 execute

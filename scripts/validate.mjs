@@ -1,13 +1,11 @@
 /*
- * Notes checkout -> regular mirrors and matching sources -> offline validator.
+ * Notes checkout -> regular card files -> offline validator.
  * Discover the Git worktree root or keep the launch directory.
  * Never follow links outside the checkout or load Wrangler.
  */
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { validateDeck } from "../src/study/markdown.ts";
-
-const localRepository = "local/notes";
 
 /** Resolve the notes root once per local command, including linked worktrees. */
 export function enterNotesRoot() {
@@ -23,14 +21,13 @@ export function decode(bytes) {
 }
 
 /** Reject malformed snapshots before the caller opens a database connection. */
-export function checked(repository, files) {
-  const { cards, errors, warnings } = validateDeck(repository, files);
-  for (const warning of warnings) console.warn(warning);
+export function checked(repository, files, paths) {
+  const { cards, errors } = validateDeck(repository, files, paths);
   if (errors.length) throw new Error(errors.join("\n"));
   return cards;
 }
 
-/** Walk only mirrors, checking each component of the corresponding note path. */
+/** Read only card files under sr/ without following links. */
 function collect(dir, files) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = `${dir}/${entry.name}`;
@@ -38,15 +35,6 @@ function collect(dir, files) {
     else if (!entry.isFile()) throw new Error(`${path}:1: expected regular file`);
     else if (/\.md$/i.test(path)) {
       files.set(path, decode(readFileSync(path)));
-      const note = path.slice(3);
-      let prefix = "";
-      for (const part of note.split("/")) {
-        prefix = prefix ? `${prefix}/${part}` : part;
-        const stat = lstatSync(prefix, { throwIfNoEntry: false });
-        if (!stat) break;
-        if (stat.isSymbolicLink()) throw new Error(`${path}:1: linked source`);
-        if (prefix === note && stat.isFile()) files.set(note, decode(readFileSync(note)));
-      }
     }
   }
 }
@@ -58,15 +46,10 @@ export function localCards(mirror) {
   if (root && !root.isDirectory()) throw new Error("sr:1: expected mirror directory");
   if (root) collect("sr", files);
 
-  const cards = checked(localRepository, files);
+  const cards = checked("local/notes", files);
   if (mirror === undefined) return cards;
   if (!mirror.startsWith("sr/") || !files.has(mirror)) throw new Error(`Unknown mirror: ${mirror}`);
-  return cards.filter(card => mirrorPath(card) === mirror);
-}
-
-/** Reverse the parser's encoded note path without including heading anchors. */
-export function mirrorPath(card) {
-  return "sr/" + decodeURIComponent(new URL(card.source).pathname.slice(`/${localRepository}/blob/main/`.length));
+  return cards.filter(card => card.path === mirror.slice(3));
 }
 
 /** Run the same offline validation from either command entry point. */

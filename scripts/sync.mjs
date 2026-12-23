@@ -58,11 +58,9 @@ export function snapshot(cwd) {
   const files = new Map();
   for (const path of tree.keys()) {
     if (!path.startsWith("sr/") || !/\.md$/i.test(path)) continue;
-    for (const file of [path, path.slice(3)]) {
-      if (tree.has(file)) files.set(file, decode(git("cat-file", "blob", tree.get(file))));
-    }
+    files.set(path, decode(git("cat-file", "blob", tree.get(path))));
   }
-  return { repository, sha, branch, cards: checked(repository, files) };
+  return { repository, sha, branch, cards: checked(repository, files, tree) };
 }
 
 /** Accept a single terminal response. EOF, interruption and pipes cannot approve. */

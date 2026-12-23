@@ -1,7 +1,7 @@
 -- Markdown publication -> active cards -> one review per rated version.
 CREATE TABLE cards (
   id TEXT PRIMARY KEY NOT NULL, repository TEXT NOT NULL, slug TEXT NOT NULL,
-  source TEXT NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL,
+  path TEXT NOT NULL, source TEXT, prompt TEXT NOT NULL, answer TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'qa' CHECK (kind IN ('qa', 'cloze')),
   hints TEXT NOT NULL DEFAULT '[]' CHECK (json_type(hints) = 'array'),
   suspended INTEGER NOT NULL DEFAULT 0 CHECK (suspended IN (0, 1)),

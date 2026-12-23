@@ -14,7 +14,7 @@ import { getPlatformProxy } from "wrangler";
 const [, , database_name, database_id] = process.argv;
 assert.match(database_name, /^cloudrays-study-test-\d+$/);
 assert.match(database_id, /^[a-f0-9-]{36}$/);
-assert.notEqual(database_id, "e768ae1f-87d1-41c5-9e14-7685fae172b0");
+assert.notEqual(database_id, "54e8c14a-3476-40d6-8498-90ac915ef3ba");
 
 const dir = await mkdtemp(join(tmpdir(), "study-probe-"));
 const configPath = join(dir, "wrangler.json");

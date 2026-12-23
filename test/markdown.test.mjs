@@ -4,7 +4,7 @@
  *   in-memory notes + mirrors -> validateDeck -> authored fields and diagnostics
  *
  * Check complete prompts and answers so literal code or math cannot silently
- * disappear, and verify anchors against the original rather than the mirror.
+ * disappear, and keep headings independent of optional notes.
  */
 
 import assert from "node:assert/strict";
@@ -31,18 +31,18 @@ ${answer}
 <!-- sr:short -->
 <details><summary>Why?</summary>Because.</details>`), {
     cards: [
-      { slug: "duration", source: url, kind: "qa", prompt: "Duration at $y$?", answer,
+      { slug: "duration", path, source: url, kind: "qa", prompt: "Duration at $y$?", answer,
         hints: ["Use $T$.", "Ignore `</details>`."] },
-      { slug: "short", source: url, kind: "qa", prompt: "Why?", answer: "Because.", hints: [] },
+      { slug: "short", path, source: url, kind: "qa", prompt: "Why?", answer: "Because.", hints: [] },
     ],
-    errors: [], warnings: [],
+    errors: [],
   });
 });
 
 test("one multiline cloze ignores literal syntax and ends at headings or markers", () => {
   const example = "```md\n# Fake\n<!-- sr:fake -->\n==literal==\n```\n`==code==`";
   const heading = "###### Macaulay duration!";
-  const { cards, errors, warnings } = deck(`<!-- sr:first -->
+  const { cards, errors } = deck(`<!-- sr:first -->
 $E[X]$ is ==the mean==
 
 Its unit is ==the unit of X==
@@ -56,35 +56,34 @@ ${heading}
 <!-- sr:last -->
 ==$T$==`, `${heading}\n${example}\n${heading}`);
   assert.deepEqual(errors, []);
-  assert.deepEqual(warnings, []);
   assert.deepEqual(cards[0], {
-    slug: "first", source: url, kind: "cloze", hints: [],
+    slug: "first", path, source: url, kind: "cloze", hints: [],
     prompt: `$E[X]$ is [...]\n\nIts unit is [...]\n${example}`,
     answer: `$E[X]$ is the mean\n\nIts unit is the unit of X\n${example}`,
   });
   assert.deepEqual(cards.slice(1).map(card => [card.source, card.answer]), [
-    [`${url}#macaulay-duration`, "two"], [`${url}#macaulay-duration`, "three"],
-    [`${url}#macaulay-duration-1`, "$T$"],
+    [url, "two"], [url, "three"], [url, "$T$"],
   ]);
 });
 
-test("a missing heading warns without exposing its text or invalidating the deck", () => {
-  const result = deck("# Secret\n<!-- sr:top -->\n==ok==");
-  assert.deepEqual(result.warnings, [`sr/${path}:1: heading not found in source`]);
-  assert.equal(result.cards.length, 1);
-  assert.deepEqual(result.errors, []);
+test("unmatched headings and standalone files need no source validation", () => {
+  const text = "# Unrelated heading\n<!-- sr:top -->\n==ok==";
+  const linked = deck(text);
+  assert.deepEqual(linked.errors, []);
+  assert.equal(linked.cards[0].source, url);
+  const standalone = validateDeck("me/notes", new Map([[`sr/${path}`, text]]));
+  assert.deepEqual(standalone, { cards: [{ ...linked.cards[0], source: null }], errors: [] });
 });
 
 test("only root mirrors count and any error withholds the entire deck", () => {
   const files = new Map([["other/sr/note.md", "==ordinary=="], ["a.md", ""]]);
-  assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [], warnings: [] });
+  assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [] });
 
   files.set("sr/a.md", "\n<!-- sr:same -->\n==secret==");
   files.set("sr/b.md", "<!-- sr:same -->\n==secret==");
   const result = validateDeck("me/notes", files);
   assert.deepEqual(result.cards, []);
   assert.deepEqual(result.errors, [
-    "sr/b.md:1: missing source note",
     "sr/b.md:1: duplicate slug; first declared at sr/a.md:2",
   ]);
 });

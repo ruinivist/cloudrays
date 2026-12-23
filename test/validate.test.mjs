@@ -17,11 +17,15 @@ test("offline validation reads the whole checkout and leaves it unchanged", t =>
   writeFileSync(join(cwd, "note.md"), "original");
   writeFileSync(join(cwd, "sr/note.md"), "<!-- sr:id -->\n==answer==");
   assert.match(run().stdout, /1 cards/);
+  writeFileSync(join(cwd, "sr/other.md"), "# Independent\n<!-- sr:other -->\n==answer==");
+  const valid = run();
+  assert.match(valid.stdout, /2 cards/);
+  assert.equal(valid.stderr, "");
   writeFileSync(join(cwd, "sr/other.md"), "<!-- sr:id -->\n==secret");
   const invalid = run();
   assert.equal(invalid.status, 1);
   assert.equal(run([resolve("scripts/validate.mjs")]).status, 1);
-  assert.match(invalid.stderr, /other.md:1: missing source/);
+  assert.match(invalid.stderr, /other.md:1: duplicate slug/);
   assert.match(invalid.stderr, /other.md:2: unmatched/);
   assert.doesNotMatch(invalid.stderr, /secret/);
   assert.equal(readFileSync(join(cwd, "note.md"), "utf8"), "original");

@@ -1,7 +1,7 @@
 /*
  * Read authored cards without touching the checkout or the database.
  *
- *   note + mirror -> code-aware lines -> heading / marker blocks -> cards
+ *   card file -> code-aware lines -> heading / marker blocks -> cards
  *
  * Scan a same-width copy with code hidden, then slice the original Markdown
  * so literal examples and math survive both masking and hint extraction.
@@ -9,7 +9,8 @@
 
 export type AuthoredCard = {
   slug: string;
-  source: string;
+  path: string;
+  source: string | null;
   kind: "qa" | "cloze";
   prompt: string;
   answer: string;
@@ -17,10 +18,9 @@ export type AuthoredCard = {
 };
 
 /** Hide code from structural matching without changing offsets or line numbers. */
-function scan(text: string, unclosed?: (line: number) => void) {
+function scan(text: string, unclosed: (line: number) => void) {
   let fence = "";
   let opening = 0;
-  const anchors = new Set<string>();
 
   const lines = text.split(/\r?\n/).map((raw, index) => {
     const run = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
@@ -32,7 +32,7 @@ function scan(text: string, unclosed?: (line: number) => void) {
 
     return { raw, literal, line: index + 1 };
   });
-  if (fence) unclosed?.(opening);
+  if (fence) unclosed(opening);
 
   // Code spans may cross lines but not fenced blocks or paragraph breaks.
   const visible = lines.map(row => row.literal ? " ".repeat(row.raw.length) : row.raw);
@@ -45,17 +45,8 @@ function scan(text: string, unclosed?: (line: number) => void) {
     masked.split("\n").forEach((line, n) => { visible[start + n] = line; });
   }
   return lines.map(({ raw, line }, index) => {
-    const heading = /^ {0,3}#{1,6}[ \t]+(.+)/.exec(raw);
-    let anchor;
-    if (heading && visible[index].trimStart().startsWith("#")) {
-      const base = heading[1].trim().toLowerCase()
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/[^\p{L}\p{M}\p{N}_ -]/gu, "").trim().replaceAll(" ", "-");
-      anchor = base;
-      for (let n = 1; anchors.has(anchor); n++) anchor = `${base}-${n}`;
-      anchors.add(anchor);
-    }
-    return { raw, visible: visible[index], anchor, line };
+    const heading = /^ {0,3}#{1,6}[ \t]+.+/.test(raw) && visible[index].trimStart().startsWith("#");
+    return { raw, visible: visible[index], heading, line };
   });
 }
 
@@ -129,30 +120,23 @@ function cloze(raw: string, visible: string, fail: (offset: number, reason: stri
   return { kind: "cloze" as const, prompt: (prompt + tail).trim(), answer: (answer + tail).trim(), hints: [] };
 }
 
-/** Resolve root mirrors against the original notes in one repository snapshot. */
-export function validateDeck(repository: string, files: ReadonlyMap<string, string>) {
+/** Parse card files and resolve optional note paths without reading note contents. */
+export function validateDeck(repository: string, files: ReadonlyMap<string, string>, paths = files) {
   const cards: AuthoredCard[] = [];
   const errors: string[] = [];
-  const warnings: string[] = [];
   const slugs = new Map<string, string>();
 
   for (const [path, text] of files) {
     if (!path.startsWith("sr/") || !/\.md$/i.test(path)) continue;
     const note = path.slice(3);
-    const url = `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`;
-    const original = files.get(note);
-    if (original === undefined || note.startsWith("sr/")) errors.push(`${path}:1: missing source note`);
-    const anchors = new Set(scan(original ?? "").map(line => line.anchor));
+    const source = !note.startsWith("sr/") && paths.has(note)
+      ? `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`
+      : null;
     const lines = scan(text, line => errors.push(`${path}:${line}: unclosed code fence`));
-    let source = url;
 
     for (let i = 0; i < lines.length;) {
-      const { visible, anchor, line } = lines[i++];
-      if (anchor !== undefined) {
-        if (original !== undefined && !anchors.has(anchor)) warnings.push(`${path}:${line}: heading not found in source`);
-        source = `${url}#${anchor}`;
-        continue;
-      }
+      const { visible, heading, line } = lines[i++];
+      if (heading) continue;
 
       const marker = /^\s*<!--\s*sr:([\w-]+)\s*-->\s*$/.exec(visible);
       const location = `${path}:${line}`;
@@ -166,7 +150,7 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
       else slugs.set(slug, location);
 
       const start = i;
-      while (i < lines.length && lines[i].anchor === undefined && !/^\s*<!--\s*sr\b/i.test(lines[i].visible)) i++;
+      while (i < lines.length && !lines[i].heading && !/^\s*<!--\s*sr\b/i.test(lines[i].visible)) i++;
       const body = lines.slice(start, i);
       const raw = body.map(row => row.raw).join("\n");
       const syntax = body.map(row => row.visible).join("\n");
@@ -179,8 +163,8 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
         const number = line + raw.slice(0, offset).split("\n").length;
         errors.push(`${path}:${number}: ${reason}`);
       });
-      if (fields) cards.push({ slug, source, ...fields });
+      if (fields) cards.push({ slug, path: note, source, ...fields });
     }
   }
-  return { cards: errors.length ? [] : cards, errors, warnings };
+  return { cards: errors.length ? [] : cards, errors };
 }

@@ -53,8 +53,8 @@ test("only signed owner requests reach assets and the shared schedule", async t 
   const asset = await hosted.fetch(request("/", owner), bindings);
   assert.equal(await asset.text(), "study");
   assert.equal(asset.headers.get("Cache-Control"), "no-store");
-  await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due)
-    VALUES ('a', 'me/deck', 'slug', 'https://github.com/me/deck/blob/main/n.md', 'Q', 'A', 0)`).run();
+  await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due)
+    VALUES ('a', 'me/deck', 'slug', 'n.md', 'Q', 'A', 0)`).run();
   const queue = await hosted.fetch(request("/api/queue", owner), bindings);
   assert.equal((await queue.json()).card.id, grade.id);
 
@@ -76,7 +76,7 @@ test("each scheduled email counts active due cards and skips empty queues", asyn
   const time = Date.parse("2026-12-23T13:30:00Z");
   const day = 86_400_000;
 
-  await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due, suspended)
+  await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
     VALUES ('a','repo','a','note','private','answer',?,0),
            ('b','repo','b','note','private','answer',?,0),
            ('c','repo','c','note','private','answer',0,1)`).bind(time, time + 1).run();

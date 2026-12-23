@@ -41,18 +41,20 @@ before committing, pause after validation for the owner's review.
 
 ## Author and commit
 
-1. Read the full source note, its existing root `sr/<path>.md` mirror and
-   related cards. Check for existing slugs throughout `sr/`. Agree on the
-   recall target; prefer one precise question over a list of facts. Check
-   assumptions, formulas and units against the note. Use a cloze when the
-   context matters, or a question with optional progressive hints. Never
-   invent evidence or silently fix the note.
+1. Read existing and related cards. When working from a note, read it in
+   full and prefer the matching root `sr/<path>.md` path. Standalone cards
+   can live anywhere under `sr/`. Headings are independent of notes.
+   Check for existing slugs throughout `sr/`. Agree on the recall target.
+   Prefer one precise question over a list of facts. Check assumptions,
+   formulas and units against the available material. Use a cloze when
+   context matters, or a question with optional progressive hints.
+   Never invent evidence or silently fix the note.
 2. Before editing, inspect `git status --porcelain --untracked-files=all`
    and both staged and unstaged diffs. Stop if a target mirror already has
    work, is ignored or linked, a merge/rebase is active, or isolation is
    uncertain. Never stash, reset or rewrite unrelated work.
-3. Edit only the matching mirror. Keep existing identity comments for the
-   same recall targets, including moves. No source edits, frontmatter,
+3. Edit only the intended card files under `sr/`. Keep identity comments
+   for the same recall targets, including moves. No source edits, frontmatter,
    agent commentary, review data or custom macros. Call out every intentional
    removal or slug replacement and its effect on history.
 4. Run `"$skill/scripts/flashcards.mjs" validate`. Fix your errors and rerun.

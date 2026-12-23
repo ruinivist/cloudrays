@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
-import { localCards, mirrorPath } from "./validate.mjs";
+import { localCards } from "./validate.mjs";
 
 const root = new URL("../dist/preview/", import.meta.url);
 const assets = new Set(readdirSync(new URL("assets/", root)).map(name => "/assets/" + name));
@@ -30,7 +30,7 @@ function respond(req, res, mirror) {
 
   if (req.url === "/cards" && req.headers["x-preview"] === "1") {
     try {
-      const cards = localCards(mirror).map(card => ({ ...card, path: mirrorPath(card) }));
+      const cards = localCards(mirror).map(card => ({ ...card, path: "sr/" + card.path }));
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cards));
     } catch (error) {
       return res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);

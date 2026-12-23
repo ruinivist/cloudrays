@@ -18,7 +18,7 @@ npm run study
 
 Open **http://127.0.0.1:8787/**. Press Space to reveal the answer and 1–4 to rate it. Ratings update the live schedule. Stop the local Worker with Ctrl+C.
 
-For a new account, run `npx wrangler d1 create cloudrays-study`, set the returned database ID in both Wrangler configs and initialize the **empty** database with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote`. For existing databases, read the [migration instructions](docs/study-setup.md#existing-databases) first.
+For a new account, run `npx wrangler d1 create cloudrays-review`, set the returned database ID in both Wrangler configs and initialize the **empty** database with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote`. For existing databases, read the [migration instructions](docs/study-setup.md#existing-databases) first.
 
 ## Author and publish
 

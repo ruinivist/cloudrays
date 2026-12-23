@@ -11,7 +11,7 @@ import { recordReview } from "../src/study/review.ts";
 test("two tabs agree on due ordering and cannot both rate a version", async t => {
   const db = await studyDatabase(t);
   for (const [id, due] of [["b", 1], ["a", 1], ["0", 2]]) {
-    await db.prepare("INSERT INTO cards(id, due, prompt, answer, source, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'https://github.com/a/test/blob/main/n.md', 'a/test', ?1)")
+    await db.prepare("INSERT INTO cards(id, due, prompt, answer, path, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'n.md', 'a/test', ?1)")
       .bind(id, due).run();
   }
   const [{ tree, card: first }, { card: second }] = await Promise.all([readQueue(db, ""), readQueue(db, "")]);
@@ -28,7 +28,7 @@ test("two tabs agree on due ordering and cannot both rate a version", async t =>
 
 test("suspended cards are neither due nor rateable, even with a matching version", async t => {
   const db = await studyDatabase(t);
-  const insert = db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due, suspended)
+  const insert = db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
     VALUES (?, ?, 'slug', 'note.md', 'Q', 'A', 0, 1)`);
   await insert.bind("a", "first").run();
   await insert.bind("b", "other").run();
