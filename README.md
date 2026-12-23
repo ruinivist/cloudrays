@@ -32,6 +32,8 @@ make test
 make build
 ```
 
+Vite builds the Svelte pages in `browser/` into `dist/study/` for both Workers and `dist/preview/` for offline drafts. Run `npm run build:browser` to rebuild just the pages. The study, test, build and skill commands run this step automatically.
+
 Tests use isolated databases. The build dry-runs both Worker bundles. Run `npm run build:skill` to produce the portable skill. Keep the local service on loopback.
 
 Review scripts and direct dependencies in `package.json`. npm generates `package-lock.json` to pin the dependency tree and integrity hashes for `npm ci`.

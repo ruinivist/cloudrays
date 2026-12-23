@@ -25,7 +25,7 @@ automatically. Both review modes write to the same live D1 schedule.
    the exact allowed address. The Worker checks the signed token against
    these settings before serving assets or calling D1.
 4. Run `npm ci`, `npm run check`, `make test` and `make build`. The build
-   copies the browser dependencies and dry-runs both bundles. After checking
+   compiles the Svelte pages with Vite and dry-runs both Workers. After checking
    Access, run `npx wrangler deploy --config wrangler.hosted.jsonc --secrets-file /path/to/private.json`.
    Keep version URLs disabled and do not connect branch previews or custom domains.
 5. Check signed-out requests to the page, JavaScript and both API routes.

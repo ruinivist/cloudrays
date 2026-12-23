@@ -5,13 +5,16 @@
  */
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { localCards, mirrorPath } from "./validate.mjs";
 
-const assets = new Set(["/preview.js", "/preview.css", "/render.js", "/study.css", "/vendor/markdown-it.min.js",
-  "/vendor/katex.min.js", "/vendor/katex.min.css"]);
-const types = { html: "text/html", js: "text/javascript", css: "text/css", woff2: "font/woff2" };
+const root = new URL("../dist/preview/", import.meta.url);
+const assets = new Set(readdirSync(new URL("assets/", root)).map(name => "/assets/" + name));
+const types = {
+  html: "text/html", js: "text/javascript", css: "text/css",
+  woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf",
+};
 
 /** Serve a single allowlisted asset or a fresh set of local prompts and answers. */
 function respond(req, res, mirror) {
@@ -35,11 +38,9 @@ function respond(req, res, mirror) {
   }
 
   const file = req.url === "/" ? "/preview.html" : req.url;
-  if (req.url !== "/" && !assets.has(file) && !/^\/vendor\/fonts\/KaTeX_[\w-]+\.woff2$/.test(file)) {
-    return res.writeHead(404).end();
-  }
+  if (req.url !== "/" && !assets.has(file)) return res.writeHead(404).end();
   try {
-    const bytes = readFileSync(new URL("../browser" + file, import.meta.url));
+    const bytes = readFileSync(new URL("." + file, root));
     res.writeHead(200, { "Content-Type": types[file.split(".").at(-1)] }).end(bytes);
   } catch {
     res.writeHead(404).end();

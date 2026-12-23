@@ -59,11 +59,14 @@ test("installed flashcards CLI separates working-tree preview from sync", { time
   assert.equal(cards[0].answer, "$x$ is one.");
   assert.doesNotMatch(JSON.stringify(cards), /private source/);
 
-  for (const file of ["", "preview.js", "preview.css", "render.js", "study.css", "vendor/katex.min.js",
-    "vendor/markdown-it.min.js", "vendor/katex.min.css", "vendor/fonts/KaTeX_Main-Regular.woff2"]) {
-    assert.equal((await fetch(url + file)).status, 200, file);
-  }
-  for (const file of ["B.md", "sr/B.md", "study.js", "cards", "scripts/wrangler.json"]) {
+  const page = await (await fetch(url)).text();
+  const script = page.match(/src="(\/assets\/[^"]+\.js)"/)[1];
+  const style = page.match(/href="(\/assets\/[^"]+\.css)"/)[1];
+  assert.equal((await fetch(new URL(script, url))).headers.get("Content-Type"), "text/javascript");
+  const css = await (await fetch(new URL(style, url))).text();
+  const font = css.match(/\/assets\/KaTeX_Main-Regular-[\w-]+\.woff2/)[0];
+  assert.equal((await fetch(new URL(font, url))).headers.get("Content-Type"), "font/woff2");
+  for (const file of ["B.md", "sr/B.md", "study.js", "assets/missing.js", "index.html", "cards", "scripts/wrangler.json"]) {
     assert.equal((await fetch(url + file)).status, 404);
   }
   assert.equal((await fetch(url + "api/rate", { method: "POST" })).status, 403);

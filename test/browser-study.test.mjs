@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
-import markdownit from "markdown-it";
-import katex from "katex";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { ratings } from "../src/study/review.ts";
 
 const note = { scope: "note", label: "Note", due: 1, children: [] };
@@ -15,62 +15,88 @@ const tree = { scope: "", label: "All", due: 1, children: [repo] };
 const card = { id: "abc", version: 7, prompt: "Question", answer: "Reference" };
 const queue = () => Response.json({ tree, card });
 
-/** Capture controls as the tab builds them. */
-function element() {
-  const children = [];
-  return {
-    children,
-    append: (...items) => children.push(...items),
-    prepend: item => children.unshift(item),
-    replaceChildren: (...items) => children.splice(0, children.length, ...items),
-    setAttribute: () => {}, querySelector: () => null, focus: () => {},
-  };
-}
-
-/** Load a fresh module with a scripted network and restore globals after each case. */
-async function tab(t) {
-  const nodes = {};
-  const calls = [];
-  const responses = [];
-  const document = {
-    createElement: element,
-    querySelector: selector => nodes[selector] ??= element(),
-    addEventListener: (name, handler) => document[name] = handler,
-  };
-  for (const [name, value] of Object.entries({ markdownit, katex, document })) {
+/** Load a built page with its own DOM and controlled API responses. */
+async function tab(t, deck) {
+  const page = deck ? "preview/preview" : "study/index";
+  const html = new URL(`../dist/${page}.html`, import.meta.url);
+  const { window } = new JSDOM(readFileSync(html), { url: "http://127.0.0.1:8787/" });
+  t.after(() => window.close());
+  for (const name of ["window", "document", "Node", "Element", "Text", "Comment", "customElements", "HTMLElement", "MutationObserver"]) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
-    globalThis[name] = value;
+    globalThis[name] = window[name];
   }
+
+  const calls = [];
+  const responses = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    calls.push([url, JSON.parse(init.body)]);
-    return responses.shift() ?? queue();
+    calls.push([url, init.body && JSON.parse(init.body)]);
+    return responses.shift() ?? (deck ? Response.json(deck) : queue());
   });
-  await import(`../browser/study.js?${t.name}`);
+  const get = selector => window.document.querySelector(selector);
+  const key = key => window.document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+  const script = get("script").getAttribute("src");
+  await import(new URL(`.${script}?${t.name}`, html));
   await setImmediate();
-  const key = key => document.keydown({ key, target: nodes["#prompt"], preventDefault() {} });
-  const branch = () => nodes["#tree"].children[0].children[0].children[1].children[0];
-  return { nodes, calls, responses, key, branch, buttons: nodes["#ratings"].children };
+  return { get, calls, responses, key };
 }
 
+test("preview resets hints, answer and focus when navigating local cards", async t => {
+  const { get, calls, key } = await tab(t, [
+    { ...card, slug: "a", path: "sr/A.md", hints: ["First", "Second"] },
+    { ...card, slug: "b", path: "sr/B.md", hints: [] },
+  ]);
+  assert.equal(document.activeElement, get("#prompt"));
+  get("#hint").click();
+  await setImmediate();
+  assert.match(get("article").textContent, /First/);
+  assert.doesNotMatch(get("article").textContent, /Second/);
+  get("#hint").click();
+  get("#show").click();
+  await setImmediate();
+  assert.match(get("article").textContent, /First[\s\S]*Second[\s\S]*Reference/);
+  assert.equal(get("#hint"), null);
+  assert.equal(get("#ratings"), null);
+  get("#show").click();
+  await setImmediate();
+  assert.equal(get("#answer"), null);
+  key(" ");
+  await setImmediate();
+  assert.ok(get("#answer"));
+  key("ArrowRight");
+  await setImmediate();
+  assert.equal(get("blockquote, #answer, #hint"), null);
+  assert.equal(document.activeElement, get("#prompt"));
+  assert.ok(get("#next").disabled);
+  get("li li .scope").click();
+  await setImmediate();
+  assert.match(get("#path").textContent, /A.md/);
+  assert.ok(get("#previous").disabled && get("#next").disabled);
+  get("li li .scope").focus();
+  get("li li .scope").click();
+  await setImmediate();
+  assert.equal(document.activeElement, get("#prompt"));
+  assert.deepEqual(calls, [["/cards", undefined]]);
+});
+
 test("Space reveals and both keys and buttons rate exactly the displayed version", async t => {
-  const { nodes, calls, key, buttons, responses } = await tab(t);
-  const labels = ["Again", "Hard", "Good", "Easy"];
-  assert.deepEqual(ratings, labels);
-  assert.deepEqual(buttons.map(button => button.textContent), labels);
-  assert.match(nodes["#prompt"].innerHTML, /Question/);
+  const { get, calls, key, responses } = await tab(t);
+  assert.match(get("#prompt").innerHTML, /Question/);
   key("1");
-  assert.equal(nodes["#answer"].hidden, true);
+  assert.equal(get("#answer"), null);
   assert.deepEqual(calls, [["/api/queue", { scope: "" }]]);
 
-  for (const [index, rating] of labels.entries()) {
+  for (const [index, rating] of ratings.entries()) {
     for (const click of [false, true]) {
       key(" ");
-      assert.equal(nodes["#answer"].hidden, false);
-      assert.match(nodes["#answer"].innerHTML, /Reference/);
+      await setImmediate();
+      assert.equal(document.activeElement, get("#answer"));
+      assert.match(get("#answer").innerHTML, /Reference/);
+      const buttons = [...document.querySelectorAll("#ratings button")];
+      assert.deepEqual(buttons.map(button => button.textContent), ["Again", "Hard", "Good", "Easy"]);
       const start = calls.length;
       responses.push(Response.json({ saved: true }));
-      if (click) buttons[index].onclick();
+      if (click) buttons[index].click();
       else key(String(index + 1));
       await setImmediate();
       assert.deepEqual(calls.slice(start), [["/api/rate", { id: "abc", version: 7, rating }], ["/api/queue", { scope: "" }]]);
@@ -79,72 +105,86 @@ test("Space reveals and both keys and buttons rate exactly the displayed version
 });
 
 test("pending save consumes one rating and recovery only reads the selected scope", async t => {
-  const { nodes, calls, responses, key, buttons, branch } = await tab(t);
-  await branch().children[0].children[1].onclick();
+  const { get, calls, responses, key } = await tab(t);
+  get("li li .scope").click();
+  await setImmediate();
   for (const [result, message, reload] of [
     ["saved", /^$/, false], ["conflict", /already rated/, false],
     ["lost", /could not confirm/i, true], ["failed read", /Rating saved.*Could not load/, true],
   ]) {
-    nodes["#show"].onclick();
+    get("#show").click();
+    await setImmediate();
     const held = Promise.withResolvers();
     responses.push(held.promise);
     const start = calls.length;
-    const pending = buttons[0].onclick();
+    get("#ratings button").click();
     key("2");
-    buttons[2].onclick();
+    get("#ratings button").click();
+    await setImmediate();
+    assert.ok(get("#tree").disabled);
     assert.equal(calls.length, start + 1);
     if (result === "failed read") responses.push(new Response(null, { status: 500 }));
     if (result === "lost") held.reject(new Error("offline"));
     else held.resolve(Response.json({ saved: true }, { status: result === "conflict" ? 409 : 200 }));
-    await pending;
-    assert.match(nodes["#status"].textContent, message);
-    assert.equal(nodes["#reload"].hidden, !reload);
+    await setImmediate();
+    assert.match(get("#status").textContent, message);
+    assert.equal(Boolean(get("#reload")), reload);
     assert.equal(calls.length, start + (result === "lost" ? 1 : 2));
-    if (reload) await nodes["#reload"].onclick();
+    if (reload) {
+      key("3");
+      get("#reload").click();
+      await setImmediate();
+    }
     assert.equal(calls[start][0], "/api/rate");
     for (const read of calls.slice(start + 1)) assert.deepEqual(read, ["/api/queue", { scope: "repo" }]);
-    assert.equal(nodes["#show"].hidden, false);
+    assert.ok(get("#show"));
   }
 });
 
 test("disclosure preserves reveal, latest scope wins and missing scopes return to All", async t => {
-  const { nodes, calls, responses, branch, key } = await tab(t);
+  const { get, calls, responses, key } = await tab(t);
   key(" ");
-  const [line, list] = branch().children;
-  const [toggle, select] = line.children;
-  toggle.onclick();
-  assert.ok(list.hidden);
-  toggle.onclick();
-  assert.equal(nodes["#answer"].hidden, false);
+  const toggle = get("[aria-expanded]");
+  toggle.click();
+  await setImmediate();
+  assert.ok(get("li li ul").hidden);
+  toggle.click();
+  await setImmediate();
+  assert.ok(get("#answer"));
   assert.equal(calls.length, 1);
 
   const slow = Promise.withResolvers();
   responses.push(slow.promise, Response.json({ tree, card: null }));
-  const first = select.onclick();
-  assert.ok(nodes["#answer"].hidden);
-  await list.children[0].children[0].children[0].onclick();
+  get("li li .scope").click();
+  await setImmediate();
+  assert.equal(get("#answer"), null);
+  get("li li li .scope").click();
+  await setImmediate();
   slow.resolve(queue());
-  await first;
-  assert.match(nodes["#status"].textContent, /All caught up/);
-  assert.ok(nodes["#ratings"].hidden);
+  await setImmediate();
+  assert.match(get("#status").textContent, /All caught up/);
+  assert.equal(get("#ratings, #prompt"), null);
   responses.push(Response.json({ missing: true }));
-  await branch().children[0].children[1].onclick();
+  get("li li .scope").click();
+  await setImmediate();
   assert.deepEqual(calls.map(([, body]) => body.scope), ["", "repo", "note", "repo", ""]);
-  assert.match(nodes["#status"].textContent, /Showing All cards/);
+  assert.match(get("#status").textContent, /Showing All cards/);
 });
 
 test("Access redirects require navigation without replaying the rating", async t => {
-  const { nodes, calls, responses, buttons } = await tab(t);
+  const { get, calls, responses } = await tab(t);
   const reload = t.mock.fn();
   t.after(() => delete globalThis.location);
   globalThis.location = { reload };
 
-  nodes["#show"].onclick();
+  get("#show").click();
+  await setImmediate();
   responses.push({ type: "opaqueredirect" });
-  await buttons[2].onclick();
-  assert.match(nodes["#status"].textContent, /Could not confirm.*Sign in/);
-  assert.equal(nodes["#ratings"].hidden, true);
-  nodes["#reload"].onclick();
+  get("#ratings button").click();
+  await setImmediate();
+  assert.match(get("#status").textContent, /Could not confirm.*Sign in/);
+  assert.equal(get("#ratings"), null);
+  get("#reload").click();
   assert.equal(reload.mock.callCount(), 1);
   assert.deepEqual(calls.map(([url]) => url), ["/api/queue", "/api/rate"]);
 });

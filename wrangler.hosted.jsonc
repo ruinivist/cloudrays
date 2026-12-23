@@ -10,7 +10,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  "assets": { "directory": "./browser", "binding": "ASSETS", "run_worker_first": true },
+  "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },
   "d1_databases": [{
     "binding": "STUDY_DB",
     "database_name": "cloudrays-study",
