@@ -170,11 +170,17 @@ From the root of a notes checkout with a configured GitHub `origin`:
    snapshot into partial imports. If a network failure leaves the outcome
    unclear, check the published revision with `flashcards sync` before doing anything else.
 
-## Existing installation: destructive cutover
+## Existing databases
 
-**Migration 0002 deletes all legacy cards and their linked reviews.**
-Do not run it until a verified backup exists. It is a one-time migration, not
-part of sync. Keep the same `cloudrays-study` database ID.
+New databases start with the complete schema in `0001_study.sql`. Databases
+that already applied both original migrations need no changes. Leave their
+migration history intact. Never run an older checkout's migrations against
+a new database. Its `0002_mirrors.sql` would delete cards and linked reviews.
+
+If an older installation applied only the original `0001_study.sql`, stop.
+It lacks the current schema and needs a separate upgrade.
+
+Before applying future migrations, verify the target and back up the database.
 
 1. Pause reviews and all publishers. Record the database ID. Export to a new private location outside
    Git. Record the counts from the live database while writes are paused.
@@ -191,18 +197,17 @@ part of sync. Keep the same `cloudrays-study` database ID.
 
    Stop unless integrity is `ok` and counts match. Keep the verified export
    in secure durable storage, not only in the temporary directory.
-2. Run `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote` from Cloudrays.
-3. Preview and approve the intended snapshot. Check the queue in the browser
-   before resuming normal use.
-4. For rollback, pause writes again and export the current database separately
-   to preserve post-cutover reviews for reconciliation. Restore `before.sql`
+2. Check pending migrations with `npx wrangler d1 migrations list STUDY_DB --config wrangler.study.jsonc --remote`.
+   Apply the reviewed changes with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote`.
+   Check the queue in the browser before resuming normal use.
+3. For rollback, pause writes again and export the current database separately
+   to preserve post-migration reviews for reconciliation. Restore `before.sql`
    into an **empty** replacement D1 database with `wrangler d1 execute
    <replacement-name> --remote --file <backup-path>`. Verify counts and schema,
-   then use the matching pre-cutover software with the replacement database.
+   then use the matching pre-migration software with the replacement database.
    Never overlay the export on a live database. Retain both backups until reconciliation.
 
-For a safe rehearsal, `node --test test/migration.test.mjs` checks populated
-SQLite backup, cleanup and restoration. `node --test test/publish.test.mjs` exercises local D1 publication
+`node --test test/publish.test.mjs` exercises local D1 publication
 and review continuity. To probe real Wrangler batch semantics, create a fresh
 `cloudrays-study-test-<digits>` database, run `node /absolute/path/to/scripts/probe-study.mjs <name> <uuid>`
 from outside Cloudrays and delete only that disposable database afterward.
