@@ -48,6 +48,7 @@ before committing, pause after validation for the owner's review.
    Prefer one precise question over a list of facts. Check assumptions,
    formulas and units against the available material. Use a cloze when
    context matters, or a question with optional progressive hints.
+   Mark blanks with `⟦...⟧` in prose, formulas, inline code and fenced code.
    Never invent evidence or silently fix the note.
 2. Before editing, inspect `git status --porcelain --untracked-files=all`
    and both staged and unstaged diffs. Stop if a target mirror already has

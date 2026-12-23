@@ -25,9 +25,9 @@ test("installed flashcards CLI separates working-tree preview from sync", { time
   mkdirSync(join(cwd, "sr/Math"), { recursive: true });
   mkdirSync(join(cwd, "Math"));
   write(mirror.slice(3), "private source");
-  write(mirror, "<!-- sr:first -->\n$x$ is ==one==.");
+  write(mirror, "<!-- sr:first -->\n$x$ is ⟦one⟧.");
   write("B.md", "other");
-  write("sr/B.md", "<!-- sr:second -->\n==excluded==");
+  write("sr/B.md", "<!-- sr:second -->\n⟦excluded⟧");
 
   assert.match(run("validate").stdout, /Valid deck: 2/);
   assert.match(run("preview", "sr/missing.md").stderr, /Unknown mirror/);
@@ -72,7 +72,7 @@ test("installed flashcards CLI separates working-tree preview from sync", { time
   assert.equal((await fetch(url + "api/rate", { method: "POST" })).status, 403);
   assert.equal((await fetch(url + "cards", { headers: { Origin: "https://example.org", "X-Preview": "1" } })).status, 403);
 
-  write(mirror, "<!-- sr:first -->\n==edited==");
+  write(mirror, "<!-- sr:first -->\n⟦edited⟧");
   assert.equal((await (await deck()).json())[0].answer, "edited");
   write("sr/B.md", "invalid");
   const invalid = await deck();

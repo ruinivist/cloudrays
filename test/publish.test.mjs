@@ -28,7 +28,7 @@ function notesRepo(t) {
   git("remote", "add", "origin", url);
   mkdirSync(join(cwd, "sr"));
   writeFileSync(join(cwd, "a.md"), "note");
-  writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n==first==");
+  writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n⟦first⟧");
   git("add", ".");
   git("commit", "-m", "initial");
   return { cwd, git };
@@ -41,7 +41,7 @@ test("sync counts excluded changes once per status entry and stays quiet on clea
   assert.equal(warn.mock.callCount(), 0);
   assert.equal(deck.repository, "owner/notes");
 
-  writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
+  writeFileSync(join(cwd, "sr/a.md"), "⟦invalid⟧");
   git("add", "sr/a.md");
   writeFileSync(join(cwd, "sr/a.md"), "more edits");
   assert.deepEqual(snapshot(cwd), deck);
@@ -56,7 +56,7 @@ test("sync counts excluded changes once per status entry and stays quiet on clea
 
 test("invalid committed mirrors block sync and committed removals yield an empty deck", t => {
   const { cwd, git } = notesRepo(t);
-  writeFileSync(join(cwd, "sr/a.md"), "==invalid==");
+  writeFileSync(join(cwd, "sr/a.md"), "⟦invalid⟧");
   git("commit", "-am", "invalid");
   assert.throws(() => snapshot(cwd), /missing or invalid slug/);
   git("rm", "sr/a.md");
@@ -122,7 +122,7 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
 
   await assert.rejects(reviewChanges(db, target, cwd, original, () => {
     git("checkout", "-b", "draft");
-    writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n==second==");
+    writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n⟦second⟧");
     git("commit", "-am", "second");
     return true;
   }), /Local HEAD or repository changed/);
@@ -201,7 +201,7 @@ test("one authored card retains identity, history and schedule across the full l
     await publish(db, plan);
     return read();
   }
-  const original = await commit("first", "One.md", "==one== then ==two==");
+  const original = await commit("first", "One.md", "⟦one⟧ then ⟦two⟧");
   assert.deepEqual(await history(), []);
   const question = (await readQueue(db, "")).card;
   assert.equal(question.prompt, "[...] then [...]");
@@ -211,7 +211,7 @@ test("one authored card retains identity, history and schedule across the full l
   const rated = await read();
   const reviews = await history();
   assert.equal(reviews.length, 1);
-  const text = "==one== before ==two==";
+  const text = "⟦one⟧ before ⟦two⟧";
   const edited = await commit("edit", "One.md", text);
   const moved = await commit("move", "Two.md", text);
   assert.match(moved.source, /Two.md$/);

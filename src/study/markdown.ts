@@ -105,13 +105,13 @@ function cloze(raw: string, visible: string, fail: (offset: number, reason: stri
   let prompt = "";
   let answer = "";
   let cursor = 0;
-  for (let start = visible.indexOf("=="); start !== -1; start = visible.indexOf("==", cursor)) {
-    const end = visible.indexOf("==", start + 2);
-    if (end === -1) return fail(start, "unmatched cloze delimiter");
-    const blank = raw.slice(start + 2, end);
-    if (!blank.trim()) return fail(start, "empty cloze blank");
-    const prefix = raw.slice(cursor, start);
-    cursor = end + 2;
+  // Clozes apply to the original Markdown, including code hidden from tag matching.
+  for (const match of raw.matchAll(/⟦([^⟦⟧]*)⟧|[⟦⟧]/g)) {
+    const blank = match[1];
+    if (blank === undefined) return fail(match.index, "unmatched cloze delimiter");
+    if (!blank.trim()) return fail(match.index, "empty cloze blank");
+    const prefix = raw.slice(cursor, match.index);
+    cursor = match.index + match[0].length;
     prompt += prefix + "[...]";
     answer += prefix + blank;
   }

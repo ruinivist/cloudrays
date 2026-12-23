@@ -43,18 +43,18 @@ test("one multiline cloze ignores literal syntax and ends at headings or markers
   const example = "```md\n# Fake\n<!-- sr:fake -->\n==literal==\n```\n`==code==`";
   const heading = "###### Macaulay duration!";
   const { cards, errors } = deck(`<!-- sr:first -->
-$E[X]$ is ==the mean==
+$E[X]$ is ⟦the mean⟧
 
-Its unit is ==the unit of X==
+Its unit is ⟦the unit of X⟧
 ${example}
 ${heading}
 <!-- sr:second -->
-==two==
+⟦two⟧
 <!-- sr:third -->
-==three==
+⟦three⟧
 ${heading}
 <!-- sr:last -->
-==$T$==`, `${heading}\n${example}\n${heading}`);
+⟦$T$⟧`, `${heading}\n${example}\n${heading}`);
   assert.deepEqual(errors, []);
   assert.deepEqual(cards[0], {
     slug: "first", path, source: url, kind: "cloze", hints: [],
@@ -66,8 +66,28 @@ ${heading}
   ]);
 });
 
+test("clozes mask a numerator and inline code without changing surrounding syntax", () => {
+  const { cards, errors } = deck("<!-- sr:ratio -->\n$\\frac{⟦a⟧}{b}$ and `⟦a⟧ / b`");
+  assert.deepEqual(errors, []);
+  assert.equal(cards[0].prompt, "$\\frac{[...]}{b}$ and `[...] / b`");
+  assert.equal(cards[0].answer, "$\\frac{a}{b}$ and `a / b`");
+});
+
+test("fenced code masks tokens, lines and multiline blanks while preserving indentation", () => {
+  const { cards, errors } = deck(`<!-- sr:code -->
+~~~python
+if x == ⟦42⟧:
+    ⟦print(x)⟧
+    ⟦save(x)
+    return x⟧
+~~~`);
+  assert.deepEqual(errors, []);
+  assert.equal(cards[0].prompt, "~~~python\nif x == [...]:\n    [...]\n    [...]\n~~~");
+  assert.equal(cards[0].answer, "~~~python\nif x == 42:\n    print(x)\n    save(x)\n    return x\n~~~");
+});
+
 test("unmatched headings and standalone files need no source validation", () => {
-  const text = "# Unrelated heading\n<!-- sr:top -->\n==ok==";
+  const text = "# Unrelated heading\n<!-- sr:top -->\n⟦ok⟧";
   const linked = deck(text);
   assert.deepEqual(linked.errors, []);
   assert.equal(linked.cards[0].source, url);
@@ -76,11 +96,11 @@ test("unmatched headings and standalone files need no source validation", () => 
 });
 
 test("only root mirrors count and any error withholds the entire deck", () => {
-  const files = new Map([["other/sr/note.md", "==ordinary=="], ["a.md", ""]]);
+  const files = new Map([["other/sr/note.md", "⟦ordinary⟧"], ["a.md", ""]]);
   assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [] });
 
-  files.set("sr/a.md", "\n<!-- sr:same -->\n==secret==");
-  files.set("sr/b.md", "<!-- sr:same -->\n==secret==");
+  files.set("sr/a.md", "\n<!-- sr:same -->\n⟦secret⟧");
+  files.set("sr/b.md", "<!-- sr:same -->\n⟦secret⟧");
   const result = validateDeck("me/notes", files);
   assert.deepEqual(result.cards, []);
   assert.deepEqual(result.errors, [
@@ -89,7 +109,7 @@ test("only root mirrors count and any error withholds the entire deck", () => {
 });
 
 test("missing identifiers and bodies cannot silently remove a card", () => {
-  for (const text of ["==secret==", "<!-- sr: -->", "<details><summary>secret</summary>A</details>"]) {
+  for (const text of ["⟦secret⟧", "<!-- sr: -->", "<details><summary>secret</summary>A</details>"]) {
     assert.deepEqual(deck(text).errors, [`sr/${path}:1: missing or invalid slug marker`]);
   }
   assert.deepEqual(deck("<!-- sr:empty -->").errors, [`sr/${path}:1: missing card body`]);
@@ -99,9 +119,12 @@ test("structural diagnostics locate the failure without including private conten
   const start = "<details><summary>secret</summary>";
   for (const [body, line, reason] of [
     ["secret", 2, "missing cloze blank"],
-    ["==secret==\n==  ==", 3, "empty cloze blank"],
-    ["==secret==\n==oops", 3, "unmatched cloze delimiter"],
-    ["==secret==\n~~~\n<!-- sr:hidden -->", 3, "unclosed code fence"],
+    ["==secret==", 2, "missing cloze blank"],
+    ["~~~\nsecret⟧\n~~~", 3, "unmatched cloze delimiter"],
+    ["⟦outer ⟦secret⟧⟧", 2, "unmatched cloze delimiter"],
+    ["⟦secret⟧\n⟦  ⟧", 3, "empty cloze blank"],
+    ["⟦secret⟧\n⟦oops", 3, "unmatched cloze delimiter"],
+    ["⟦secret⟧\n~~~\n<!-- sr:hidden -->", 3, "unclosed code fence"],
     [start, 2, "unclosed details or summary"],
     ["<details><summary> </summary>secret</details>", 2, "empty question"],
     [`${start}\n</details>`, 3, "empty answer"],
@@ -119,22 +142,22 @@ test("structural diagnostics locate the failure without including private conten
 
 test("broken adjacent markers cannot merge previously independent cards", () => {
   for (const marker of ["<!-- sr -->", "<!-- sr :two -->", "<!-- SR:two -->"]) {
-    const result = deck(`<!-- sr:one -->\n==one==\n${marker}\n==two==`);
+    const result = deck(`<!-- sr:one -->\n⟦one⟧\n${marker}\n⟦two⟧`);
     assert.deepEqual(result.cards, []);
     assert.match(result.errors[0], /:3: missing or invalid slug marker/);
   }
 });
 
-test("multiline code spans preserve literal cloze and marker syntax", () => {
+test("multiline code spans preserve literal equality and marker syntax", () => {
   const literal = "``example `\n==literal==\n<!-- sr:fake -->\n# Fake\n``";
-  const result = deck(`<!-- sr:one -->\n${literal}\n==real==`);
+  const result = deck(`<!-- sr:one -->\n${literal}\n⟦real⟧`);
   assert.deepEqual(result.errors, []);
   assert.equal(result.cards[0].answer, `${literal}\nreal`);
   assert.equal(result.cards[0].prompt, `${literal}\n[...]`);
 });
 
 test("escaped backticks cannot swallow the next card's identity", () => {
-  const result = deck("<!-- sr:one -->\n==one== \\`\n<!-- sr:two -->\n\\` ==two==");
+  const result = deck("<!-- sr:one -->\n⟦one⟧ \\`\n<!-- sr:two -->\n\\` ⟦two⟧");
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.cards.map(card => card.slug), ["one", "two"]);
 });

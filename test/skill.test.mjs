@@ -41,7 +41,7 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
   const validate = () => execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), "validate"], { cwd, stdio: "pipe" });
   for (const [text, subject] of [["first", "feat: add topic cards"], ["revised", "NOTES: clarify topic"]]) {
     assert.equal(git("--literal-pathspecs", "status", "--porcelain", "--", mirror), "");
-    writeFileSync(join(cwd, mirror), `<!-- sr:topic -->\n==${text}==`);
+    writeFileSync(join(cwd, mirror), `<!-- sr:topic -->\n⟦${text}⟧`);
     validate();
     git(...add, mirror);
     git(...commit, "-m", subject, "-m", "Clarify the recall target.", "--", mirror);
@@ -51,7 +51,7 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
     assert.equal(git("diff"), unstaged);
   }
   const head = git("rev-parse", "HEAD");
-  writeFileSync(join(cwd, mirror), "==unmarked==");
+  writeFileSync(join(cwd, mirror), "⟦unmarked⟧");
   assert.ok(git("--literal-pathspecs", "status", "--porcelain", "--", mirror));
   assert.throws(validate);
   assert.equal(git("rev-parse", "HEAD"), head);

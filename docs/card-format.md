@@ -10,9 +10,9 @@ Keep scheduling data, edit logs and agent commentary out of the mirror.
 
 ```markdown
 <!-- sr:bond-zcb-duration -->
-A zero-coupon bond maturing in $T$ years has duration ==$T$ years==.
+A zero-coupon bond maturing in $T$ years has duration ⟦$T$ years⟧.
 
-At annual effective yield $y$, modified duration is ==$T/(1+y)$ years==.
+At annual effective yield $y$, modified duration is ⟦$T/(1+y)$ years⟧.
 
 ## Macaulay duration
 
@@ -27,7 +27,20 @@ The only cash flow occurs at maturity, so it carries all the weight.
 </details>
 ```
 
-All `==...==` blanks in a card become `[...]` together and reveal together.
+All `⟦...⟧` blanks in a card become `[...]` together and reveal together.
+Use these brackets in prose, math, inline code and fenced code. For example,
+`$\frac{⟦a⟧}{b}$` hides only the numerator. In code, leave indentation outside
+the brackets to keep it visible.
+
+````markdown
+<!-- sr:check-value -->
+```python
+if x == ⟦42⟧:
+    ⟦print(x)⟧
+```
+````
+
+Blanks can span lines but cannot nest. `==` is literal text.
 Blank lines stay inside the card. A new marker, heading or end of file ends it.
 For Q&A, put the question in the outer summary. Optional nested details with
 summary `Hint` appear in order. The remaining body is the answer.
@@ -37,8 +50,8 @@ If the published commit contains a regular file at the same path outside
 `sr/`, review links to the whole note on GitHub’s `main` branch. The link
 may be unavailable until the note is pushed there.
 
-Use standard `$...$` and `$$...$$` KaTeX without custom macros. Put literal
-syntax in inline code or fenced code blocks.
+Use standard `$...$` and `$$...$$` KaTeX without custom macros. Code protects
+headings, card markers and hint tags from interpretation.
 
 Validate the whole checkout after editing.
 Errors block the entire deck: check the reported mirror and line for a missing

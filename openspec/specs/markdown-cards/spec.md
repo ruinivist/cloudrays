@@ -31,7 +31,7 @@ The skill SHALL read repository conventions, supplied notes and related cards, e
 - **THEN** it writes `sr/Options/Black scholes.md` and leaves all notes and assets byte-for-byte unchanged
 
 ### Requirement: Card bodies and references
-Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macros. Headings SHALL delimit cards without validation against notes. Sync SHALL record whether the committed tree contains a regular file outside `sr/` matching the path after removing the first `sr/` prefix. Fenced code SHALL be literal and SHALL NOT introduce markers, headings, hints or blanks.
+Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macros. Headings SHALL delimit cards without validation against notes. Sync SHALL record whether the committed tree contains a regular file outside `sr/` matching the path after removing the first `sr/` prefix. Inline and fenced code SHALL NOT introduce card markers, headings or hints.
 
 #### Scenario: Optional heading
 - **WHEN** the first card precedes all headings and two later cards follow `## Macaulay duration` with a fenced example containing another heading
@@ -42,14 +42,22 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 - **THEN** the parser returns the question, both hint bodies in order and the remaining answer separately, preserving inline and display math
 - **AND** the same structure without hints yields an empty hint list
 
-#### Scenario: Multiline cloze
-- **WHEN** a marker precedes `$E[X]$ is ==the mean==`, a blank line and `Its unit is ==the unit of X==`
-- **THEN** the prompt masks both blanks together and the answer restores both in one card
-- **AND** the block ends at the next marker, heading or end of file, whichever comes first
-
 #### Scenario: Validation fails after authoring
 - **WHEN** the script reports errors after an edit
 - **THEN** the skill reruns validation after corrections and reports any unresolved errors without modifying source notes
+
+### Requirement: Cloze syntax
+Cloze cards SHALL recognize only non-nested `⟦...⟧` blanks in prose, math, inline code and fenced code. Blanks MAY span multiple lines. Equality operators SHALL remain literal.
+
+#### Scenario: Code cloze
+- **WHEN** a fenced code block contains `if x == ⟦42⟧:` and an indented `⟦return x⟧`
+- **THEN** the prompt shows `if x == [...]:` and an indented `[...]`
+- **AND** reveal restores both blanks with the original indentation and equality operator
+
+#### Scenario: Multiline cloze
+- **WHEN** a marker precedes `$E[X]$ is ⟦the mean⟧`, a blank line and `Its unit is ⟦the unit of X⟧`
+- **THEN** the prompt masks both blanks together and the answer restores both in one card
+- **AND** the block ends at the next marker, heading or end of file, whichever comes first
 
 ### Requirement: Read-only validation
 Local validation SHALL check an entire checkout offline using the same card rules as import. It SHALL accept missing notes without warnings and reject missing or duplicate slugs, malformed details, empty questions, hints or answers, and empty or unmatched cloze delimiters. Diagnostics SHALL identify path, line and reason without exposing card text.
