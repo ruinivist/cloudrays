@@ -38,22 +38,17 @@
  * button carries a card ID and version, independent of the Gateway.
  *
  *   /repo -> Repositories -> GitHub snapshot -> SQLite full-text index
- *   /schedule set -> SDK job -> arm next date -> count due -> claim day -> DM
- *             off -> invalidate version before canceling the pending job
+ *   /schedule -> Reminders -> SDK dailyReminder -> due count and DM
  *
- * The opt-in belongs to the signed owner, not the fixed-name object.
- * The signed interaction ID orders schedule changes. Stale callbacks and
- * retries recheck that version, independently of the Gateway lease. Claim
- * the local date before network I/O: prefer a missed DM over a duplicate
- * after a crash. /status reads both schedules even when chat is asleep.
+ * Gateway expiry and daily reminders share the SDK scheduler. Only the
+ * agent owns the callbacks and /status combines both schedules.
  */
 
 import { Agent } from "agents";
 import { handleDiscord, postChannelReply, studyMessages, type ReminderCommand } from "./discord";
 import { DiscordGateway } from "./gateway";
 import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice } from "./model";
-import { sendReminder } from "./reminder-dm";
-import { nextReminder, reminderDay } from "./reminder-time";
+import { Reminders, type ReminderJob } from "./reminders";
 import { Repositories, type RepoAction } from "./repositories";
 import { traceTurn } from "./tracing";
 import type { Turn } from "./turn";
@@ -62,7 +57,6 @@ import { type CardRef, type ReviewRating, getDueCard, isCurrent, dueCount, recor
 type StudyEnv = Env & {
   DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;
 };
-type Reminder = { owner: string; version: string; time: string; zone: string; job: string; next: number };
 type Candidate = Practice & { id: string };
 type ChannelSession = {
   channelId: string;
@@ -95,21 +89,17 @@ export class StudyAgent extends Agent<StudyEnv> {
   #session?: ChannelSession;
   #gateway?: DiscordGateway;
   #repos: Repositories;
+  #reminders: Reminders;
 
   /** Prepare local agent and repository storage independently of the Gateway. */
   constructor(ctx: DurableObjectState, env: StudyEnv) {
     super(ctx, env);
     this.#repos = new Repositories(ctx.storage);
-    ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS search_usage (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS reminder (
-        singleton INTEGER PRIMARY KEY CHECK (singleton = 1), owner TEXT NOT NULL, version TEXT NOT NULL,
-        time TEXT NOT NULL, zone TEXT NOT NULL, job TEXT NOT NULL, next INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS reminder_days (
-        owner TEXT NOT NULL, day TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (owner, day)
-      );
-    `);
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS search_usage (month TEXT PRIMARY KEY, attempts INTEGER NOT NULL)");
+    this.#reminders = new Reminders(ctx.storage.sql, () => this.env,
+      job => this.schedule(new Date(job.at), "dailyReminder", job),
+      (id, runId) => this.#cancelJob(id, runId),
+    );
   }
 
   /** Keep manual GitHub imports independent of Gateway availability. */
@@ -302,93 +292,14 @@ export class StudyAgent extends Agent<StudyEnv> {
     gateway.start();
   }
 
-  /** An absent row or an empty job means off. Retain the version across opt-out. */
-  #reminder(): Reminder | undefined {
-    return this.ctx.storage.sql.exec<Reminder>("SELECT * FROM reminder WHERE owner = ?", this.env.DISCORD_OWNER_ID ?? "").toArray()[0];
-  }
-
-  /** Moving the check later or opting back in cannot reopen a completed local date. */
-  #nextCheck(owner: string, time: string, zone: string, now: number) {
-    let next = nextReminder(time, zone, now);
-    const sql = this.ctx.storage.sql;
-    while (sql.exec("SELECT 1 FROM reminder_days WHERE owner = ? AND day = ?", owner, reminderDay(zone, next)).toArray().length) {
-      next = nextReminder(time, zone, next);
-    }
-    return next;
-  }
-
-  /** Share one readout between /schedule show and /status. */
-  #reminderStatus(row = this.#reminder()) {
-    if (!row?.job) return "Reminders: off. Use /schedule set to enable.";
-    const next = row.next < Date.now() - 300_000 ? "overdue; use /schedule set to reset" : `<t:${row.next / 1000}:F>`;
-    return `Reminders: ${row.time} ${row.zone}. Next check: ${next}.`;
-  }
-
-  /** Publish a new job before retiring the old one. A newer signed command always wins. */
+  /** Apply an owner command independently of the Gateway lease. */
   async reminders(command: ReminderCommand, version: string, expiresAt: number, runId: string, owner: string) {
-    if (!owner || owner !== this.env.DISCORD_OWNER_ID) return "The configured owner changed. Send the command again.";
-    if (command.schedule === "show") return this.#reminderStatus();
-    const stale = "Schedule command expired or superseded. Check /schedule show.";
-    if (!Number.isFinite(expiresAt) || Date.now() > expiresAt || BigInt(version) <= BigInt(this.#reminder()?.version ?? 0)) return stale;
-
-    let time = "", zone = "", job = "", next = 0;
-    if (command.schedule === "set") {
-      if (!this.env.DISCORD_BOT_TOKEN) return "Reminders need a bot token.";
-      time = command.time;
-      zone = command.timezone;
-      try {
-        next = this.#nextCheck(owner, time, zone, Date.now());
-      } catch {
-        return "Use a 24-hour time and an IANA time zone, for example 19:00 and Asia/Kolkata.";
-      }
-      try {
-        job = (await this.schedule(new Date(next), "dailyReminder", { version, at: next })).id;
-      } catch {
-        console.warn({ event: "reminder.schedule_failed", runId });
-        return "Could not schedule reminders. Your previous setting is unchanged.";
-      }
-    }
-
-    const previous = this.ctx.storage.sql.exec<Reminder>("SELECT * FROM reminder").toArray()[0];
-    if (owner !== this.env.DISCORD_OWNER_ID || Date.now() > expiresAt || BigInt(version) <= BigInt(previous?.version ?? 0)) {
-      await this.#cancelJob(job, runId);
-      return stale;
-    }
-    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO reminder VALUES (1, ?, ?, ?, ?, ?, ?)", owner, version, time, zone, job, next);
-    console.log({ event: "reminder.changed", runId, next, enabled: !!job });
-    await this.#cancelJob(previous?.job, runId);
-    return this.#reminderStatus();
+    return this.#reminders.command(command, version, expiresAt, runId, owner);
   }
 
-  /** Rearm before Discord I/O, even on empty days and when DMs are blocked. */
-  async dailyReminder({ version, at }: { version: string; at: number }) {
-    const row = this.#reminder();
-    const now = Date.now();
-    if (!row?.job || row.version !== version || row.next !== at || now < at) return;
-
-    const runId = crypto.randomUUID();
-    const next = this.#nextCheck(row.owner, row.time, row.zone, now);
-    const job = await this.schedule(new Date(next), "dailyReminder", { version, at: next });
-    const sql = this.ctx.storage.sql;
-    const changed = sql.exec("UPDATE reminder SET job = ?, next = ? WHERE owner = ? AND version = ? AND next = ?",
-      job.id, next, this.env.DISCORD_OWNER_ID ?? "", version, at);
-    if (!changed.rowsWritten) {
-      await this.#cancelJob(job.id, runId);
-      return;
-    }
-
-    // A delayed alarm catches up only for today, and only after today's local check time.
-    const day = reminderDay(row.zone, now);
-    if (reminderDay(row.zone, next) === day || reminderDay(row.zone, Date.now()) !== day) return;
-    if (!sql.exec("INSERT OR IGNORE INTO reminder_days VALUES (?, ?, 'pending')", row.owner, day).rowsWritten) return;
-    const count = await dueCount(this.env.STUDY_DB);
-    console.log({ event: "reminder.check", runId, day, count, next });
-    const token = this.env.DISCORD_BOT_TOKEN;
-    const outcome = !count ? "empty" : token ? await sendReminder(token, row.owner, day, count, async () =>
-      await dueCount(this.env.STUDY_DB) > 0 && this.#reminder()?.version === version && reminderDay(row.zone, Date.now()) === day,
-    ) : "failed";
-    sql.exec("UPDATE reminder_days SET outcome = ? WHERE owner = ? AND day = ?", outcome, row.owner, day);
-    console.log({ event: "reminder.delivery", runId, day, outcome });
+  /** Preserve the callback and payload of existing SDK jobs. */
+  async dailyReminder(job: ReminderJob) {
+    return this.#reminders.deliver(job);
   }
 
   /** Read the schedules after the slash handler's wake attempt. */
@@ -399,10 +310,10 @@ export class StudyAgent extends Agent<StudyEnv> {
     const channel = session
       ? `DM session: ${state}. Idle cutoff: <t:${Math.ceil(session.deadline / 1000)}:R>.`
       : "DM session: asleep. Any slash command except /sleep wakes chat.";
-    const reminder = this.#reminder();
+    const reminder = this.#reminders.current();
     const job = session && (!reminder?.next || session.deadline <= reminder.next) ? "DM expiry" :
       reminder?.next ? "reminder check" : "none";
-    const status = `${channel}\nDue cards: ${count}. ${this.#reminderStatus(reminder)} Next job: ${job}.`;
+    const status = `${channel}\nDue cards: ${count}. ${this.#reminders.status(reminder)} Next job: ${job}.`;
     const repos = this.#repos.status(1999 - status.length);
     return repos ? `${status}\n${repos}` : status;
   }
