@@ -65,3 +65,14 @@ The deployment SHALL disable version URLs from its first release and SHALL creat
 #### Scenario: Keep authoring private
 - **WHEN** an authenticated owner requests draft preview or publication through the website
 - **THEN** no draft is served and no card content is published
+
+### Requirement: Scheduled owner email
+The hosted Worker SHALL use a configurable GMT cron schedule, disabled by an empty schedule. Each invocation SHALL read the active due count at the scheduled time without writing to D1.
+
+#### Scenario: Cards are due
+- **WHEN** at least one active card is due
+- **THEN** the Worker emails only the configured owner with the count and protected review link, omitting card content
+
+#### Scenario: Empty active queue
+- **WHEN** all cards are suspended or scheduled for later
+- **THEN** the Worker sends no email

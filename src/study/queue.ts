@@ -6,6 +6,12 @@
 const noteSource = "substr(source, 1, instr(source || '#', '#') - 1)";
 type QuestionRow = { id: string; version: number; prompt: string; answer: string; source: string };
 
+/** Count active cards for email without loading note paths or card content. */
+export function countDue(db: D1Database, cutoff: number) {
+  return db.prepare("SELECT count(*) AS due FROM cards WHERE suspended = 0 AND due <= ?")
+    .bind(cutoff).first<number>("due");
+}
+
 /** Prepare the ordered selection for the browser queue. */
 function dueQuestion(db: D1Database, cutoff: number, scope: string) {
   const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/main\//.exec(scope);

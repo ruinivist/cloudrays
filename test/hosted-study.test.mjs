@@ -66,3 +66,32 @@ test("only signed owner requests reach assets and the shared schedule", async t 
   assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 1);
   assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 2);
 });
+
+test("daily email counts active due cards and skips empty queues", async t => {
+  const db = await studyDatabase(t);
+  const sent = [];
+  const bindings = { ...env, STUDY_DB: db, REMINDER_FROM: "study@example.com",
+    EMAIL: { send: async message => sent.push(message) } };
+  const check = scheduledTime => hosted.scheduled({ scheduledTime }, bindings);
+  const time = Date.parse("2026-12-23T13:30:00Z");
+  const day = 86_400_000;
+
+  await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due, suspended)
+    VALUES ('a','repo','a','note','private','answer',?,0),
+           ('b','repo','b','note','private','answer',?,0),
+           ('c','repo','c','note','private','answer',0,1)`).bind(time, time + 1).run();
+  await check(time - day);
+  assert.equal(sent.length, 0);
+
+  await check(time);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, email);
+  assert.equal(sent[0].from, bindings.REMINDER_FROM);
+  assert.equal(sent[0].subject, "Cloudrays — 1 card due for review");
+  assert.ok(sent[0].text.includes(origin));
+  assert.doesNotMatch(JSON.stringify(sent), /private|answer/);
+
+  await check(time + day);
+  assert.equal(sent[1].subject, "Cloudrays — 2 cards due for review");
+  assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 0);
+});

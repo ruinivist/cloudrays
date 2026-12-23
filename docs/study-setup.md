@@ -34,6 +34,39 @@ automatically. Both review modes write to the same live D1 schedule.
    production route immediately. Always disable the route before removing
    Access. Local review still works.
 
+### Daily reminder email
+
+In `wrangler.hosted.jsonc`, set `triggers.crons` to `["30 13 * * *"]` for
+13:30 GMT daily or `[]` to disable reminders. Redeploy after editing.
+For a new installation, enable Cloudflare Email Sending on your sending
+domain, set `REMINDER_FROM` to an address there and verify the existing
+`OWNER_EMAIL` as a destination. Keep the recipient out of source control.
+
+Each trigger reads the active due count at the scheduled time. If positive,
+the owner receives the count and protected review link. Repeated triggers
+can send duplicate reminders. No delivery history is stored.
+
+#### One-time production setup
+
+On 2026-12-23 we enabled Email Sending for `reminders.ruiny.de` in the
+existing Cloudflare DNS zone for `ruiny.de` and registered the owner as a
+destination. We ran these commands with the zone ID and owner address
+shown here as shell variables to keep their values out of Git.
+
+```sh
+npx wrangler email sending enable reminders.ruiny.de --zone-id "$ZONE_ID"
+npx wrangler email routing addresses create "$OWNER_EMAIL"
+```
+
+Cloudflare added three MX records for bounces and one TXT record each
+for SPF, DKIM and DMARC. We verified all six records. The Worker sends
+from `study@reminders.ruiny.de` through its `EMAIL` binding. The sender
+needs no mailbox. Routine deployments can skip both commands.
+
+To check the sending domain and destination without changing them, run
+`npx wrangler email sending list` and `npx wrangler email routing addresses list`.
+The domain should be enabled and the owner address should show a verification date.
+
 ## Review in a local browser
 
 **Ratings change the live D1 schedule.** With the installed skill, run
