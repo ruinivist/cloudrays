@@ -7,7 +7,10 @@
  * redirects manual so the same hostname policy applies before every GET.
  */
 
+import { boundedBody } from "../bounded-body.ts";
 import { attempt } from "../turn.ts";
+
+export { boundedBody };
 
 const unsafeSyntax = /[\x00-\x1f\x7f-\x9f\\]/;
 const reserved = /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|private|arpa|test|example|invalid|onion|alt|example\.(?:com|net|org))$/;
@@ -24,19 +27,6 @@ export function publicUrl(raw: string): string | undefined {
 
   url.hash = "";
   return url.href;
-}
-
-/** Count delivered bytes even when Content-Length is absent or misleading. */
-export function boundedBody(response: Response, limit: number): ReadableStream<Uint8Array> {
-  if (!response.body) throw new Error("Missing body");
-  return response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-    /** Stop the upstream reader before forwarding an oversized chunk. */
-    transform(chunk, controller) {
-      limit -= chunk.byteLength;
-      if (limit < 0) throw new Error("Body too large");
-      controller.enqueue(chunk);
-    },
-  }));
 }
 
 const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };

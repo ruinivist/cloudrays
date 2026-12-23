@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
-import { publicUrl } from "../src/tools/page.ts";
+import { boundedBody, publicUrl } from "../src/tools/page.ts";
 
 const start = "https://docs.cloudflare.com/path/";
 const unsafe = [
@@ -75,4 +75,14 @@ test("Worker validates every GET and bounds decoded page text", { timeout: 15000
     {}, { text: "  " }, { text: "x", repeat: 2 ** 20 + 1 },
   ]) assert.equal((await run([reply])).error, "Page unavailable");
   assert.equal((await run([])).error, "Page unavailable");
+});
+
+test("page streams count bytes across chunks before forwarding them", async () => {
+  const chunks = [Uint8Array.of(1, 2), Uint8Array.of(3, 4)];
+  const body = limit => boundedBody(new Response(ReadableStream.from(chunks)), limit);
+  assert.deepEqual(await Array.fromAsync(body(4)), chunks);
+  const reader = body(3).getReader();
+  assert.deepEqual((await reader.read()).value, chunks[0]);
+  await assert.rejects(reader.read(), /Body too large/);
+  assert.throws(() => boundedBody(new Response(null), 4), /Missing body/);
 });

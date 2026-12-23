@@ -3,9 +3,10 @@
  * Ship only the D1 target, not Worker secrets, local state or other bindings.
  * Node runs the shared type-strippable modules without a separate compiler.
  */
-import { copyFileSync, cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { experimental_readRawConfig } from "wrangler";
+import { copyVendor } from "./copy-vendor.mjs";
 import pkg from "../package.json" with { type: "json" };
 
 const output = process.argv[2] ?? "dist/flashcards";
@@ -20,12 +21,7 @@ for (const file of ["docs/card-format.md", "scripts/validate.mjs", "scripts/sync
   copyFileSync(file, dest);
 }
 // Keep preview independent of the study Worker and the installed Wrangler.
-const vendor = join(output, "browser/vendor");
-mkdirSync(vendor, { recursive: true });
-copyFileSync("node_modules/markdown-it/dist/browser/markdown-it.umd.min.js", join(vendor, "markdown-it.min.js"));
-for (const file of ["katex.min.js", "katex.min.css", "fonts"]) {
-  cpSync(join("node_modules/katex/dist", file), join(vendor, file), { recursive: true });
-}
+copyVendor(join(output, "browser/vendor"));
 
 copyFileSync("skills/flashcards/SKILL.md", join(output, "SKILL.md"));
 writeFileSync(join(output, "scripts/wrangler.json"), JSON.stringify({

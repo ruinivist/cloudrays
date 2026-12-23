@@ -7,6 +7,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import markdownit from "markdown-it";
 import katex from "katex";
+import { ratings } from "../src/study/review.ts";
 
 const note = { scope: "note", label: "Note", due: 1, children: [] };
 const repo = { scope: "repo", label: "Repo", due: 1, children: [note] };
@@ -55,6 +56,7 @@ async function tab(t) {
 test("Space reveals and both keys and buttons rate exactly the displayed version", async t => {
   const { nodes, calls, key, buttons, responses } = await tab(t);
   const labels = ["Again", "Hard", "Good", "Easy"];
+  assert.deepEqual(ratings, labels);
   assert.deepEqual(buttons.map(button => button.textContent), labels);
   assert.match(nodes["#prompt"].innerHTML, /Question/);
   key("1");

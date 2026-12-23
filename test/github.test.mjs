@@ -88,6 +88,15 @@ test("only root sr/ is excluded before budgeting and requesting blobs", async t 
   assert.ok(!calls[2].options.body.includes(root));
 });
 
+test("GitHub counts all metadata chunks up to exactly 128 KiB", async t => {
+  const bytes = new TextEncoder().encode(JSON.stringify(graph(metadata)).padEnd(128 * 1024 + 1));
+  const chunks = length => new Response(ReadableStream.from([bytes.slice(0, 100), bytes.slice(100, length)]));
+  fixture(t, chunks(bytes.length - 1), chunks(bytes.length));
+  assert.equal((await readSnapshot(repo, revision, signal, token)).notes, null);
+  await assert.rejects(readSnapshot(repo, revision, signal, token), error =>
+    safe(error) && error.message === "GitHub snapshot exceeds import limits.");
+});
+
 test("unchanged main skips tree, cache and downloads", async t => {
   const calls = fixture(t, graph(metadata));
   assert.deepEqual(await readSnapshot(repo, revision, signal, token, assert.fail), { revision, notes: null });

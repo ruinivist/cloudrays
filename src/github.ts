@@ -9,6 +9,7 @@
  * the caller replaces the searchable snapshot and its local SHA cache.
  */
 
+import { boundedBody } from "./bounded-body.ts";
 import { attempt } from "./turn.ts";
 
 export class GitHubError extends Error {}
@@ -16,18 +17,6 @@ export class GitHubError extends Error {}
 const invalid = "Invalid GitHub snapshot.";
 const tooLarge = "GitHub snapshot exceeds import limits.";
 const MiB = 1024 * 1024;
-
-/** Count actual stream bytes, regardless of the advertised response length. */
-function limitBytes(remaining: number) {
-  return new TransformStream<Uint8Array, Uint8Array>({
-    /** Stop the pipeline before forwarding an oversized chunk. */
-    transform(chunk, controller) {
-      remaining -= chunk.byteLength;
-      if (remaining < 0) throw new GitHubError(tooLarge);
-      controller.enqueue(chunk);
-    },
-  });
-}
 
 /** Never include GitHub response text, headers or download links in a failure. */
 async function rejectResponse(response: Response): Promise<never> {
@@ -83,7 +72,7 @@ export async function readSnapshot(repo: string, previous: string | null, signal
       headers: { "User-Agent": "cloudrays", Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     });
     if (response.status !== 200 || !response.body) return rejectResponse(response);
-    const bytes = await new Response(response.body.pipeThrough(limitBytes(limit))).arrayBuffer();
+    const bytes = await new Response(boundedBody(response, limit, new GitHubError(tooLarge))).arrayBuffer();
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   }
 
