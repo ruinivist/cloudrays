@@ -1,7 +1,7 @@
 /*
  * Type checking for the Worker
  *
- *   wrangler.jsonc -- wrangler types --> worker-configuration.d.ts --+
+ *   wrangler.study.jsonc -- wrangler types --> worker-configuration.d.ts --+
  *                                                                  |
  *   src/*.ts ------------------------------------------------------+--> tsc --noEmit
  *
@@ -11,7 +11,7 @@
  *
  * Keep the generated file out of Git and use `npm run check` to refresh it.
  * Explicit `.ts` import paths let the Node tests load individual source
- * modules without a separate transpiler. The `.mjs` test and registration
+ * modules without a separate transpiler. The `.mjs` test and skill
  * files run in Node rather than inside the Worker.
  */
 

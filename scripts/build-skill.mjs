@@ -10,7 +10,7 @@ import { copyVendor } from "./copy-vendor.mjs";
 import pkg from "../package.json" with { type: "json" };
 
 const output = process.argv[2] ?? "dist/flashcards";
-const { compatibility_date, d1_databases } = experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
+const { compatibility_date, d1_databases } = experimental_readRawConfig({ config: "wrangler.study.jsonc" }).rawConfig;
 const { binding, database_name, database_id } = d1_databases.find(db => db.binding === "STUDY_DB");
 for (const file of ["docs/card-format.md", "scripts/validate.mjs", "scripts/sync.mjs",
   "scripts/flashcards.mjs", "scripts/preview.mjs", "browser/preview.html", "browser/preview.css", "browser/preview.js",

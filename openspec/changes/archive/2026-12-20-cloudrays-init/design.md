@@ -66,7 +66,7 @@ The draft SQLite layout is:
 
 ### Authenticated GitHub notes and web lookup
 
-Import only on registration and `/repo sync`. Restrict `owner/repo` to `ruinivist` independently of token permissions. Use the read-only `GITHUB_TOKEN` Worker secret for HTTPS GETs to `api.github.com`. Verify the returned name and owner, require `main` as default and resolve it once. Skip unchanged revisions. Missing or rejected credentials stop the import, not the agent.
+Import only on registration and `/repo sync`. Restrict `owner/repo` to `ruinivist` independently of token permissions. Use a read-only GitHub credential stored as a Worker secret for HTTPS GETs to `api.github.com`. Verify the returned name and owner, require `main` as default and resolve it once. Skip unchanged revisions. Missing or rejected credentials stop the import, not the agent.
 
 Request the commit's tarball from the authenticated API. Handle its 302 manually: validate the exact HTTPS `codeload.github.com` origin and repository/commit path, then fetch once without the authorization header. Private download URLs are temporary secrets. Never log or persist them. The full import takes four requests; an unchanged sync takes two. Private notes share the same SQLite index and may supply excerpts to Workers AI and the owner DM.
 

@@ -2,7 +2,7 @@
  * Local HEAD -> pinned tree -> validated deck -> Wrangler remote D1.
  * Diff -> interactive approval -> recheck HEAD -> generation-guarded write.
  * Read only local objects. The GitHub origin identifies the repository;
- * no checkout, credentials or Discord registration belongs in the skill.
+ * keep checkouts and credentials outside the skill.
  */
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";

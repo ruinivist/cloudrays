@@ -5,16 +5,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { dueCount, getDueCard, recordReview } from "../src/study/review.ts";
+import { readQueue } from "../src/study/queue.ts";
+import { recordReview } from "../src/study/review.ts";
 
-test("two clients agree on due ordering and cannot both rate a version", async t => {
+test("two tabs agree on due ordering and cannot both rate a version", async t => {
   const db = await studyDatabase(t);
   for (const [id, due] of [["b", 1], ["a", 1], ["0", 2]]) {
-    await db.prepare("INSERT INTO cards(id, due, prompt, answer, source, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'note.md', 'test', ?1)")
+    await db.prepare("INSERT INTO cards(id, due, prompt, answer, source, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'https://github.com/a/test/blob/main/n.md', 'a/test', ?1)")
       .bind(id, due).run();
   }
-  assert.equal(await dueCount(db), 3);
-  const [first, second] = await Promise.all([getDueCard(db), getDueCard(db)]);
+  const [{ tree, card: first }, { card: second }] = await Promise.all([readQueue(db, ""), readQueue(db, "")]);
+  assert.equal(tree.due, 3);
   assert.equal(first.id, "a");
   assert.deepEqual(first, second);
   const ratings = await Promise.all([
@@ -22,7 +23,7 @@ test("two clients agree on due ordering and cannot both rate a version", async t
   ]);
   assert.equal(ratings.filter(value => value !== null).length, 1);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 1);
-  assert.equal((await getDueCard(db)).id, "b");
+  assert.equal((await readQueue(db, "")).card.id, "b");
 });
 
 test("suspended cards are neither due nor rateable, even with a matching version", async t => {
@@ -32,8 +33,9 @@ test("suspended cards are neither due nor rateable, even with a matching version
   await insert.bind("a", "first").run();
   await insert.bind("b", "other").run();
   await assert.rejects(insert.bind("c", "first").run(), /UNIQUE/);
-  assert.equal(await getDueCard(db), null);
-  assert.equal(await dueCount(db), 0);
+  const { card, tree } = await readQueue(db, "");
+  assert.equal(card, null);
+  assert.equal(tree.due, 0);
   assert.equal(await recordReview(db, { id: "a", version: 1 }, "Good"), null);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 0);
 });

@@ -1,12 +1,11 @@
 /*
- * Published URLs -> isolated D1 -> browser tree and Discord prompt.
+ * Published URLs -> isolated D1 -> browser tree and scoped prompt.
  * Earlier out-of-scope cards expose accidental broadening of selection.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { readQueue } from "../src/study/queue.ts";
-import { getDueCard } from "../src/study/review.ts";
 
 const base = "https://github.com/a/notes/blob/main/";
 
@@ -52,9 +51,7 @@ test("scopes narrow global due ordering by literal folder and exact note", async
     ["x", "db/aX%25.md", 2], ["b", "db/a_%25.md#two", 3], ["a", "db/a_%25.md#one", 3],
     ["w", "db/sub_%25/x.md", 5], ["v", "db/subX%25/x.md", 4],
   ]);
-  const { path, ...global } = (await readQueue(db, "")).card;
-  assert.deepEqual(global, await getDueCard(db));
-  assert.equal(global.id, "z");
+  assert.equal((await readQueue(db, "")).card.id, "z");
   for (const [scope, id] of [
     ["a/notes", "y"], [base + "db/", "x"], [base + "db/sub_%25/", "w"], [base + "db/a_%25.md", "a"],
   ]) {

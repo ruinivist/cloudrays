@@ -26,7 +26,7 @@ Make Markdown from the owner's allowlisted public and private GitHub repositorie
 - **THEN** its notes are excluded from search and direct reads, even if an import was already running
 
 ### Requirement: Read-only Markdown snapshots
-cloudrays SHALL require `GITHUB_TOKEN` on registration and `/repo sync`, authenticate every GitHub API request and never fall back to anonymous access. It SHALL publish only complete snapshots of a single `main` revision and report failures without replacing the last complete snapshot. GitHub pushes SHALL NOT trigger imports.
+cloudrays SHALL require the GitHub credential on registration and `/repo sync`, authenticate every GitHub API request and never fall back to anonymous access. It SHALL publish only complete snapshots of a single `main` revision and report failures without replacing the last complete snapshot. GitHub pushes SHALL NOT trigger imports.
 
 #### Scenario: Missing, expired or invalid token
 - **WHEN** authentication is unavailable or rejected

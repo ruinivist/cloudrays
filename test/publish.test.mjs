@@ -12,7 +12,8 @@ import { reviewChanges, snapshot } from "../scripts/sync.mjs";
 import { checked } from "../scripts/validate.mjs";
 import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { getDueCard, recordReview } from "../src/study/review.ts";
+import { readQueue } from "../src/study/queue.ts";
+import { recordReview } from "../src/study/review.ts";
 
 /** Start with a clean single-card checkout without a reachable remote. */
 function notesRepo(t) {
@@ -131,7 +132,7 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   const attempts = await Promise.allSettled([publish(db, first), publish(db, first)]);
   assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
   await assert.rejects(publish(db, first), /Stale/);
-  const question = await getDueCard(db);
+  const question = (await readQueue(db, "")).card;
   const edit = await preview(db, "repo", "second", [{ ...card, answer: "changed" }]);
   const due = await recordReview(db, question, "Good");
   await publish(db, edit);
@@ -173,11 +174,11 @@ test("one authored card retains identity, history and schedule across the full l
   }
   const original = await commit("first", "One.md", "==one== then ==two==");
   assert.deepEqual(await history(), []);
-  const question = await getDueCard(db);
+  const question = (await readQueue(db, "")).card;
   assert.equal(question.prompt, "[...] then [...]");
   assert.equal(question.answer, "one then two");
   const due = await recordReview(db, question, "Good");
-  assert.equal(await getDueCard(db), null);
+  assert.equal((await readQueue(db, "")).card, null);
   const rated = await read();
   const reviews = await history();
   assert.equal(reviews.length, 1);

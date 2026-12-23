@@ -76,6 +76,6 @@ test("study starts bundled Wrangler from outside Git and rejects overrides", t =
   const run = (...args) => execFileSync(process.execPath, [cli, "study", ...args], {
     cwd: root, encoding: "utf8", stdio: "pipe",
   });
-  assert.match(run(), /live Discord schedule/);
+  assert.match(run(), /live D1 schedule/);
   assert.throws(() => run("--ip", "0.0.0.0"), /Usage: flashcards/);
 });

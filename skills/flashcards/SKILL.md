@@ -25,7 +25,7 @@ substituting the actual installed path. For the default installation use
 ## Review published cards
 
 Run `flashcards study` from any directory and open http://127.0.0.1:8787/.
-Ratings update the live Discord schedule. Stop with Ctrl+C.
+Ratings update the live D1 schedule. Stop with Ctrl+C.
 
 ## Inspect local cards
 
@@ -97,7 +97,7 @@ model unless the owner asks to change how publication works.
 
 Never push without separate authorization. Never run sync as a side effect
 of a commit. For publication, use the authenticated local Wrangler installation
-in this skill, not a notes-repository script. No Discord registration is needed.
+in this skill, not a notes-repository script.
 
 1. Run `"$skill/scripts/flashcards.mjs" sync` in an interactive terminal. It reads
    local HEAD on any branch or detached commit. The GitHub origin identifies

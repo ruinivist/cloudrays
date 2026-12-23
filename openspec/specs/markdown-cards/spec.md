@@ -107,7 +107,7 @@ Only an approved `flashcards sync` SHALL publish card content to D1. A commit or
 - **THEN** that repository's active cards match the selected commit and existing schedules and review history survive by slug
 
 ### Requirement: Read-only publication preview
-With authenticated local Wrangler, `flashcards sync` SHALL compare the complete validated local `HEAD` against D1 without writes or Discord registration, identifying repository, revision, additions, edits, suspensions and restorations by slug. Only an interactive yes in the same invocation SHALL authorize publication. No approval file SHALL be required or written. Extra arguments SHALL fail before network access.
+With authenticated local Wrangler, `flashcards sync` SHALL compare the complete validated local `HEAD` against D1 without writes, identifying repository, revision, additions, edits, suspensions and restorations by slug. Only an interactive yes in the same invocation SHALL authorize publication. No approval file SHALL be required or written. Extra arguments SHALL fail before network access.
 
 #### Scenario: Uncommitted work
 - **WHEN** the checkout contains staged, unstaged or untracked changes

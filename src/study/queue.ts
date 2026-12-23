@@ -3,7 +3,28 @@
  * One D1 batch fixes the snapshot. Encoded URLs identify rows; decoded
  * labels are for display only. Missing scopes never yield a fallback card.
  */
-import { dueQuestion, noteSource, question, type QuestionRow } from "./review.ts";
+const noteSource = "substr(source, 1, instr(source || '#', '#') - 1)";
+type QuestionRow = { id: string; version: number; prompt: string; answer: string; source: string };
+
+/** Prepare the ordered selection for the browser queue. */
+function dueQuestion(db: D1Database, cutoff: number, scope: string) {
+  const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/blob\/main\//.exec(scope);
+  const bindings: (string | number)[] = [cutoff];
+  let filter = "";
+  if (scope) {
+    filter = "AND repository = ?2";
+    bindings.push(match ? match[1] : scope);
+    if (match) {
+      filter += scope.endsWith("/") ? ` AND instr(${noteSource}, ?3) = 1` : ` AND ${noteSource} = ?3`;
+      bindings.push(scope);
+    }
+  }
+
+  return db.prepare(`
+    SELECT id, version, prompt, answer, source FROM cards
+    WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
+  `).bind(...bindings);
+}
 
 export type Row = { scope: string; label: string; due: number; children: Row[] };
 type Note = { repository: string; note: string; due: number };
@@ -66,6 +87,6 @@ export async function readQueue(db: D1Database, scope: string) {
 
   for (const row of rows.values()) row.children.sort((a, b) => a.label.localeCompare(b.label));
   const missing = !rows.has(scope);
-  const card = selected && !missing ? { ...question(selected), path } : null;
+  const card = selected && !missing ? { ...selected, path } : null;
   return { tree, card, missing };
 }

@@ -6,16 +6,12 @@ use the current specs for expected behavior.
 
 ## Where changes belong
 
-- Keep Discord signature and owner checks in `src/discord.ts`. The `StudyAgent`
-  in `src/index.ts` manages DM sessions and presents questions. Keep `browser/`
-  and its loopback Worker `src/local-study.ts` out of the deployed Worker.
+- Keep the canonical browser review UI in `browser/` and its Worker in
+  `src/local-study.ts`. Serve only on loopback.
 - Keep card parsing, publication, selection, FSRS scheduling and study SQL in
   `src/study/`. Only a current rating may advance the schedule and record a
   review. Commit both together. See [study architecture](docs/study-architecture.md)
   and [review requirements](openspec/specs/study-review/spec.md).
-- Keep the [GitHub note index](openspec/specs/github-notes/spec.md) separate
-  from the deck. Exclude root `sr/` from note retrieval. `/repo sync` never
-  publishes cards, and temporary practice never writes reviews.
 
 ## Flashcards
 
@@ -42,8 +38,7 @@ use the current specs for expected behavior.
   `make test` and `make build`. The build is a dry run.
 - Validate active changes with `openspec validate <change-name> --strict`
   and synced specs with `openspec validate --specs --strict`.
-- `make deploy`, Discord command registration and remote D1 migrations affect
-  live services. Keep them out of local checks. Before a migration, verify the
+- Keep remote D1 migrations out of local checks. Before a migration, verify the
   target and follow the [backup and cutover instructions](docs/study-setup.md).
 
 ## Code layout

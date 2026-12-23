@@ -28,7 +28,7 @@ Tasks 2.1–2.3 and 3.6 were closed by owner decision on 2026-12-20. Live verifi
 
 ## 4. Authenticated GitHub notes, FTS5, and web tools
 
-- [x] 4.1 Require read-only `GITHUB_TOKEN` for `/repo add` and `/repo sync` of `ruinivist` public and private repositories on `main`. Test owner and archive link validation, credential isolation, failure without anonymous fallback, and local listing, retrieval and removal without the token.
+- [x] 4.1 Require a read-only GitHub credential for `/repo add` and `/repo sync` of `ruinivist` public and private repositories on `main`. Test owner and archive link validation, credential isolation, failure without anonymous fallback, and local listing, retrieval and removal without the token.
 - [x] 4.2 Import Markdown by repo and path into SQLite and FTS5 on registration and `/repo sync` using read-only HTTPS snapshots. Verify additions, updates, and deletions appear only after a successful import; an unchanged revision skips file reads; failure leaves the last complete snapshot intact; and an old import cannot publish after removal and re-registration. Show the latest sync outcome per repo in `/status`.
 - [x] 4.3 Wire `search_notes` and `read_note` into the bounded multi-step model turn. Verify a Discord turn can search, read, and answer with source links across two repos, and inspect the model steps and limit handling in the logs.
 - [x] 4.4 Add `web_search` on Tavily Free and `fetch_url` with plain fetch and HTML-to-text. Verify clean text, the 8 KB cap, rejection of disallowed redirect destinations, and visible failure on free quota exhaustion.

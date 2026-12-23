@@ -17,7 +17,7 @@ try {
     const { preview } = await import("./preview.mjs");
     await preview(args[0]);
   } else if (command === "study" && !args.length) {
-    console.log("Study at http://127.0.0.1:8787/ — ratings update the live Discord schedule.");
+    console.log("Study at http://127.0.0.1:8787/ — ratings update the live D1 schedule.");
     const result = spawnSync(process.execPath, [
       "node_modules/wrangler/bin/wrangler.js", "dev", "--config", "wrangler.study.jsonc",
       "--ip", "127.0.0.1", "--port", "8787",

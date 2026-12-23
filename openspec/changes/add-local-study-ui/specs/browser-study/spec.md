@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let the owner review published cards by repository, folder or note in a local browser and self-grade against the schedule shared with Discord.
+Let the owner review published cards by repository, folder or note in a local browser and self-grade against the D1 schedule.
 
 ## ADDED Requirements
 
@@ -11,7 +11,7 @@ The study service SHALL listen only on loopback, restrict study data and actions
 
 #### Scenario: Start locally
 - **WHEN** the owner opens the local app with authorized D1 access and no notes checkouts
-- **THEN** the app loads the published deck and schedule used by Discord without exposing credentials
+- **THEN** the app loads the published deck and schedule from D1 without exposing credentials
 
 #### Scenario: Untrusted request
 - **WHEN** another website attempts to read cards or submit a rating through the local service
@@ -73,7 +73,7 @@ After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 
 - **AND** the app refreshes counts and shows the next prompt or completion in the same scope
 
 #### Scenario: Outdated review
-- **WHEN** Discord already rated the version, a second click arrives, or publication superseded the card
+- **WHEN** another tab already rated the version, a second click arrives, or publication superseded the card
 - **THEN** the stale attempt changes nothing and the app explains the conflict and reloads the selection
 
 #### Scenario: Unconfirmed save
