@@ -86,8 +86,7 @@ const mentionless = { parse: [] };
 const snowflake = /^\d{17,20}$/;
 const maxBodyBytes = 64 * 1024;
 const signatureWindowMs = 300_000;
-export type StudyAction = "next";
-type StudyClick = { studyAction: StudyAction; id: string };
+type NextClick = { practiceId: string };
 
 /** Offer another temporary question after feedback. */
 function studyButtons(id: string) {
@@ -152,7 +151,7 @@ function buttonClick(data: Interaction["data"]) {
   if (!match) return;
   if (match[1] === "practice") {
     if (match[3] || match[4] !== "next") return;
-    return { studyAction: "next" as const, id: match[2] };
+    return { practiceId: match[2] };
   }
 
   const label = ratings.find((rating) => rating === match[4]);
@@ -350,7 +349,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
 
   // Never interpret component data as a slash command.
   let command: "chat" | "study" | "status" | "sleep" | (RepoCommand & { id: string }) |
-    { reminder: ReminderCommand; id: string } | { card: CardRef; label: ReviewRating } | StudyClick;
+    { reminder: ReminderCommand; id: string } | { card: CardRef; label: ReviewRating } | NextClick;
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
     const click = buttonClick(interaction.data);
     if (!click) return message("This interaction is not supported.");
@@ -373,7 +372,7 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
     command = name;
   }
   const label = typeof command === "string" ? command : "action" in command ? "repo" :
-    "reminder" in command ? "schedule" : "studyAction" in command ? command.studyAction : "rating";
+    "reminder" in command ? "schedule" : "practiceId" in command ? "next" : "rating";
   console.log({ event: "discord.owner_command", runId, command: label });
 
   // Only /chat takes a prompt.
@@ -459,8 +458,8 @@ export async function handleDiscord(request: Request, env: DiscordEnv, ctx: Exec
             reply = await rpc("reminders", stub => stub.reminders(command.reminder, command.id, verified.expiresAt, runId, caller));
             break;
           }
-          if ("studyAction" in command) {
-            reply = await rpc("studyAction", stub => stub.studyAction(channelId, command.id, command.studyAction, runId));
+          if ("practiceId" in command) {
+            reply = await rpc("studyAction", stub => stub.nextPractice(channelId, command.practiceId, runId));
             break;
           }
           reply = "action" in command

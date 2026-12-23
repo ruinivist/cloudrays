@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { readQueue } from "../src/study/queue.ts";
-import { get_due_cards } from "../src/study/review.ts";
+import { getDueCard } from "../src/study/review.ts";
 
 const base = "https://github.com/a/notes/blob/main/";
 
@@ -53,7 +53,7 @@ test("scopes narrow global due ordering by literal folder and exact note", async
     ["w", "db/sub_%25/x.md", 5], ["v", "db/subX%25/x.md", 4],
   ]);
   const { path, ...global } = (await readQueue(db, "")).card;
-  assert.deepEqual(global, await get_due_cards(db));
+  assert.deepEqual(global, await getDueCard(db));
   assert.equal(global.id, "z");
   for (const [scope, id] of [
     ["a/notes", "y"], [base + "db/", "x"], [base + "db/sub_%25/", "w"], [base + "db/a_%25.md", "a"],

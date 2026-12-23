@@ -9,7 +9,7 @@
  *
  * Check the current allowlist and revision on every query. Never use model
  * text to build links. Share the reference budget with verified web URLs.
- * Only SQLite rows can populate passages for practice and enrollment.
+ * Only SQLite rows can populate passages for temporary practice.
  */
 
 import { jsonSchema, tool, type JSONSchema7 } from "ai";

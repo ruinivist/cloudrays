@@ -6,7 +6,7 @@
  * may have happened after commit, so the client must reload, not resubmit.
  */
 import { readQueue } from "./study/queue.ts";
-import { ratings, record_fsrs_review } from "./study/review.ts";
+import { ratings, recordReview } from "./study/review.ts";
 
 const host = "127.0.0.1:8787";
 const origin = `http://${host}`;
@@ -30,7 +30,7 @@ async function study(request: Request, path: string, db: D1Database) {
     const rating = ratings.find(value => value === body.rating);
     if (typeof id === "string" && id.trim() && typeof version === "number" &&
         Number.isSafeInteger(version) && version > 0 && rating) {
-      const due = await record_fsrs_review(db, { id, version }, rating);
+      const due = await recordReview(db, { id, version }, rating);
       return Response.json({ saved: due !== null }, { status: due === null ? 409 : 200 });
     }
   }

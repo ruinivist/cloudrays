@@ -4,7 +4,7 @@
  *   local binding stub --> real createAI and generateText --> reply string
  *           |
  *           +-- successful answer  -> one call, returned text
- *           +-- retrieved evidence -> tolerant quote match or correction -> question / complete set
+ *           +-- retrieved evidence -> tolerant quote match or correction -> question
  *           +-- note arguments -> SQL defaults or rejection before lookup
  *           +-- repeated searches  -> 32 steps, limit guidance
  *           +-- provider code 3036 -> daily allowance reset guidance
@@ -151,7 +151,7 @@ test("practice and Next return one verified question each", async t => {
     url: `https://github.com/a/b/blob/${"a".repeat(40)}/note.md`, registration: "r", request: "Quiz me" });
   assert.equal((await propose(second, single)).question, second.question);
   assert.match(await propose(first, single), /couldn't verify/);
-  assert.doesNotMatch(JSON.stringify(events), /Private peers|Who votes|peers vote|Remember voting/);
+  assert.doesNotMatch(JSON.stringify(events), /Private peers|Who votes|peers vote/);
 });
 
 test("invalid or truncated practice calls cannot activate a question", async t => {

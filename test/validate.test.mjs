@@ -13,13 +13,14 @@ test("offline validation reads the whole checkout and leaves it unchanged", t =>
   const cwd = mkdtempSync(join(tmpdir(), "deck-"));
   t.after(() => rmSync(cwd, { recursive: true }));
   mkdirSync(join(cwd, "sr"));
-  const run = () => spawnSync(process.execPath, [resolve("scripts/validate.mjs")], { cwd, env: {}, encoding: "utf8" });
+  const run = (args = [resolve("scripts/flashcards.mjs"), "validate"]) => spawnSync(process.execPath, args, { cwd, env: {}, encoding: "utf8" });
   writeFileSync(join(cwd, "note.md"), "original");
   writeFileSync(join(cwd, "sr/note.md"), "<!-- sr:id -->\n==answer==");
   assert.match(run().stdout, /1 cards/);
   writeFileSync(join(cwd, "sr/other.md"), "<!-- sr:id -->\n==secret");
   const invalid = run();
   assert.equal(invalid.status, 1);
+  assert.equal(run([resolve("scripts/validate.mjs")]).status, 1);
   assert.match(invalid.stderr, /other.md:1: missing source/);
   assert.match(invalid.stderr, /other.md:2: unmatched/);
   assert.doesNotMatch(invalid.stderr, /secret/);

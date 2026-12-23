@@ -49,7 +49,7 @@
  */
 
 import { Agent } from "agents";
-import { handleDiscord, postChannelReply, studyMessages, type ReminderCommand, type StudyAction } from "./discord";
+import { handleDiscord, postChannelReply, studyMessages, type ReminderCommand } from "./discord";
 import { DiscordGateway } from "./gateway";
 import { generateStudyReply, practiceFeedback, type ChatMessage, type Practice } from "./model";
 import { sendReminder } from "./reminder-dm";
@@ -57,7 +57,7 @@ import { nextReminder, reminderDay } from "./reminder-time";
 import { Repositories, type RepoAction } from "./repositories";
 import { traceTurn } from "./tracing";
 import type { Turn } from "./turn";
-import { type CardRef, type ReviewRating, get_due_cards, isCurrent, dueCount, record_fsrs_review, type Question } from "./study/review";
+import { type CardRef, type ReviewRating, getDueCard, isCurrent, dueCount, recordReview, type Question } from "./study/review";
 
 type StudyEnv = Env & {
   DISCORD_BOT_TOKEN?: string; DISCORD_OWNER_ID?: string; GITHUB_TOKEN?: string; TAVILY_API_KEY?: string;
@@ -132,7 +132,7 @@ export class StudyAgent extends Agent<StudyEnv> {
     }
     if (session !== this.#session) return "The DM session closed. Run /study again.";
     if (!session.question) {
-      const card = await get_due_cards(this.env.STUDY_DB);
+      const card = await getDueCard(this.env.STUDY_DB);
       if (session !== this.#session) return "The DM session closed. Run /study again.";
       if (card && !session.question) session.question = { ...card, selectedAt: Date.now(), hint: 0 };
     }
@@ -151,7 +151,7 @@ export class StudyAgent extends Agent<StudyEnv> {
 
   /** Apply a signed owner rating without waking or extending the channel. */
   async rateReview(card: CardRef, rating: ReviewRating, runId: string) {
-    const due = await record_fsrs_review(this.env.STUDY_DB, card, rating);
+    const due = await recordReview(this.env.STUDY_DB, card, rating);
     console.log({ event: "study.rating", runId, applied: due !== null });
     if (due === null) return "This review is already rated or out of date. Use /study for a current card.";
     return `Rated **${rating}**. Next review: <t:${Math.ceil(due / 1000)}:f>.`;
@@ -236,17 +236,17 @@ export class StudyAgent extends Agent<StudyEnv> {
   }
 
   /** Resolve signed controls against the live selection; button data never supplies card text. */
-  async studyAction(channelId: string, id: string, action: StudyAction, runId: string) {
+  async nextPractice(channelId: string, id: string, runId: string) {
     const session = this.#session;
     const stale = "This question is no longer active.";
-    if (action !== "next" || !session || session.channelId !== channelId) return stale;
+    if (!session || session.channelId !== channelId) return stale;
     const item = session.practice;
     if (item?.id !== id || item.phase !== "answered" || !this.#allowed(item)) return stale;
-    return traceTurn(this.env, this.ctx, runId, "rpc", () => this.#nextPractice(session, item, runId));
+    return traceTurn(this.env, this.ctx, runId, "rpc", () => this.#generateNext(session, item, runId));
   }
 
   /** Consume a signed Next click on the original lease, once, without waking a socket. */
-  async #nextPractice(session: ChannelSession, item: NonNullable<ChannelSession["practice"]>, runId: string) {
+  async #generateNext(session: ChannelSession, item: NonNullable<ChannelSession["practice"]>, runId: string) {
     session.latestChat = runId;
     item.phase = "next";
     const reply = await generateStudyReply(this.env.LLM, item.request, runId, this.ctx.storage.sql, item);

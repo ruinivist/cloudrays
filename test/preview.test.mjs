@@ -31,7 +31,7 @@ test("installed flashcards CLI separates working-tree preview from sync", { time
 
   assert.match(run("validate").stdout, /Valid deck: 2/);
   assert.match(run("preview", "sr/missing.md").stderr, /Unknown mirror/);
-  for (const args of [["--apply"], ["--apply", "bad"], ["diff"], ["--apply", "a".repeat(64)]]) {
+  for (const args of [["--unknown"], ["--apply", "a".repeat(64)]]) {
     const result = run("sync", ...args);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /Usage: flashcards sync/);

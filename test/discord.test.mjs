@@ -515,11 +515,11 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
   const denied = await handleDiscord(await signedRequest({ ...click, user: { id: app } }), blocked, noBackground);
   assert.match((await denied.json()).data.content, /only available to the owner/);
 
-  const studyAction = t.mock.fn(async () => ({ content: "Next?", sessionId: "open", practiceId: "new" }));
+  const nextPractice = t.mock.fn(async () => ({ content: "Next?", sessionId: "open", practiceId: "new" }));
   const replyDelivered = t.mock.fn();
   const practiceDelivered = t.mock.fn();
   const canDeliverPractice = t.mock.fn(async () => true);
-  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ studyAction, practiceDelivered, canDeliverPractice, replyDelivered }) } };
+  const env = { ...blocked, STUDY_AGENT: { getByName: () => ({ nextPractice, practiceDelivered, canDeliverPractice, replyDelivered }) } };
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null));
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403 }));
   for (const sent of [false, true]) {
@@ -531,7 +531,7 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
     });
     assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
     await background;
-    assert.deepEqual(studyAction.mock.calls.at(-1).arguments.slice(0, 3), [channelId, id, "next"]);
+    assert.deepEqual(nextPractice.mock.calls.at(-1).arguments.slice(0, 2), [channelId, id]);
     assert.deepEqual(practiceDelivered.mock.calls.at(-1).arguments, ["new", sent]);
   }
   assert.deepEqual(practiceDelivered.mock.calls.map(call => call.arguments[1]), [false, true, true]);

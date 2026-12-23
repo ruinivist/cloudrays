@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import worker from "../src/local-study.ts";
-import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";
+import { getDueCard, recordReview } from "../src/study/review.ts";
 
 const origin = "http://127.0.0.1:8787";
 const headers = { Host: "127.0.0.1:8787", Origin: origin, "X-Study": "1", "Content-Type": "application/json" };
@@ -47,7 +47,7 @@ test("one browser save advances the shared Discord queue exactly once", async t 
   const db = await studyDatabase(t);
   await db.prepare(`INSERT INTO cards(id, repository, slug, source, prompt, answer, due)
     VALUES ('a', 'me/deck', 'slug', 'https://github.com/me/deck/blob/main/n.md', 'Q', 'A', 0)`).run();
-  const discord = await get_due_cards(db);
+  const discord = await getDueCard(db);
   const queue = await post(db, "queue", { scope: "me/deck" });
   assert.equal(queue.status, 200);
   assert.deepEqual((await queue.json()).card, { ...discord, path: "deck / n" });
@@ -56,8 +56,8 @@ test("one browser save advances the shared Discord queue exactly once", async t 
   const results = await Promise.all([post(db, "rate", grade), post(db, "rate", grade)]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   assert.deepEqual(await results.find(r => r.ok).json(), { saved: true });
-  assert.equal(await get_due_cards(db), null);
-  assert.equal(await record_fsrs_review(db, discord, "Again"), null);
+  assert.equal(await getDueCard(db), null);
+  assert.equal(await recordReview(db, discord, "Again"), null);
   const { results: rows } = await db.prepare(`SELECT cards.version, due = next_due AS matches_due,
     fsrs IS NOT NULL AS scheduled FROM cards JOIN reviews ON card_id = cards.id`).all();
   assert.deepEqual(rows, [{ version: 2, matches_due: 1, scheduled: 1 }]);

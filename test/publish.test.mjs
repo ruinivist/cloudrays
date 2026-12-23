@@ -12,7 +12,7 @@ import { reviewChanges, snapshot } from "../scripts/sync.mjs";
 import { checked } from "../scripts/validate.mjs";
 import { preview, publish } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { get_due_cards, record_fsrs_review } from "../src/study/review.ts";
+import { getDueCard, recordReview } from "../src/study/review.ts";
 
 /** Start with a clean single-card checkout without a reachable remote. */
 function notesRepo(t) {
@@ -131,9 +131,9 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   const attempts = await Promise.allSettled([publish(db, first), publish(db, first)]);
   assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
   await assert.rejects(publish(db, first), /Stale/);
-  const question = await get_due_cards(db);
+  const question = await getDueCard(db);
   const edit = await preview(db, "repo", "second", [{ ...card, answer: "changed" }]);
-  const due = await record_fsrs_review(db, question, "Good");
+  const due = await recordReview(db, question, "Good");
   await publish(db, edit);
   const read = () => db.prepare("SELECT * FROM cards WHERE repository = 'repo'").first();
   const updated = await read();
@@ -173,14 +173,14 @@ test("one authored card retains identity, history and schedule across the full l
   }
   const original = await commit("first", "One.md", "==one== then ==two==");
   assert.deepEqual(await history(), []);
-  const discord = await get_due_cards(db);
-  const other = await get_due_cards(db);
+  const discord = await getDueCard(db);
+  const other = await getDueCard(db);
   assert.deepEqual(discord, other);
   assert.equal(discord.prompt, "[...] then [...]");
   assert.equal(discord.answer, "one then two");
-  const due = await record_fsrs_review(db, other, "Good");
-  assert.equal(await record_fsrs_review(db, discord, "Easy"), null);
-  assert.equal(await get_due_cards(db), null);
+  const due = await recordReview(db, other, "Good");
+  assert.equal(await recordReview(db, discord, "Easy"), null);
+  assert.equal(await getDueCard(db), null);
   const rated = await read();
   const reviews = await history();
   assert.equal(reviews.length, 1);
@@ -199,7 +199,7 @@ test("one authored card retains identity, history and schedule across the full l
     assert.equal(row.id, original.id);
     assert.equal(row.due, due);
     assert.equal(row.fsrs, rated.fsrs);
-    assert.equal(await record_fsrs_review(db, { id: row.id, version: row.version - 1 }, "Again"), null);
+    assert.equal(await recordReview(db, { id: row.id, version: row.version - 1 }, "Again"), null);
   }
   assert.deepEqual(await history(), reviews);
 });

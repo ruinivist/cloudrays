@@ -99,4 +99,4 @@ If the browser and Discord show version 7, a successful browser rating records o
 
 Change scheduling, selection and card semantics once in the library and test them against a shared set of cases. Change rendering, controls and notifications in the relevant client. Rebuild the skill bundle when its imported logic changes. Keep Wrangler credentials outside the browser, notes repository and distributed skill.
 
-The OpenSpec change `add-markdown-study-cards` tracks the library, local publishing and Discord migration. Browser implementation belongs to a separate change. Keep this guide current when ownership or data flow changes.
+See the [publication requirements](../openspec/specs/markdown-cards/spec.md), [review requirements](../openspec/specs/study-review/spec.md) and [browser study change](../openspec/changes/add-local-study-ui/specs/browser-study/spec.md). Keep this guide current when ownership or data flow changes.

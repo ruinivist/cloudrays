@@ -174,7 +174,7 @@ export class StudyAgent extends ProductionAgent {
         .bind(path, repo, `https://github.com/${repo}/blob/${main}/${path}`).run();
     }
     assert.match(await this.rateReview({ id: "old.md", version: 1 }, "Good", "rate"), /Rated/);
-    const enrolled = (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results;
+    const publishedCards = (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results;
     const review = await this.env.STUDY_DB.prepare("SELECT * FROM reviews").first();
     revision = next;
     files = { "one.md": "revised prose", "new.md": "added" };
@@ -200,7 +200,7 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.matches("added"), [{ repo, path: "new.md", revision: next }]);
     assert.equal(sql.exec("SELECT content FROM notes WHERE repo = ? AND path = 'one.md'", repo).one().content,
       "revised prose");
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, enrolled);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, publishedCards);
     assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT * FROM reviews").first(), review);
 
     // A rename reuses its blob while a changed file needs a download.
@@ -214,7 +214,7 @@ export class StudyAgent extends ProductionAgent {
     // Removing one mirror must not clear a second repository's index.
     assert.match(await this.repo("add", "ruinivist/second", "second"), /Indexed 2/);
     assert.match(await this.repo("remove", repo, "remove"), /Removed/);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, enrolled);
+    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, publishedCards);
     assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT * FROM reviews").first(), review);
     assert.deepEqual(this.matches("revised"), [{ repo: "ruinivist/second", path: "one.md", revision }]);
     assert.deepEqual(sql.exec("SELECT * FROM notes WHERE repo = ?", repo).toArray(), []);

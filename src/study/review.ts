@@ -60,7 +60,7 @@ export function question(row: QuestionRow): Question {
 }
 
 /** Read the oldest due card without changing its schedule or version. */
-export async function get_due_cards(db: D1Database): Promise<Question | null> {
+export async function getDueCard(db: D1Database): Promise<Question | null> {
   const row = await dueQuestion(db, Date.now()).first<QuestionRow>();
   return row && question(row);
 }
@@ -72,7 +72,7 @@ export async function isCurrent(db: D1Database, card: CardRef) {
 }
 
 /** Check the version again in the atomic batch so only one concurrent rating wins. */
-export async function record_fsrs_review(db: D1Database, card: CardRef, rating: ReviewRating) {
+export async function recordReview(db: D1Database, card: CardRef, rating: ReviewRating) {
   const state = await db.prepare("SELECT due, fsrs FROM cards WHERE suspended = 0 AND id = ? AND version = ?")
     .bind(card.id, card.version).first<{ due: number; fsrs: string | null }>();
   if (!state) return null;

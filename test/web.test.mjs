@@ -127,7 +127,7 @@ test("follow-up practice has no web tools even with a link in the original reque
   assert.deepEqual(requests, []);
 });
 
-test("web snippets alone cannot ground an enrollable question", async t => {
+test("web snippets alone cannot ground a practice question", async t => {
   const proposal = ["practice_question", { source: 1, question: "Limits?", answer: "Yes", quote: "Workers have limits." }];
   const { reply } = turn(t, [[search], [proposal]], [Response.json(result)]);
   assert.match(await reply, /need a passage/);

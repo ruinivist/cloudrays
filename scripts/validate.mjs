@@ -69,10 +69,15 @@ export function mirrorPath(card) {
   return "sr/" + decodeURIComponent(new URL(card.source).pathname.slice(`/${localRepository}/blob/main/`.length));
 }
 
+/** Run the same offline validation from either command entry point. */
+export function validate() {
+  enterNotesRoot();
+  console.log(`Valid deck: ${localCards().length} cards`);
+}
+
 if (import.meta.main) {
   try {
-    enterNotesRoot();
-    console.log(`Valid deck: ${localCards().length} cards`);
+    validate();
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

@@ -7,7 +7,7 @@
  *   mocked web search -> real monthly credit reservation -> bounded reply
  *   practice -> hidden reference -> feedback -> Next (no D1 review)
  *   test-only cards -> owner answer -> captured buttons -> D1 review
- *   independent daily job -> enrolled due count -> intercepted Discord DM
+ *   independent daily job -> active due count -> intercepted Discord DM
  *
  * This entry point runs in its own Wrangler isolate, never in production.
  * Advance the lease clock, not the runtime alarm: delivering a saved job
@@ -385,13 +385,12 @@ export class StudyAgent extends ProductionAgent {
     assert.ok(!grading.tools?.length);
     assert.deepEqual(buttons[0].map(b => b.label), ["Next question"]);
     const id = buttons[0][0].custom_id.split(":")[1];
-    assert.match(await this.studyAction(channel, id, "remember", "retired"), /no longer active/);
-    assert.match(await this.studyAction("other", id, "next", "wrong"), /no longer active/);
+    assert.match(await this.nextPractice("other", id, "wrong"), /no longer active/);
 
     // A concurrent click cannot start a second generation or reactivate an old question.
     responses.push(search, ask("Why a majority?"), "Just chat.");
-    const next = this.studyAction(channel, id, "next", "next");
-    assert.match(await this.studyAction(channel, id, "next", "double"), /no longer active/);
+    const next = this.nextPractice(channel, id, "next");
+    assert.match(await this.nextPractice(channel, id, "double"), /no longer active/);
     const second = await next;
     assert.match(second.content, /Why a majority/);
     assert.ok(JSON.stringify(requests.at(-1).messages).includes(request));
@@ -401,7 +400,7 @@ export class StudyAgent extends ProductionAgent {
     const visible = JSON.stringify(requests.at(-1).messages);
     assert.match(visible, /Who votes\?.*a majority.*Correct: a majority/);
     assert.doesNotMatch(visible, /hidden reference|Why a majority\?|majority votes/);
-    assert.match(await this.studyAction(channel, id, "next", "stale"), /no longer active/);
+    assert.match(await this.nextPractice(channel, id, "stale"), /no longer active/);
 
     // Exhausted retries give the owner something to review without starting practice.
     responses.push(search, ...Array(31).fill(ask("Bad?", "invented quote")));
