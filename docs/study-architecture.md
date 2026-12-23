@@ -96,4 +96,4 @@ If two tabs show version 7, the first successful rating records one review and a
 
 Change scheduling, selection and card semantics once in the library and test them against a shared set of cases. Change rendering, and controls in the browser. Rebuild the skill bundle when its imported logic changes. Keep Wrangler credentials outside the browser, notes repository and distributed skill.
 
-See the [publication requirements](../openspec/specs/markdown-cards/spec.md), [review requirements](../openspec/specs/study-review/spec.md) and [browser study change](../openspec/changes/add-local-study-ui/specs/browser-study/spec.md). Keep this guide current when ownership or data flow changes.
+See the [publication requirements](../openspec/specs/markdown-cards/spec.md), [review requirements](../openspec/specs/study-review/spec.md) and [browser study requirements](../openspec/specs/browser-study/spec.md). Keep this guide current when ownership or data flow changes.
