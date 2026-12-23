@@ -65,6 +65,13 @@ The browser SHALL present the prompt with optional collapsed hints and Show answ
 - **WHEN** the owner reveals a prompt with several masked blanks
 - **THEN** all blanks are restored together with one rating for the entire card
 
+#### Scenario: Inspect memory statistics
+- **WHEN** the owner reveals a card
+- **THEN** a collapsed Show stats control appears below the source link when present, or below the ratings otherwise
+- **AND** expanding it shows state, reviews, lapses, stability, difficulty and retrievability at queue selection without changing the schedule
+- **AND** an unrated card shows New, zero counts and unavailable estimates
+- **AND** the control and statistics use the same font size as the source link
+
 #### Scenario: Premature rating
 - **WHEN** a number key is pressed before reveal
 - **THEN** no rating is submitted and the answer stays hidden

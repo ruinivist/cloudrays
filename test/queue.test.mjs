@@ -64,3 +64,23 @@ test("scopes narrow global due ordering by literal folder and exact note", async
     assert.equal(result.card.id, id);
   }
 });
+
+test("queue reports current FSRS estimates without recording a review", async t => {
+  const db = await studyDatabase(t);
+  await seed(db, [["a", "A.md", 1]]);
+  assert.equal((await readQueue(db, "")).card.stats, null);
+
+  const fsrs = JSON.stringify({
+    state: 2, reps: 8, lapses: 1, stability: 10, difficulty: 6.3,
+    last_review: new Date(Date.now() - 10 * 86400000), due: new Date(),
+    scheduled_days: 10, learning_steps: 0,
+  });
+  await db.prepare("UPDATE cards SET fsrs = ? WHERE id = 'a'").bind(fsrs).run();
+  const { card } = await readQueue(db, "");
+  assert.deepEqual(card.stats, {
+    state: "Review", reviews: 8, lapses: 1, stability: 10, difficulty: 6.3, retrievability: 0.9,
+  });
+  assert.equal(card.fsrs, undefined);
+  assert.equal(await db.prepare("SELECT fsrs FROM cards").first("fsrs"), fsrs);
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 0);
+});

@@ -208,3 +208,30 @@ test("Access redirects require navigation without replaying the rating", async t
   assert.equal(reload.mock.callCount(), 1);
   assert.deepEqual(calls.map(([url]) => url), ["/api/queue", "/api/rate"]);
 });
+
+test("stats appear collapsed only after reveal and reset with the next card", async t => {
+  const { get, calls, responses, key } = await tab(t);
+  assert.equal(get("#stats"), null);
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#stats").open, false);
+  get("#stats summary").click();
+  assert.equal(get("#stats").open, true);
+  assert.deepEqual([...get("#stats").querySelectorAll("dd")].map(el => el.textContent),
+    ["New", "0", "0", "—", "—", "—"]);
+  assert.equal(calls.length, 1);
+
+  const stats = { state: "Review", reviews: 8, lapses: 1, stability: 14.2, difficulty: 6.3, retrievability: .92 };
+  responses.push(Response.json({ saved: true }), Response.json({ tree, card: {
+    ...card, id: "next", source: "https://example.org", stats,
+  } }));
+  key("3");
+  await setImmediate();
+  assert.equal(get("#stats"), null);
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#source + #stats").open, false);
+  assert.deepEqual([...get("#stats").querySelectorAll("dd")].map(el => el.textContent),
+    ["Review", "8", "1", "14.2 days", "6.3 / 10", "92%"]);
+  assert.doesNotMatch(get("#stats").textContent, /first rating/);
+});

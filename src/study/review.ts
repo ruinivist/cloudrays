@@ -15,13 +15,25 @@
  * There is no user-answer storage or production seed path.
  */
 
-import { createEmptyCard, fsrs, Rating } from "ts-fsrs";
+import { type Card, createEmptyCard, fsrs, Rating } from "ts-fsrs";
 
 export const ratings = ["Again", "Hard", "Good", "Easy"] as const;
 type ReviewRating = typeof ratings[number];
 type CardRef = { id: string; version: number };
 
 const scheduler = fsrs();
+
+/** Estimate recall at queue selection without advancing the schedule. */
+export function reviewStats(json: string | null, cutoff: number) {
+  if (!json) return null;
+  const card: Card = JSON.parse(json);
+  return {
+    state: ["New", "Learning", "Review", "Relearning"][card.state],
+    reviews: card.reps, lapses: card.lapses,
+    stability: card.stability, difficulty: card.difficulty,
+    retrievability: scheduler.retrievability(card, cutoff),
+  };
+}
 
 /** Check the version again in the atomic batch so only one concurrent rating wins. */
 export async function recordReview(db: D1Database, card: CardRef, rating: ReviewRating) {

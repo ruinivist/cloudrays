@@ -11,6 +11,7 @@
   let scope = $state("");
   let tree = $state.raw();
   let card = $state.raw();
+  let stats = $derived(card?.stats);
   let revealed = $state(false);
   let saving = $state(false);
   let status = $state("");
@@ -141,6 +142,22 @@
     </footer>
     {#if card?.source}
       <a id="source" href={card.source} target="_blank" rel="noopener noreferrer">↗ Source note</a>
+    {/if}
+    {#if card && revealed}
+      <details id="stats">
+        <summary><span>Show stats</span><span>Hide stats</span></summary>
+        <dl>
+          <div><dt>State</dt><dd>{stats?.state ?? "New"}</dd></div>
+          <div><dt>Reviews</dt><dd>{stats?.reviews ?? 0}</dd></div>
+          <div><dt>Lapses</dt><dd>{stats?.lapses ?? 0}</dd></div>
+        </dl>
+        <dl>
+          <div><dt>Stability</dt><dd>{stats ? stats.stability.toLocaleString("en-US", { style: "unit", unit: "day", unitDisplay: "long" }) : "—"}</dd></div>
+          <div><dt>Difficulty</dt><dd>{stats ? stats.difficulty.toFixed(1) + " / 10" : "—"}</dd></div>
+          <div><dt>Retrievability</dt><dd>{stats ? Math.round(stats.retrievability * 100) + "%" : "—"}</dd></div>
+        </dl>
+        {#if !stats}Memory estimates appear after your first rating.{/if}
+      </details>
     {/if}
   </section>
 </main>

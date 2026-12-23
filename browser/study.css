@@ -89,7 +89,17 @@ pre, .katex-block, table { overflow-x: auto; }
 .katex-block { margin: 0; }
 table { display: block; }
 pre { background: var(--tint); padding: 1rem; }
-#source { display: inline-block; margin-top: 1.5rem; font-size: .875rem; color: inherit; }
+#source, #stats { font-size: .875rem; margin-top: 1.5rem; }
+#source { display: inline-block; color: inherit; }
+#source + #stats { margin-top: .375rem; }
+#stats { color: color-mix(in srgb, CanvasText 65%, Canvas); }
+#stats summary { width: fit-content; list-style: none; cursor: pointer; color: CanvasText; text-decoration: underline; }
+#stats summary::-webkit-details-marker { display: none; }
+#stats[open] summary span:first-child, #stats:not([open]) summary span:last-child { display: none; }
+#stats dl { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 0 4px; }
+#stats dl div { display: flex; gap: 7px; }
+#stats dd { margin: 0; color: CanvasText; }
+
 footer { text-align: center; margin-top: 2rem; }
 #ratings:not([hidden]) { display: flex; flex-wrap: wrap; gap: .75rem; justify-content: center; }
 

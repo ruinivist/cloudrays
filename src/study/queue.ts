@@ -3,7 +3,9 @@
  * One D1 batch fixes the snapshot. Repository-relative paths identify rows;
  * labels are for display only. Missing scopes never yield a fallback card.
  */
-type QuestionRow = { id: string; version: number; prompt: string; answer: string; hints: string; kind: string; source: string | null; path: string; repository: string };
+import { reviewStats } from "./review.ts";
+
+type QuestionRow = { fsrs: string | null; id: string; version: number; prompt: string; answer: string; hints: string; kind: string; source: string | null; path: string; repository: string };
 
 /** Count active cards for email without loading note paths or card content. */
 export function countDue(db: D1Database, cutoff: number) {
@@ -26,7 +28,7 @@ function dueQuestion(db: D1Database, cutoff: number, scope: string) {
   }
 
   return db.prepare(`
-    SELECT id, version, prompt, answer, hints, kind, source, repository, path FROM cards
+    SELECT id, version, fsrs, prompt, answer, hints, kind, source, repository, path FROM cards
     WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
   `).bind(...bindings);
 }
@@ -91,6 +93,8 @@ export async function readQueue(db: D1Database, scope: string) {
 
   for (const row of rows.values()) row.children.sort((a, b) => a.label.localeCompare(b.label));
   const missing = !rows.has(scope);
-  const card = selected && !missing ? { ...selected, path, hints: JSON.parse(selected.hints) } : null;
-  return { tree, card, missing };
+  if (!selected || missing) return { tree, card: null, missing };
+
+  const { fsrs, hints, ...card } = selected;
+  return { tree, missing, card: { ...card, path, hints: JSON.parse(hints), stats: reviewStats(fsrs, cutoff) } };
 }
