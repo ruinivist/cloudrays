@@ -39,16 +39,28 @@ check the `STUDY_DB` target in `wrangler.jsonc`, then run:
 
 ```sh
 npm ci
-skill="$HOME/.agents/skills/flashcards"
-npm run build:skill -- "$skill"
-npm install --prefix "$skill"
-ln -s "$skill/scripts/flashcards.mjs" "$(npm prefix -g)/bin/flashcards"
-"$skill/node_modules/.bin/wrangler" login
+npm run install:skill
 ```
 
-Create the link once in a writable directory on PATH. If the name is
-already taken, inspect it first. The executable can also be invoked directly
-as `"$skill/scripts/flashcards.mjs"`. Rebuilding in place preserves the link.
+The installer builds into `~/.agents/skills/flashcards` and installs the pinned
+Wrangler there. It recommends a `flashcards` shortcut in npm’s global bin
+directory and asks before creating it. Press Enter to skip. Noninteractive
+installs skip the shortcut. Existing commands are preserved.
+
+For sync, sign in directly with the bundled Wrangler if needed.
+
+```sh
+"$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login
+```
+
+Without the shortcut, replace `flashcards` in the examples below with the
+executable path. For example, run this from your notes checkout.
+
+```sh
+"$HOME/.agents/skills/flashcards/scripts/flashcards.mjs" preview
+```
+
+Use `npm run build:skill` for a local build in `dist/flashcards` without installing.
 
 The build copies the instructions, [format](card-format.md), CLI, shared study
 modules and offline browser assets. The generated private npm manifest pins
@@ -58,7 +70,11 @@ skill outside any notes checkout. Rebuild after implementation or target changes
 
 ## Inspect local cards before committing
 
-From the notes root, use Node 24.2 or newer. Neither command needs a Git
+Run either command anywhere inside a Git worktree with Node 24.2 or newer.
+Both use the worktree root reported by `git rev-parse --show-toplevel`.
+Outside a worktree or when Git is unavailable, both use the current directory.
+Mirror arguments such as `sr/Topic.md` are relative to that root.
+Neither command needs a Git
 remote, npm install in the skill, a login or an internet connection.
 
 ```sh

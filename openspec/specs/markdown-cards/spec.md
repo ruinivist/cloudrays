@@ -49,6 +49,21 @@ Local validation SHALL check an entire checkout offline using the same card rule
 - **WHEN** a checkout contains valid mirrors and ordinary notes without mirrors
 - **THEN** validation exits zero without credentials, network calls or file changes
 
+### Requirement: Optional terminal shortcut
+The installer SHALL show the direct bundled Wrangler login command and the full flashcards executable path. It SHALL recommend the optional `flashcards` shortcut and create it only after explicit confirmation. Building alone SHALL leave PATH directories untouched.
+
+#### Scenario: No confirmation
+- **WHEN** the user declines, accepts the default or installs without an interactive terminal
+- **THEN** the skill remains usable by path and no shortcut is created
+
+#### Scenario: Approved shortcut
+- **WHEN** the user approves a free destination on PATH
+- **THEN** the installer links only the flashcards executable and leaves Wrangler local to the skill
+
+#### Scenario: Existing command
+- **WHEN** a shortcut or competing executable already exists
+- **THEN** installation preserves it without replacement
+
 ### Requirement: Portable authoring and commit
 The installed skill SHALL include format guidance and bundled validation and sync scripts usable in a notes repository without a Cloudrays checkout. After successful validation it SHALL commit only mirror edits it authored, preserving unrelated working and staged changes. The commit SHALL NOT trigger publication.
 
@@ -111,7 +126,15 @@ The skill SHALL obtain explicit owner approval for the displayed diff before app
 - **THEN** both the previous deck and its publication record remain intact
 
 ### Requirement: Local card preview
-The installed skill SHALL provide `flashcards validate` and `flashcards preview [sr/path.md]` from the notes root. Both SHALL validate the complete working tree offline without Git, Wrangler, credentials or file changes. Preview SHALL serve only local browser assets and parsed cards on loopback, with folder and note navigation, Markdown, KaTeX, ordered hints, masked clozes and answer reveal. It SHALL NOT offer ratings, access D1 or issue approval receipts.
+`flashcards validate` and `flashcards preview [sr/path.md]` SHALL check the full deck offline at the Git worktree root or, if unavailable, the current directory, without Wrangler, credentials or file changes. Preview SHALL serve only local browser assets and parsed cards on loopback, with folder and note navigation, Markdown, KaTeX, ordered hints, masked clozes and answer reveal. It SHALL NOT offer ratings, access D1 or issue approval receipts.
+
+#### Scenario: Launch from a nested directory
+- **WHEN** an author runs either local command inside a Git worktree
+- **THEN** discovery and explicit mirror paths use the worktree root regardless of the launch directory
+
+#### Scenario: No worktree
+- **WHEN** Git is unavailable or the current directory is outside a Git worktree
+- **THEN** discovery uses the current directory
 
 #### Scenario: Inspect uncommitted edits
 - **WHEN** an author opens preview and reloads after editing an untracked mirror

@@ -1,11 +1,21 @@
 /*
  * Notes checkout -> regular mirrors and matching sources -> offline validator.
- * Run at the notes root. Never follow links outside the checkout or load Wrangler.
+ * Discover the Git worktree root or keep the launch directory.
+ * Never follow links outside the checkout or load Wrangler.
  */
+import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { validateDeck } from "../src/study/markdown.ts";
 
 const localRepository = "local/notes";
+
+/** Resolve the notes root once per local command, including linked worktrees. */
+export function enterNotesRoot() {
+  const git = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+  });
+  if (git.status === 0) process.chdir(git.stdout.replace(/\r?\n$/, ""));
+}
 
 /** Decode strictly: replacement characters would silently alter a prompt. */
 export function decode(bytes) {
@@ -61,6 +71,7 @@ export function mirrorPath(card) {
 
 if (import.meta.main) {
   try {
+    enterNotesRoot();
     console.log(`Valid deck: ${localCards().length} cards`);
   } catch (error) {
     console.error(error.message);

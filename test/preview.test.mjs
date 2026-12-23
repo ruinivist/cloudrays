@@ -1,5 +1,5 @@
 /*
- * Portable build -> isolated notes without Git -> loopback preview
+ * Portable build -> isolated notes with and without Git -> loopback preview
  * No Wrangler, browser opener or credentials. Check filtering, reload,
  * validation failure and rejection of unexpected commands and routes.
  */
@@ -37,7 +37,17 @@ test("installed flashcards CLI separates working-tree preview from sync", { time
     assert.match(result.stderr, /Usage: flashcards sync/);
   }
 
-  const child = spawn(process.execPath, [cli, "preview", mirror], options);
+  // Without a repository, even an installed Git must leave the notes root alone.
+  const validate = dir => execFileSync(process.execPath, [cli, "validate"], { cwd: dir, encoding: "utf8" });
+  assert.match(validate(cwd), /Valid deck: 2/);
+
+  // An unborn branch has a worktree root even before the first commit.
+  execFileSync("git", ["init", "-q"], { cwd });
+  const nested = join(cwd, "Math");
+  assert.match(validate(nested), /Valid deck: 2/);
+  const child = spawn(process.execPath, [cli, "preview", mirror], {
+    cwd: nested, env: { ...process.env, BROWSER: "none" },
+  });
   t.after(() => child.kill());
   const [output] = await once(child.stdout, "data");
   const url = String(output).match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
