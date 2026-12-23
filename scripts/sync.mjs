@@ -67,9 +67,9 @@ export function receipt(target, plan, directory, approval) {
 }
 
 /** Resolve the target beside the installed script, not from the notes repo. */
-async function main([command, ...args]) {
-  if (!(command === "diff" && !args.length || command === "apply" && args.length === 1 && /^[a-f0-9]{64}$/.test(args[0]))) {
-    throw new Error("Usage: sync.mjs diff | apply <approved-receipt>");
+export async function sync(args) {
+  if (args.length && !(args.length === 2 && args[0] === "--apply" && /^[a-f0-9]{64}$/.test(args[1]))) {
+    throw new Error("Usage: flashcards sync [--apply <approved-receipt>]");
   }
   const { repository, sha, cards } = snapshot(process.cwd());
   const configPath = fileURLToPath(new URL("./wrangler.json", import.meta.url));
@@ -82,8 +82,8 @@ async function main([command, ...args]) {
   try {
     const plan = await preview(proxy.env.STUDY_DB, repository, sha, cards);
     const directory = join(homedir(), ".cloudrays", "previews");
-    if (command === "apply") {
-      receipt(target, plan, directory, args[0]);
+    if (args.length) {
+      receipt(target, plan, directory, args[1]);
       await publish(proxy.env.STUDY_DB, plan);
       console.log("Published", repository, sha, "to", target.database_name);
       return;
@@ -97,7 +97,7 @@ async function main([command, ...args]) {
   }
 }
 
-if (import.meta.main) main(process.argv.slice(2)).catch(error => {
-  console.error(error.cmd ? "Cannot read complete pushed main from Git." : error.message);
+if (import.meta.main) {
+  console.error("Use flashcards sync [--apply <approved-receipt>]");
   process.exitCode = 1;
-});
+}

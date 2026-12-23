@@ -1,0 +1,28 @@
+#!/usr/bin/env node
+/*
+ * Notes root -> local validator / browser preview | remote sync
+ * Only sync loads publication code. Reject unknown options before reading notes.
+ */
+import { localCards } from "./validate.mjs";
+
+const [command, ...args] = process.argv.slice(2);
+const usage = "Usage: flashcards validate | preview [sr/path.md] | sync [--apply <receipt>]";
+
+try {
+  if (command === "validate" && !args.length) {
+    console.log(`Valid deck: ${localCards().length} cards`);
+  } else if (command === "preview" && args.length <= 1) {
+    const { preview } = await import("./preview.mjs");
+    await preview(args[0]);
+  } else if (command === "sync") {
+    const { sync } = await import("./sync.mjs");
+    await sync(args);
+  } else if (command === "--help" && !args.length) {
+    console.log(usage);
+  } else {
+    throw new Error(usage);
+  }
+} catch (error) {
+  console.error(error.cmd ? "Cannot read complete pushed main from Git." : error.message);
+  process.exitCode = 1;
+}

@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- Local mirrors -> folder or note -> prompt, hints and reveal.
+     Only the preview script runs here. No study queue or rating controls. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Local preview · Cloudrays</title>
+    <link rel="stylesheet" href="/vendor/katex.min.css">
+    <link rel="stylesheet" href="/study.css">
+    <link rel="stylesheet" href="/preview.css">
+  </head>
+  <body>
+    <nav aria-label="Local cards">
+      <strong>Local preview</strong>
+      <div id="tree"></div>
+    </nav>
+    <main>
+      <section aria-label="Card preview">
+        <header><span id="path"></span><span id="due"></span></header>
+        <p id="status" role="status">Loading cards…</p>
+        <article hidden>
+          <div id="prompt" tabindex="-1"></div>
+          <div id="hints"></div>
+          <div id="answer" hidden></div>
+          <footer>
+            <button id="previous">Previous</button>
+            <button id="hint">Hint</button>
+            <button id="show">Show answer</button>
+            <button id="next">Next</button>
+          </footer>
+        </article>
+      </section>
+    </main>
+    <script src="/vendor/markdown-it.min.js"></script>
+    <script src="/vendor/katex.min.js"></script>
+    <script type="module" src="/preview.js"></script>
+  </body>
+</html>

@@ -27,8 +27,8 @@ use the current specs for expected behavior.
   slugs across edits and moves. Validate the whole deck offline before
   committing. See the [card format](docs/card-format.md).
 - Pushed `main` owns card content. D1 owns schedules and review history.
-  A push does not publish. Preview the complete snapshot with `sync.mjs diff`
-  and get explicit owner approval for that exact preview before `apply`.
+  A push does not publish. Preview the complete snapshot with `flashcards sync`
+  and get explicit owner approval for that exact preview before `flashcards sync --apply <receipt>`.
   Missing slugs suspend cards. If the preview expires or changes, repeat
   both steps. See [publication requirements](openspec/specs/markdown-cards/spec.md).
 

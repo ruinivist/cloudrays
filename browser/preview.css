@@ -1,0 +1,7 @@
+/* Local preview: folder tree | card and navigation
+   Keep controls reachable when the viewport narrows. */
+#tree button.scope { width: 100%; }
+#tree li li > button.scope { margin-left: 0; }
+footer { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+button:disabled { cursor: default; }
+#status { white-space: pre-line; }

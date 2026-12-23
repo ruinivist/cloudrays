@@ -68,7 +68,7 @@ The agent SHALL follow the notes repository's commit instructions and keep autho
 - **THEN** the mirror retains its identity comment and the commit explains the correction without adding an edit log to the card or claiming D1 was updated
 
 ### Requirement: Read-only publication preview
-The skill SHALL use authenticated local Wrangler access for D1 and support only `diff` and `apply` for sync. The diff SHALL compare a complete validated snapshot of pushed `main` with the repository's published content, identify the repository and revision, and list additions, edits, suspensions and restorations by slug. It SHALL NOT change D1 or require Discord registration.
+With authenticated local Wrangler, `flashcards sync` SHALL compare complete validated pushed `main` against D1 without writes or Discord registration, identifying repository, revision, additions, edits, suspensions and restorations by slug. Only `flashcards sync --apply <receipt>` SHALL request approved publication. Malformed arguments SHALL fail before network access.
 
 #### Scenario: Local edits are ahead of main
 - **WHEN** mirror changes exist only locally
@@ -81,6 +81,10 @@ The skill SHALL use authenticated local Wrangler access for D1 and support only 
 #### Scenario: Cannot establish a complete deck
 - **WHEN** the remote revision is unavailable, incomplete or invalid
 - **THEN** publishing stops with a diagnostic and no cards are suspended
+
+#### Scenario: Invalid sync invocation
+- **WHEN** an author runs `flashcards sync --apply` without a receipt
+- **THEN** the command exits with usage instructions before fetching or accessing D1
 
 ### Requirement: Approved publication
 The skill SHALL obtain explicit owner approval for the displayed diff before applying it. Apply SHALL reject missing or stale previews, commit exactly the approved content changes and repository revision atomically, and preserve existing schedules and reviews. Only material card changes SHALL advance card versions.
@@ -105,3 +109,18 @@ The skill SHALL obtain explicit owner approval for the displayed diff before app
 #### Scenario: Failed write
 - **WHEN** a publication fails during the database transaction
 - **THEN** both the previous deck and its publication record remain intact
+
+### Requirement: Local card preview
+The installed skill SHALL provide `flashcards validate` and `flashcards preview [sr/path.md]` from the notes root. Both SHALL validate the complete working tree offline without Git, Wrangler, credentials or file changes. Preview SHALL serve only local browser assets and parsed cards on loopback, with folder and note navigation, Markdown, KaTeX, ordered hints, masked clozes and answer reveal. It SHALL NOT offer ratings, access D1 or issue approval receipts.
+
+#### Scenario: Inspect uncommitted edits
+- **WHEN** an author opens preview and reloads after editing an untracked mirror
+- **THEN** the browser shows the latest local prompts and can reveal their answers without a commit or push
+
+#### Scenario: Select one mirror
+- **WHEN** the author supplies a mirror path
+- **THEN** only that mirror's cards are shown and an unknown mirror fails clearly
+
+#### Scenario: Invalid local deck
+- **WHEN** any mirror fails validation even outside the selected note
+- **THEN** preview reports diagnostics instead of serving a partial deck

@@ -1,0 +1,68 @@
+/*
+ * Portable build -> isolated notes without Git -> loopback preview
+ * No Wrangler, browser opener or credentials. Check filtering, reload,
+ * validation failure and rejection of unexpected commands and routes.
+ */
+import assert from "node:assert/strict";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+test("installed flashcards CLI separates working-tree preview from sync", { timeout: 20000 }, async t => {
+  const root = mkdtempSync(join(tmpdir(), "preview-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const skill = join(root, "skill");
+  execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
+  const cli = join(skill, "scripts/flashcards.mjs");
+  const cwd = join(root, "notes");
+  const options = { cwd, env: { BROWSER: "none", PATH: "" } };
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { ...options, encoding: "utf8" });
+  const write = (file, text) => writeFileSync(join(cwd, file), text);
+  const mirror = "sr/Math/A #1%.md";
+  mkdirSync(join(cwd, "sr/Math"), { recursive: true });
+  mkdirSync(join(cwd, "Math"));
+  write(mirror.slice(3), "private source");
+  write(mirror, "<!-- sr:first -->\n$x$ is ==one==.");
+  write("B.md", "other");
+  write("sr/B.md", "<!-- sr:second -->\n==excluded==");
+
+  assert.match(run("validate").stdout, /Valid deck: 2/);
+  assert.match(run("preview", "sr/missing.md").stderr, /Unknown mirror/);
+  for (const args of [["--apply"], ["--apply", "bad"], ["diff"], ["--apply", "a".repeat(64), "extra"]]) {
+    const result = run("sync", ...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Usage: flashcards sync/);
+  }
+
+  const child = spawn(process.execPath, [cli, "preview", mirror], options);
+  t.after(() => child.kill());
+  const [output] = await once(child.stdout, "data");
+  const url = String(output).match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+  const deck = () => fetch(url + "cards", { headers: { "X-Preview": "1" } });
+  const cards = await (await deck()).json();
+  assert.equal(cards.length, 1);
+  assert.equal(cards[0].path, mirror);
+  assert.equal(cards[0].prompt, "$x$ is [...].");
+  assert.equal(cards[0].answer, "$x$ is one.");
+  assert.doesNotMatch(JSON.stringify(cards), /private source/);
+
+  for (const file of ["", "preview.js", "preview.css", "render.js", "study.css", "vendor/katex.min.js",
+    "vendor/markdown-it.min.js", "vendor/katex.min.css", "vendor/fonts/KaTeX_Main-Regular.woff2"]) {
+    assert.equal((await fetch(url + file)).status, 200, file);
+  }
+  for (const file of ["B.md", "sr/B.md", "study.js", "cards", "scripts/wrangler.json"]) {
+    assert.equal((await fetch(url + file)).status, 404);
+  }
+  assert.equal((await fetch(url + "api/rate", { method: "POST" })).status, 403);
+  assert.equal((await fetch(url + "cards", { headers: { Origin: "https://example.org", "X-Preview": "1" } })).status, 403);
+
+  write(mirror, "<!-- sr:first -->\n==edited==");
+  assert.equal((await (await deck()).json())[0].answer, "edited");
+  write("sr/B.md", "invalid");
+  const invalid = await deck();
+  assert.equal(invalid.status, 422);
+  assert.match(await invalid.text(), /sr\/B.md:1/);
+});

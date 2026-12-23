@@ -18,7 +18,7 @@ Discord, the local browser Worker and the [portable authoring skill](study-setup
                                    |
                           cloudrays-study (D1)
 
-Each process imports the parts of the library it uses. The box represents shared source code. There is no shared application server to deploy or public sync endpoint to secure. Offline validation never reaches D1.
+Each process imports the parts of the library it uses. The box represents shared source code. There is no shared application server to deploy or public sync endpoint to secure. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
 
 | Owner | Responsibilities |
 | --- | --- |
@@ -43,8 +43,8 @@ A Git commit identifies a snapshot. A slug survives edits and file moves. A vers
 ## Publishing a deck
 
 1. The skill edits `sr/` and checks the working tree offline. After validation, the agent commits only its mirror changes. Pushing is a separate operation.
-2. After a push, `sync.mjs diff` reads the complete pushed revision and compares authored content with D1. It lists changes by slug and flags local work outside the published source. A push alone changes nothing in D1.
-3. The owner reviews the diff. Only explicit approval authorizes `sync.mjs apply` for that preview. A changed source revision or superseded preview requires a fresh diff.
+2. After a push, `flashcards sync` reads the complete pushed revision and compares authored content with D1. It lists changes by slug and flags local work outside the published source. A push alone changes nothing in D1.
+3. The owner reviews the diff. Only explicit approval authorizes `flashcards sync --apply <receipt>` for that preview. A changed source revision or superseded preview requires a fresh diff.
 4. Apply writes the approved changes and publication revision together. Missing slugs are suspended. Edits and restorations retain scheduling and history. Reviews never flow back into Git.
 
 Discord's `/repo` commands maintain a separate search index in Durable Object SQLite. A note refresh cannot publish or retire a card. Publishing works even when the notes repository has never been registered in Discord.

@@ -42,17 +42,42 @@ npm ci
 skill="$HOME/.agents/skills/flashcards"
 npm run build:skill -- "$skill"
 npm install --prefix "$skill"
+ln -s "$skill/scripts/flashcards.mjs" "$(npm prefix -g)/bin/flashcards"
 "$skill/node_modules/.bin/wrangler" login
 ```
 
-The build copies the authoring instructions, [format](card-format.md), two
-commands and shared study modules. It writes a private npm manifest pinning
-Wrangler and a `scripts/wrangler.json` with just the remote D1 binding, name
-and compatibility date. No login data is bundled. Keep this directory outside
-any notes checkout. Rebuild after changes to the implementation or target.
-Validation needs neither npm install nor login once the files are copied.
+Create the link once in a writable directory on PATH. If the name is
+already taken, inspect it first. The executable can also be invoked directly
+as `"$skill/scripts/flashcards.mjs"`. Rebuilding in place preserves the link.
 
-## Author, preview and approve
+The build copies the instructions, [format](card-format.md), CLI, shared study
+modules and offline browser assets. The generated private npm manifest pins
+Wrangler for sync. `scripts/wrangler.json` contains only the remote D1
+binding, name and compatibility date. No credentials are bundled. Keep the
+skill outside any notes checkout. Rebuild after implementation or target changes.
+
+## Inspect local cards before committing
+
+From the notes root, use Node 24.2 or newer. Neither command needs a Git
+remote, npm install in the skill, a login or an internet connection.
+
+```sh
+flashcards validate
+flashcards preview
+```
+
+Preview opens a loopback page with uncommitted cards, including untracked
+mirrors. Choose a folder or note, use the arrow keys to move between cards
+and Space on a prompt to reveal the answer. Reload after edits. Stop with
+Ctrl+C. Set `BROWSER=none` to print the URL without opening it. Use a trusted
+machine because local processes can access the server.
+
+To limit the display, run `flashcards preview "sr/Options/Bond durations.md"`.
+Validation still checks the entire deck. Preview has no ratings, D1 access
+or publication receipts. To inspect edits before the skill commits, ask it
+to pause for preview.
+
+## Author, sync and approve
 
 From the root of a notes checkout with a GitHub `origin` and `main`:
 
@@ -62,7 +87,7 @@ From the root of a notes checkout with a GitHub `origin` and `main`:
    errors. To check the working tree yourself, run:
 
    ```sh
-   node "$skill/scripts/validate.mjs"
+   flashcards validate
    ```
 
 2. Inspect the commit. When ready to push your local `main`, run these as
@@ -70,28 +95,28 @@ From the root of a notes checkout with a GitHub `origin` and `main`:
 
    ```sh
    git push origin main
-   node "$skill/scripts/sync.mjs" diff
+   flashcards sync
    ```
 
 3. Review the database ID, repository, pushed SHA, prior publication,
    generation and every changed slug. Local-only edits are excluded. A missing
    slug suspends the card; an empty deck suspends all active cards in that repo.
-   Stop if this is unexpected. No Discord registration is required. The preview
+   Stop if this is unexpected. No Discord registration is required. The sync dry run
    saves only a digest in `~/.cloudrays/previews/`. The agent must ask the owner
    for approval, not infer it from the presence of a receipt.
-4. Only after explicit approval, use the exact receipt from that preview:
+4. Only after explicit approval, use the exact receipt from that dry run:
 
    ```sh
-   node "$skill/scripts/sync.mjs" apply "$receipt"
-   node "$skill/scripts/sync.mjs" diff
+   flashcards sync --apply "$receipt"
+   flashcards sync
    ```
 
    Expect the reviewed revision and no card changes unless main moved again.
-   Stale, missing or changed receipts require a new preview and approval.
+   Stale, missing or changed receipts require a new dry run and approval.
    Apply supports up to 49 material changes plus the revision in one batch.
    It rejects larger publications without writing. Never split a reviewed
    snapshot into partial imports. If a network failure leaves the outcome
-   unclear, check the published revision with `diff` before doing anything else.
+   unclear, check the published revision with `flashcards sync` before doing anything else.
 
 ## Existing installation: destructive cutover
 
