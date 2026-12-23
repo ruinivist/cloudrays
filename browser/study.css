@@ -68,7 +68,8 @@ header { justify-content: space-between; gap: 1rem; font-size: .875rem; }
 #due { white-space: nowrap; }
 #status:not(:empty), article { margin-top: 3rem; }
 #answer { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-pre, .katex-display, table { overflow-x: auto; }
+pre, .katex-block, table { overflow-x: auto; }
+.katex-block { margin: 0; }
 table { display: block; }
 pre { background: var(--tint); padding: 1rem; }
 footer { text-align: center; margin-top: 2rem; }
