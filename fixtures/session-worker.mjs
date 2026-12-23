@@ -15,12 +15,15 @@
  */
 
 import assert from "node:assert/strict";
-import { createEmptyCard, fsrs, Rating } from "ts-fsrs";
 import { memoryExporter } from "agents/observability";
 import worker, { StudyAgent as ProductionAgent } from "../src/index.ts";
 import { getStudyAgent } from "../src/study-agent-binding.ts";
 import { traceTurn } from "../src/tracing.ts";
 import { attempt } from "../src/turn.ts";
+import { buttons, channel, clock, posts, reconnect, runtimeNow, sockets } from "./session-runtime.mjs";
+import { checkPractice, checkTemporaryOnly } from "./session-practice.mjs";
+import { checkReminders } from "./session-reminders.mjs";
+import { checkQuestions, checkAuthored, checkRatings } from "./session-reviews.mjs";
 
 export default {
   /** Exercise signed HTTP -> waitUntil -> real RPC, collecting both isolates' exports. */
@@ -42,69 +45,28 @@ export default {
   },
 };
 
-const sockets = [];
-const posts = [];
-const buttons = [];
-const channel = "study";
-const reconnect = Promise.withResolvers();
-const runtimeNow = Date.now;
-let now;
-Date.now = () => now ?? runtimeNow();
-
-// No Discord traffic leaves this isolate.
-globalThis.fetch = async (url, request) => {
-  const { content, components } = JSON.parse(request.body);
-  posts.push([url, content]);
-  if (components) buttons.push(components[0].components);
-  return new Response(null);
-};
-
-globalThis.WebSocket = class extends EventTarget {
-  static OPEN = 1;
-  readyState = 1;
-  sent = [];
-  sequence = 0;
-
-  /** Record every connection, including accidental duplicate wakes. */
-  constructor() {
-    super();
-    sockets.push(this);
-    if (sockets.length === 2) reconnect.resolve(this);
-  }
-
-  /** Capture outgoing protocol operations. */
-  send(data) {
-    this.sent.push(JSON.parse(data).op);
-  }
-
-  /** Keep the socket available for simulating late events. */
-  close() {
-    this.readyState = 3;
-  }
-
-  /** Deliver a serialized Gateway frame. */
-  receive(frame) {
-    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
-  }
-
-  /** Send a sequenced dispatch. */
-  dispatch(t, d) {
-    this.receive({ op: 0, t, d, s: ++this.sequence });
-  }
-
-  /** Deliver fresh owner text or replay it with its original creation time. */
-  message(channelId, content, writtenAt = ++now) {
-    this.dispatch("MESSAGE_CREATE", {
-      type: 0, channel_id: channelId, author: { id: "owner" },
-      timestamp: new Date(writtenAt).toISOString(), content,
-    });
-  }
-};
-
 /** Run each scenario in one RPC so pending turns can be released deterministically. */
 export class StudyAgent extends ProductionAgent {
   turns = [];
   prompts = [];
+
+  /** Drive practice through the real model adapter, lease and channel delivery. */
+  checkPractice() { return checkPractice(this); }
+
+  /** Check the model contract and storage boundary for long-term requests. */
+  checkTemporaryOnly() { return checkTemporaryOnly(this); }
+
+  /** Deliver saved SDK jobs with a controlled clock, independent of Gateway alarms. */
+  checkReminders() { return checkReminders(this); }
+
+  /** Repeating and abandoning a question must never count as practice. */
+  checkQuestions() { return checkQuestions(this); }
+
+  /** Exercise authored hints and cloze feedback on a live lease without rating. */
+  checkAuthored() { return checkAuthored(this); }
+
+  /** Check repeated presentations, version changes, rollback and repeated FSRS practice. */
+  checkRatings() { return checkRatings(this); }
 
   /** Distinguish an HTTP refusal from a thrown binding error without logging either payload. */
   async checkExportDiagnostics() {
@@ -168,7 +130,7 @@ export class StudyAgent extends ProductionAgent {
 
   /** A failed last search still spends its reservation, but the next month can search. */
   async checkSearchBudget() {
-    now = Date.parse("2032-01-31T23:58:00Z");
+    clock.now = Date.parse("2032-01-31T23:58:00Z");
     const sql = this.ctx.storage.sql;
     sql.exec("INSERT INTO search_usage VALUES ('2032-01', 999)");
     const requests = [];
@@ -193,7 +155,7 @@ export class StudyAgent extends ProductionAgent {
     assert.match((await this.chat("Search for Workers", "last", channel)).content, /search failed/);
     assert.match((await this.chat("Search for Workers", "exhausted", channel)).content, /free search limit/);
     assert.deepEqual(requests, [["https://api.tavily.com/search", true]]);
-    now += 120_000;
+    clock.now += 120_000;
     const result = await this.chat("Search for Workers", "new-month", channel);
     assert.ok(result.content.includes("[1](<https://developers.cloudflare.com/workers/>)"));
     assert.equal(requests.length, 2);
@@ -298,196 +260,11 @@ export class StudyAgent extends ProductionAgent {
     await this.sleepGateway("cleanup");
   }
 
-  /** Supply notes and scripted model responses without substituting the AI adapter. */
-  practiceProvider(socket) {
-    const sql = this.ctx.storage.sql;
-    const sha = "a".repeat(40);
-    sql.exec("INSERT INTO repos VALUES ('a/notes', 'reg', ?, 'ok')", sha);
-    sql.exec("INSERT INTO notes VALUES ('a/notes', 'raft.md', ?, ?)",
-      "Raft uses majority votes. " + "padding ".repeat(60) + "Election timeout.", sha);
-    // Script only provider responses. The note lookup and validation are real.
-    const requests = [];
-    const responses = [];
-    const delayed = Promise.withResolvers();
-    const started = Promise.withResolvers();
-    const request = "Quiz me on Raft with difficult short answers.";
-    const search = { name: "search_notes", args: { query: "Raft" } };
-    /** Prepare a grounded question, or a deliberately unsupported quote. */
-    const ask = (question, quote = "majority votes") => ({
-      name: "practice_question", args: { question, answer: "hidden reference", quote, source: 1 },
-    });
-    this.env.LLM = {
-      /** Simulate tool calls, text feedback, quota exhaustion and delayed replies. */
-      async run(_, input) {
-        requests.push(input);
-        const queued = responses.shift();
-        if (queued === delayed.promise) started.resolve();
-        const response = await queued;
-        if (response === "quota") throw new Error("3036: quota");
-        const message = typeof response === "string" ? { role: "assistant", content: response } : {
-          role: "assistant", content: null, tool_calls: [{
-            type: "function", id: `call${requests.length}`,
-            function: { name: response.name, arguments: JSON.stringify(response.args) },
-          }],
-        };
-        return Response.json({ choices: [{ index: 0, message, finish_reason: message.tool_calls ? "tool_calls" : "stop" }] });
-      },
-    };
-    /** Send an owner message and await the Worker background turn. */
-    const send = async (text) => {
-      socket.message("study", text);
-      await Promise.all(this.turns);
-      return posts.at(-1)[1];
-    };
-    return { requests, responses, delayed, started, request, search, ask, send };
-  }
-
-  /** Drive practice through the real model adapter, lease and channel delivery. */
-  async checkPractice() {
-    const socket = await this.startSession();
-    const sql = this.ctx.storage.sql;
-    const { requests, responses, delayed, started, request, search, ask, send } = this.practiceProvider(socket);
-    const sha = "a".repeat(40);
-    await this.seed("untouched");
-    const cards = (await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results;
-
-    // Inventory is rendered from the index in a single call, without model additions.
-    responses.push({ name: "list_repos", args: { display: true } }, { name: "list_notes", args: { display: true, path: "RAFT" } },
-      { name: "list_notes", args: { display: true, repo: "removed/notes" } });
-    assert.match(await send("Which repos have you indexed?"), /a\/notes` — 1 note/);
-    assert.match(await send("Give me a list to choose from"), /1\..*raft\.md.*blob\/a{40}\/raft.md/);
-    assert.match(await send("What about removed/notes?"), /No notes matched/);
-    assert.equal(requests.length, 3);
-
-    // A choice carries its menu into the next turn and reads the selected note afresh.
-    responses.push({ name: "read_note", args: { repo: "a/notes", path: "raft.md" } }, "Raft uses votes [1].");
-    assert.match(await send("Recap number 1"), /Raft uses votes.*\[1\]/);
-    assert.match(JSON.stringify(requests.at(-2).messages), /raft\.md.*Recap number 1/);
-    assert.match(JSON.stringify(requests.at(-1).messages), /majority votes/);
-
-    responses.push("quota");
-    assert.match(await send(request), /allowance is exhausted/);
-
-    // Invalid attempts stay in one turn. Only the corrected question reaches Discord.
-    responses.push(ask("Invented?"), search, ask("Bad?", "not in the note"), ask("Who votes?"),
-      "quota", "Correct: a majority.");
-    const first = await send(request);
-    assert.match(JSON.stringify(requests.at(-3).messages), /numeric GitHub note source/);
-    assert.match(JSON.stringify(requests.at(-1).messages), /Quote not found/);
-    assert.doesNotMatch(first, /Invented|Bad\?|Quote not found/);
-    assert.ok(first.includes("Who votes?") && first.includes(`/blob/${sha}/raft.md`), first);
-    assert.doesNotMatch(first, /hidden reference|majority votes/);
-    assert.match(await send("a majority"), /allowance is exhausted/);
-    assert.equal(buttons.length, 0);
-    assert.match(await send("a majority"), /Correct/);
-    const grading = requests.at(-1);
-    assert.match(JSON.stringify(grading.messages), /hidden reference.*majority votes.*a majority/);
-    assert.ok(!grading.tools?.length);
-    assert.deepEqual(buttons[0].map(b => b.label), ["Next question"]);
-    const id = buttons[0][0].custom_id.split(":")[1];
-    assert.match(await this.nextPractice("other", id, "wrong"), /no longer active/);
-
-    // A concurrent click cannot start a second generation or reactivate an old question.
-    responses.push(search, ask("Why a majority?"), "Just chat.");
-    const next = this.nextPractice(channel, id, "next");
-    assert.match(await this.nextPractice(channel, id, "double"), /no longer active/);
-    const second = await next;
-    assert.match(second.content, /Why a majority/);
-    assert.ok(JSON.stringify(requests.at(-1).messages).includes(request));
-    assert.doesNotMatch(JSON.stringify(second), /hidden reference/);
-    this.practiceDelivered(second.practiceId, false);
-    assert.equal(await send("hello"), "Just chat.");
-    const visible = JSON.stringify(requests.at(-1).messages);
-    assert.match(visible, /Who votes\?.*a majority.*Correct: a majority/);
-    assert.doesNotMatch(visible, /hidden reference|Why a majority\?|majority votes/);
-    assert.match(await this.nextPractice(channel, id, "stale"), /no longer active/);
-
-    // Exhausted retries give the owner something to review without starting practice.
-    responses.push(search, ...Array(31).fill(ask("Bad?", "invented quote")));
-    const fallback = await send(request);
-    assert.match(fallback, /passage to review/);
-    assert.match(fallback, /majority votes/);
-    assert.doesNotMatch(fallback, /hidden reference|Bad\?/);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, cards);
-
-    // Interleaving a newer turn must not allow the slow one to replace it.
-    responses.push(search, delayed.promise, search, ask("Newer?"));
-    const older = this.chat(request, "old", channel);
-    await started.promise;
-    const newer = await this.chat(request, "new", channel);
-    delayed.resolve(ask("Older?"));
-    assert.match((await older).content, /changed|current practice/);
-    assert.match(newer.content, /Newer/);
-    this.practiceDelivered(newer.practiceId, true);
-    sql.exec("DELETE FROM repos");
-    assert.match(await send("my answer"), /source was removed/);
-
-    sql.exec("INSERT INTO repos VALUES ('a/notes', 'new', ?, 'ok')", sha);
-    responses.push(search, ask("Last?"), "After sleep.");
-    const last = await this.chat(request, "slash", channel);
-    this.practiceDelivered(last.practiceId, true);
-    await this.sleepGateway("discard");
-    const fresh = await this.startSession();
-    fresh.message("study", "hello");
-    await Promise.all(this.turns);
-    assert.equal(posts.at(-1)[1], "After sleep.");
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, cards);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-
-    // A lost delivery acknowledgement must not block practice for the whole lease.
-    responses.push(search, ask("Lost?"));
-    const lost = await this.chat(request, "lost", channel);
-    assert.ok(this.canDeliverPractice(lost.practiceId));
-    now += 30_001;
-    assert.equal(this.canDeliverPractice(lost.practiceId), false);
-
-    // Only the second passage from the same URL contains the supporting quote.
-    const read = { name: "read_note", args: { repo: "a/notes", path: "raft.md" } };
-    responses.push(search, read, ask("Temporary?", "Election timeout."));
-    const temporary = await this.chat(request, "practice", channel);
-    assert.doesNotMatch(JSON.stringify(requests.at(-2).messages), /Election timeout/);
-    assert.match(temporary.content, /Temporary/);
-    assert.ok(this.canDeliverPractice(temporary.practiceId));
-    this.practiceDelivered(lost.practiceId, true);
-
-    // A scheduled review invalidates even a question awaiting a delivery retry.
-    assert.match((await this.study(channel, "due")).content, /Practice ended.*scheduled review/);
-    assert.equal(this.canDeliverPractice(temporary.practiceId), false);
-    this.practiceDelivered(temporary.practiceId, true);
-    this.replyDelivered(temporary.sessionId, temporary.content);
-    fresh.message("study", "Paris");
-    await Promise.all(this.turns);
-    assert.match(posts.at(-1)[1], /Exact match/);
-    assert.deepEqual(buttons.at(-1).map(b => b.label), ["Again", "Hard", "Good", "Easy"]);
-    responses.push("Recap.");
-    await this.chat("What did I just see?", "recap", channel);
-    const recap = requests.at(-1).messages.map(message => message.content);
-    assert.equal(recap.filter(text => text === temporary.content).length, 1);
-    assert.ok(recap.includes("Paris") && recap.includes(posts.at(-1)[1]));
-    await this.sleepGateway("cleanup");
-  }
-
-  /** Check the model contract and storage boundary for long-term requests. */
-  async checkTemporaryOnly() {
-    const socket = await this.startSession();
-    const { requests, responses, send } = this.practiceProvider(socket);
-    await this.seed("untouched");
-    const before = await this.env.STUDY_DB.prepare("SELECT * FROM cards").all();
-    responses.push("I can only offer temporary practice.");
-    assert.equal(await send("Help me remember Raft long-term."), "I can only offer temporary practice.");
-    assert.match(JSON.stringify(requests[0].messages), /decline briefly without suggesting another workflow/);
-    assert.doesNotMatch(JSON.stringify(requests[0]), /study_set|authoring skill/i);
-    assert.equal(buttons.length, 0);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards").all()).results, before.results);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-    await this.sleepGateway("cleanup");
-  }
-
   /** Open a real lease and collect its background work for assertions. */
   async startSession() {
     // Workers report epoch zero during module initialization.
-    now ??= runtimeNow();
-    assert.ok(now > 0);
+    clock.now ??= runtimeNow();
+    assert.ok(clock.now > 0);
     this.ctx.waitUntil = (turn) => this.turns.push(turn);
     // Exercise real chat and expiry logic; stub only the provider.
     this.env.LLM ??= {
@@ -529,7 +306,7 @@ export class StudyAgent extends ProductionAgent {
     assert.deepEqual(this.transcript, [...expected, ["user", "undelivered"], ["user", "follow up"]]);
 
     const job = await this.expiry();
-    now = job.time * 1000;
+    clock.now = job.time * 1000;
     await this.expireGateway(job.payload);
     await this.startSession();
     this.replyDelivered(first.sessionId, "late reply");
@@ -546,300 +323,11 @@ export class StudyAgent extends ProductionAgent {
     return jobs[0];
   }
 
-  /** Deliver saved SDK jobs with a controlled clock, independent of Gateway alarms. */
-  async checkReminders() {
-    now = Date.parse("2032-01-15T12:00:00Z");
-    const sql = this.ctx.storage.sql;
-    let sequence = 100000000000000000n;
-    /** Simulate an ordered, signed owner interaction. */
-    const command = (schedule, time = "19:00", timezone = "Asia/Kolkata", id = String(++sequence)) =>
-      this.reminders({ schedule, time, timezone }, id, now + 300_000, "schedule-test", this.env.DISCORD_OWNER_ID);
-    /** The runtime normally consumes a one-shot job when it fires. */
-    const fire = async (job, delay = 0) => {
-      now = job.time * 1000 + delay;
-      await this.cancelSchedule(job.id);
-      await this.dailyReminder(job.payload);
-    };
-    /** Find exactly one active daily job, with or without a second Gateway expiry. */
-    const daily = async () => {
-      const jobs = (await this.listSchedules()).filter(job => job.callback === "dailyReminder");
-      assert.equal(jobs.length, 1);
-      return jobs[0];
-    };
-
-    assert.match(await command("show"), /off/);
-    assert.deepEqual(await this.listSchedules(), []);
-    assert.match(await command("set", "12:00", "Invalid/Zone"), /IANA/);
-    assert.match(await command("set"), /19:00 Asia\/Kolkata/);
-    const first = await daily();
-    assert.equal(first.time, Date.parse("2032-01-15T13:30:00Z") / 1000);
-    assert.match(await this.gatewayStatus(), /Due cards: 0.*Next job: reminder check/);
-    await this.startSession();
-    assert.equal((await this.listSchedules()).length, 2);
-    assert.match(await this.gatewayStatus(), /Next job: DM expiry/);
-    // Include all eight sync results even when long failures would overflow Discord.
-    for (let i = 0; i < 8; i++) {
-      sql.exec("INSERT INTO repos VALUES (?, ?, ?, ?)", `${"a".repeat(39)}/${"x".repeat(99)}${i}`, String(i),
-        "f".repeat(40), "Failed: GitHub request failed. Check public access or retry later.");
-    }
-    const status = await this.gatewayStatus();
-    assert.ok(status.length <= 2000);
-    assert.equal(status.match(/fffffff: Failed/g).length, 8);
-    await this.sleepGateway("sleep");
-    assert.equal((await daily()).id, first.id);
-
-    // No due cards: rearm silently. No model, socket or private channel is needed.
-    await this.seed("suspended");
-    await this.env.STUDY_DB.prepare("UPDATE cards SET suspended = 1 WHERE id = 'suspended'").run();
-    assert.match(await this.gatewayStatus(), /Due cards: 0/);
-    await this.seed("future", now + 7 * 86400000);
-    await fire(first);
-    assert.deepEqual(posts, []);
-    assert.equal(sql.exec("SELECT outcome FROM reminder_days").one().outcome, "empty");
-    await this.seed("due");
-    await command("set", "19:30");
-    const second = await daily();
-    assert.equal(second.time, first.time + 86400 + 1800);
-    const cards = (await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results;
-    assert.match(await this.gatewayStatus(), /asleep.*\nDue cards: 1/);
-
-    const dm = { type: 1, id: "123456789012345678" };
-    let blocked = false;
-    let hold;
-    globalThis.fetch = async (url, init) => {
-      const body = JSON.parse(init.body);
-      posts.push([url, body]);
-      if (hold) {
-        hold.started.resolve();
-        await hold.release.promise;
-      }
-      if (blocked) return new Response(null, { status: 403 });
-      return Response.json(dm);
-    };
-    await fire(second);
-    await this.dailyReminder(second.payload);
-    assert.equal(posts.length, 2);
-    assert.deepEqual(posts[0][1], { recipient_id: "owner" });
-    assert.match(posts[1][1].content, /1 card due/);
-    assert.equal(posts[1][1].nonce, "cloudrays:2032-01-16");
-    assert.equal(sockets.length, 1);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
-
-    // Updating the time does not buy a second notification on the same local day.
-    const replaced = await daily();
-    await command("set", "20:00");
-    const third = await daily();
-    assert.equal(third.time, second.time + 86400 + 1800);
-    blocked = true;
-    now = third.time * 1000;
-    await this.dailyReminder(replaced.payload);
-    assert.equal(posts.length, 2);
-    await fire(third);
-    assert.equal(posts.length, 3);
-    assert.equal(sql.exec("SELECT outcome FROM reminder_days WHERE day = '2032-01-17'").one().outcome, "failed");
-    const fourth = await daily();
-    assert.equal(fourth.time, third.time + 86400);
-
-    // A callback arriving tomorrow before check time waits; after check time it catches up once.
-    blocked = false;
-    await fire(fourth, 86400000 - 300000);
-    assert.equal(posts.length, 3);
-    const fifth = await daily();
-    assert.equal(fifth.time, fourth.time + 86400);
-    await fire(fifth, 86400000 + 300000);
-    assert.equal(posts.length, 5);
-    assert.equal(posts.at(-1)[1].nonce, "cloudrays:2032-01-20");
-    const seventh = await daily();
-    assert.equal(seventh.time, fifth.time + 2 * 86400);
-
-    // Disabling during DM setup fences the send, old alarms and replayed opt-ins.
-    hold = { started: Promise.withResolvers(), release: Promise.withResolvers() };
-    const pending = fire(seventh);
-    await hold.started.promise;
-    await this.startSession();
-    const previousId = String(sequence);
-    assert.match(await command("off"), /off/);
-    hold.release.resolve();
-    await pending;
-    assert.match(await command("set", "20:00", "Asia/Kolkata", previousId), /superseded/);
-    await this.dailyReminder(seventh.payload);
-    assert.equal(posts.length, 6);
-    assert.match(await this.gatewayStatus(), /connected.*\nDue cards: 1.*off/);
-    await this.expiry();
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM cards ORDER BY id").all()).results, cards);
-    await this.sleepGateway("cleanup");
-    assert.deepEqual(await this.listSchedules(), []);
-
-    // The fixed-name agent survives secret rotation. Its owner's consent does not transfer.
-    await command("set");
-    const oldOwnerJob = await daily();
-    this.env.DISCORD_OWNER_ID = "replacement";
-    assert.match(await command("show"), /off/);
-    assert.match(await this.gatewayStatus(), /Reminders: off.*Next job: none/);
-    assert.match(await this.reminders({ schedule: "off" }, String(++sequence), now + 300000, "stale", "owner"), /owner changed/);
-    await fire(oldOwnerJob);
-    assert.equal(posts.length, 6);
-    assert.deepEqual(await this.listSchedules(), []);
-    assert.match(await command("set"), /19:00 Asia\/Kolkata/);
-    await fire(await daily());
-    assert.deepEqual(posts.at(-2)[1], { recipient_id: "replacement" });
-    await command("off");
-  }
-
   /** Insert cards only in the isolated test Worker, never via a Discord action. */
-  seed(id, due = now) {
+  seed(id, due = clock.now) {
     return this.env.STUDY_DB.prepare(
       "INSERT INTO cards (id, source, prompt, answer, due, repository, slug) VALUES (?1, 'test.md', ?2, 'Paris', ?3, 'test', ?1)",
     ).bind(id, `Question ${id}?`, due).run();
-  }
-
-  /** Repeating and abandoning a question must never count as practice. */
-  async checkQuestions() {
-    const socket = await this.startSession();
-    await this.seed("future", now + 60_000);
-    assert.match((await this.study(channel, "empty")).content, /No cards are due/);
-
-    const due = now;
-    await this.seed("one");
-    const first = await this.study(channel, "first");
-    assert.match(first.content, /Question one/);
-    assert.equal(this.canDeliverSession(first.sessionId), true);
-    await this.seed("older", now - 1);
-    assert.deepEqual(await this.study(channel, "again"), first);
-    await this.sleepGateway("abandon");
-    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards WHERE id = 'one'").first(),
-      { due, fsrs: null });
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-
-    // A cold /study must not invite an answer before the socket is ready.
-    const cold = await this.study(channel, "new");
-    assert.equal(this.canDeliverSession(first.sessionId), false);
-    assert.equal(this.canDeliverSession(cold.sessionId), true);
-    assert.match(cold.content, /Question older/);
-    assert.match(cold.content, /Wait for \/status.*connected/);
-    const fresh = await this.startSession();
-    assert.doesNotMatch((await this.study(channel, "ready")).content, /Wait for/);
-    socket.message("study", "stale");
-    fresh.message("study", "Lyon");
-    fresh.message("study", "ordinary chat");
-    await Promise.all(this.turns);
-    assert.ok(this.prompts.includes("ordinary chat"));
-    assert.ok(this.prompts.some(text => text.includes('"reference":"Paris"')));
-    assert.equal(buttons.length, 1);
-    assert.deepEqual(buttons[0].map(({ label }) => label), ["Again", "Hard", "Good", "Easy"]);
-    assert.ok(posts.some(([, content]) => content.includes("Lyon") && content.includes("Paris")));
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-    await this.sleepGateway("cleanup");
-  }
-
-  /** Exercise authored hints and cloze feedback on a live lease without rating. */
-  async checkAuthored() {
-    const socket = await this.startSession();
-    const { send, responses, requests } = this.practiceProvider(socket);
-    const db = this.env.STUDY_DB;
-    await this.seed("hints");
-    await db.prepare(`UPDATE cards SET hints = '["first clue","second clue"]'`).run();
-    const first = await this.study(channel, "first");
-    assert.match(first.content, /hint/);
-    const deliver = globalThis.fetch;
-    globalThis.fetch = async () => new Response(null, { status: 503 });
-    socket.message("study", "hint");
-    await Promise.all(this.turns);
-    globalThis.fetch = deliver;
-    assert.equal(await send("hint"), "first clue");
-    assert.deepEqual(await this.study(channel, "repeat"), first);
-    assert.equal(await send("Hint"), "second clue");
-    assert.match(await send("hint"), /No more hints/);
-    assert.equal(requests.length, 0);
-    assert.equal(buttons.length, 0);
-    await db.prepare("UPDATE cards SET suspended = 1, version = version + 1").run();
-    assert.match((await this.study(channel, "stale")).content, /No cards/);
-    const padding = "long text ".repeat(210);
-    await db.prepare(`UPDATE cards SET suspended = 0, kind = 'cloze', hints = '[]', version = 3,
-      prompt = ?, answer = ?`).bind(`${padding}[...] and [...]`, `${padding}one and two`).run();
-    assert.match((await this.study(channel, "cloze")).content, /\[...\] and \[...\]/);
-    responses.push("Both correct.");
-    const parts = [];
-    globalThis.fetch = async (url, request) => {
-      parts.push(JSON.parse(request.body));
-      return deliver(url, request);
-    };
-    await send("one, two");
-    assert.equal(parts.map(part => part.content).join(""), `Both correct.\n${padding}one and two\n\nRate your recall:`);
-    assert.ok(parts.every(part => part.content.length <= 2000));
-    assert.equal(parts[0].components, undefined);
-    assert.equal(parts.at(-1).components[0].components.length, 4);
-    assert.match(JSON.stringify(requests[0]), /one and two/);
-    assert.equal(buttons.length, 1);
-    assert.equal(buttons[0].length, 4);
-    assert.equal(await db.prepare("SELECT * FROM reviews").first(), null);
-    assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 3);
-    await this.sleepGateway("cleanup");
-  }
-
-  /** Check repeated presentations, version changes, rollback and repeated FSRS practice. */
-  async checkRatings() {
-    const socket = await this.startSession();
-    let failures = 0;
-    this.env.OTLP = {
-      /** Reject exports while real answer and rating transactions run. */
-      async ingest() {
-        failures++;
-        throw new Error("private export failure");
-      },
-    };
-    const due = now;
-    await this.seed("one");
-
-    /** Read the card reference delivered to Discord. */
-    const answer = async () => {
-      assert.match((await this.study(channel, "question")).content, /Question one/);
-      socket.message("study", "Paris");
-      await Promise.all(this.turns);
-      assert.match(posts.at(-1)[1], /Exact match/);
-      const [, id, version] = buttons.at(-1)[2].custom_id.split(":");
-      return { id, version: Number(version) };
-    };
-
-    const old = await answer();
-    await Promise.all(this.turns);
-    assert.ok(failures > 0);
-    const edited = await answer();
-    assert.deepEqual(edited, old);
-    await this.env.STUDY_DB.prepare("UPDATE cards SET version = version + 1").run();
-    assert.match(await this.rateReview(edited, "Hard", "changed"), /out of date/);
-    assert.deepEqual((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results, []);
-
-    const card = await answer();
-    // Fail the second statement to verify rollback of the history insert.
-    await this.env.STUDY_DB.prepare("CREATE TRIGGER fail_review BEFORE UPDATE ON cards BEGIN SELECT RAISE(ABORT, 'test rollback'); END").run();
-    await assert.rejects(this.rateReview(card, "Good", "failed"), /test rollback/);
-    await this.env.STUDY_DB.prepare("DROP TRIGGER fail_review").run();
-    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards").first(), { due, fsrs: null });
-
-    const scheduler = fsrs();
-    const expected = scheduler.next(createEmptyCard(new Date(due)), new Date(now), Rating.Good).card;
-    const next = expected.due.getTime();
-    const results = await Promise.all(["first", "race"].map(run => this.rateReview(card, "Good", run)));
-    assert.equal(results.filter(result => result.includes("already rated")).length, 1);
-    const confirmation = results.find(result => result.includes("Rated"));
-    assert.match(confirmation, /Good/);
-    assert.ok(confirmation.includes(`<t:${Math.ceil(next / 1000)}:f>`));
-    assert.match(await this.rateReview(card, "Easy", "duplicate"), /already rated/);
-    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT card_id, version, rating, reviewed_at, next_due FROM reviews").first(),
-      { card_id: card.id, version: card.version, rating: "Good", reviewed_at: now, next_due: next });
-    assert.deepEqual(await this.env.STUDY_DB.prepare("SELECT due, fsrs FROM cards").first(), { due: next, fsrs: JSON.stringify(expected) });
-    assert.match((await this.study(channel, "early")).content, /No cards are due/);
-
-    // A subsequent rating uses saved FSRS state even after the Gateway sleeps.
-    now = next;
-    const second = await answer();
-    await this.sleepGateway("sleep");
-    const repeated = scheduler.next(expected, new Date(now), Rating.Easy).card;
-    assert.match(await this.rateReview(second, "Easy", "second"), /Easy/);
-    assert.match(await this.gatewayStatus(), /asleep/);
-    assert.equal((await this.env.STUDY_DB.prepare("SELECT fsrs FROM cards").first()).fsrs, JSON.stringify(repeated));
-    assert.equal((await this.env.STUDY_DB.prepare("SELECT * FROM reviews").all()).results.length, 2);
   }
 
   /** A management wake and /chat renew one lease without discarding the pending card. */
@@ -848,20 +336,20 @@ export class StudyAgent extends ProductionAgent {
     await this.seed("one");
     const question = await this.study(channel, "study");
     const first = await this.expiry();
-    now += 60_000;
+    clock.now += 60_000;
     const answer = await this.chat("hello", "chat", channel);
     assert.equal(answer.content, "hello");
     assert.equal(answer.sessionId, question.sessionId);
     assert.equal((await this.expiry()).time, first.time + 60);
 
-    now += 60_000;
+    clock.now += 60_000;
     assert.equal(await this.wakeGateway(channel, "status"), null);
     assert.ok((await this.gatewayStatus()).includes(`<t:${first.time + 120}:R>`));
     assert.equal(sockets.length, 1);
     socket.message(channel, "Paris");
     await Promise.all(this.turns);
     assert.match(posts.at(-1)[1], /Exact match/);
-    assert.equal((await this.expiry()).time, Math.ceil((now + 600_000) / 1000));
+    assert.equal((await this.expiry()).time, Math.ceil((clock.now + 600_000) / 1000));
     await this.sleepGateway("cleanup");
   }
 
@@ -876,14 +364,14 @@ export class StudyAgent extends ProductionAgent {
     await started.promise;
     const old = await this.expiry();
 
-    now += 60_000;
+    clock.now += 60_000;
     assert.equal(await this.wakeGateway(channel, "repeat"), null);
     assert.equal(sockets.length, 1);
     const refreshed = await this.expiry();
     assert.equal(refreshed.payload, old.payload);
     assert.equal(refreshed.time, old.time + 60);
     assert.ok((await this.gatewayStatus()).includes(`<t:${refreshed.time}:R>`));
-    now = old.time * 1000;
+    clock.now = old.time * 1000;
     await this.expireGateway(old.payload);
     assert.equal(socket.readyState, 1);
     await this.sleepGateway("sleep");
@@ -923,19 +411,19 @@ export class StudyAgent extends ProductionAgent {
   async checkExpiry() {
     const socket = await this.startSession();
     const first = await this.expiry();
-    assert.equal(first.time, Math.ceil((now + 600_000) / 1000));
+    assert.equal(first.time, Math.ceil((clock.now + 600_000) / 1000));
 
-    now = first.time * 1000 + 1;
+    clock.now = first.time * 1000 + 1;
     socket.message("study", "still here");
     await this.expireGateway(first.payload);
     await Promise.all(this.turns);
     const refreshed = await this.expiry();
     assert.equal(refreshed.payload, first.payload);
-    assert.equal(refreshed.time, Math.ceil((now + 600_000) / 1000));
+    assert.equal(refreshed.time, Math.ceil((clock.now + 600_000) / 1000));
     assert.match(await this.gatewayStatus(), /DM session: connected/);
     assert.deepEqual(posts, [["https://discord.com/api/v10/channels/study/messages", "still here"]]);
 
-    now = refreshed.time * 1000;
+    clock.now = refreshed.time * 1000;
     await this.expireGateway(refreshed.payload);
     assert.equal(socket.readyState, 3);
     assert.deepEqual(await this.listSchedules(), []);
@@ -945,7 +433,7 @@ export class StudyAgent extends ProductionAgent {
 
     const fresh = await this.startSession();
     assert.notEqual(fresh, socket);
-    now = (await this.expiry()).time * 1000;
+    clock.now = (await this.expiry()).time * 1000;
     await this.expireGateway(first.payload);
     assert.match(await this.gatewayStatus(), /DM session: connected/);
     await this.sleepGateway("cleanup");
@@ -957,12 +445,12 @@ export class StudyAgent extends ProductionAgent {
     const firstChat = await this.chat("before", "chat", channel);
     this.replyDelivered(firstChat.sessionId, "before reconnect");
     const first = await this.expiry();
-    now += 120_000;
+    clock.now += 120_000;
     socket.receive({ op: 7 });
     assert.match(await this.gatewayStatus(), /DM session: reconnecting/);
 
-    const writtenAt = now;
-    now += 1_000;
+    const writtenAt = clock.now;
+    clock.now += 1_000;
     await this.seed("one");
     assert.match((await this.study(channel, "during reconnect")).content, /Question one/);
     const renewed = await this.expiry();

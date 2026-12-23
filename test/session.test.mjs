@@ -9,20 +9,15 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTestHarness, experimental_readRawConfig } from "wrangler";
+import { publicKeyHex, signedHeaders } from "../fixtures/signature.mjs";
+import { localWorker } from "../fixtures/local-worker.mjs";
 import { getStudyAgent } from "../src/study-agent-binding.ts";
 
 /** Start a local-only Worker with fake credentials and no AI binding. */
 async function sessionWorker(t, vars = {}) {
-  const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
-  config.main = "./session-worker.mjs";
-  config.d1_databases[0].migrations_dir = "../migrations";
-  config.vars = { DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token", TAVILY_API_KEY: "fake-search", ...vars };
-  const server = createTestHarness({ root: "./fixtures", workers: [{ config }] });
-  t.after(() => server.close());
-  await server.listen();
-  await server.getWorker().applyD1Migrations("STUDY_DB");
-  return server;
+  return localWorker(t, "./session-worker.mjs", {
+    DISCORD_OWNER_ID: "owner", DISCORD_BOT_TOKEN: "test-token", TAVILY_API_KEY: "fake-search", ...vars,
+  });
 }
 
 /** Resolve the production binding in an isolated fixture Worker. */
@@ -32,21 +27,17 @@ async function sessionAgent(t) {
 }
 
 test("a signed deferred command links its RPC and model failure without exporting credentials", async t => {
-  const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   const owner = "123456789012345678";
   const server = await sessionWorker(t, {
     DISCORD_OWNER_ID: owner,
-    DISCORD_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex"),
+    DISCORD_PUBLIC_KEY: publicKeyHex,
   });
   const body = JSON.stringify({
     type: 2, application_id: owner, context: 1, channel: { id: owner, type: 1 }, user: { id: owner },
     token: "private-webhook", data: { name: "chat", options: [{ name: "prompt", value: "private-prompt" }] },
   });
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const signature = await crypto.subtle.sign("Ed25519", privateKey, new TextEncoder().encode(timestamp + body));
-  const response = await server.fetch("/interactions", { method: "POST", body, headers: {
-    "X-Signature-Timestamp": timestamp, "X-Signature-Ed25519": Buffer.from(signature).toString("hex"),
-  } });
+  const headers = await signedHeaders(body);
+  const response = await server.fetch("/interactions", { method: "POST", body, headers });
   const { ack, edits, spans, rpc } = await response.json();
   assert.equal(ack.type, 5);
   assert.equal(edits, 2);

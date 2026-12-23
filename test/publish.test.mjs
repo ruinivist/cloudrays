@@ -173,13 +173,10 @@ test("one authored card retains identity, history and schedule across the full l
   }
   const original = await commit("first", "One.md", "==one== then ==two==");
   assert.deepEqual(await history(), []);
-  const discord = await getDueCard(db);
-  const other = await getDueCard(db);
-  assert.deepEqual(discord, other);
-  assert.equal(discord.prompt, "[...] then [...]");
-  assert.equal(discord.answer, "one then two");
-  const due = await recordReview(db, other, "Good");
-  assert.equal(await recordReview(db, discord, "Easy"), null);
+  const question = await getDueCard(db);
+  assert.equal(question.prompt, "[...] then [...]");
+  assert.equal(question.answer, "one then two");
+  const due = await recordReview(db, question, "Good");
   assert.equal(await getDueCard(db), null);
   const rated = await read();
   const reviews = await history();

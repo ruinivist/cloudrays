@@ -118,12 +118,18 @@ const first = { question: "Who votes?", answer: "Private peers", source: 1, quot
 const second = { question: "Who wins?", answer: "The leader", source: 1, quote: "leader wins" };
 
 /** Retrieve a passage before emitting the supplied terminal call through the real adapter. */
-function propose(input, previous, finish = "tool_calls", text = "peers vote; leader wins") {
+function propose(input, previous, { finish = "tool_calls", text = "peers vote; leader wins", lookups = 1 } = {}) {
   let step = 0;
   const binding = {
-    /** Use all 31 lookup rounds to exercise the restricted final tool list. */
-    async run() {
-      const final = ++step === 32;
+    /** End rejected proposals with a single text response. */
+    async run(_, request) {
+      if (++step > lookups + 1) {
+        assert.equal(step, lookups + 2);
+        const message = { role: "assistant", content: "No question." };
+        return Response.json({ choices: [{ index: 0, message, finish_reason: "stop" }] });
+      }
+      const final = step > lookups;
+      if (step === 32) assert.deepEqual(request.tools.map(t => t.function.name), ["practice_question"]);
       const message = { role: "assistant", content: null, tool_calls: [{
         id: `call${step}`, type: "function", function: {
           name: final ? "practice_question" : "search_notes", arguments: JSON.stringify(final ? input : { query: "vote" }),
@@ -135,7 +141,7 @@ function propose(input, previous, finish = "tool_calls", text = "peers vote; lea
   const sql = {
     /** Only the last lookup finds evidence for the final question. */
     exec() {
-      return { toArray: () => step < 31 ? [] : [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
+      return { toArray: () => step < lookups ? [] : [{ repo: "a/b", revision: "a".repeat(40), path: "note.md",
         registration: "r", text }] };
     },
   };
@@ -154,13 +160,20 @@ test("practice and Next return one verified question each", async t => {
   assert.doesNotMatch(JSON.stringify(events), /Private peers|Who votes|peers vote/);
 });
 
+test("the restricted final step accepts a verified proposal", async t => {
+  t.mock.method(console, "log", () => {});
+  assert.equal((await propose(first, undefined, { lookups: 31 })).question, first.question);
+});
+
 test("invalid or truncated practice calls cannot activate a question", async t => {
   t.mock.method(console, "log", () => {});
   for (const input of [{ items: [first, second] }, { ...first, source: 2 }, { ...first, quote: "invented" },
     { ...first, answer: " " }, { ...first, answer: "x".repeat(801) }, { ...first, url: "invented" }]) {
-    assert.match(await propose(input), /couldn't verify/);
+    const fallback = await propose(input);
+    assert.match(fallback, /couldn't verify/);
+    assert.doesNotMatch(fallback, /Private peers/);
   }
-  const rejected = await propose(first, undefined, "length");
+  const rejected = await propose(first, undefined, { finish: "length" });
   assert.match(rejected, /couldn't verify.*passage to review/);
   assert.match(rejected, /github\.com\/a\/b\/blob/);
   assert.doesNotMatch(rejected, /sync|Private peers/);
@@ -171,7 +184,7 @@ test("Instrumented KV accepts formatting and small wording differences but keeps
   const text = "- `measure_put_load()` returns the average PUT requests per second over the last five minutes.";
   const item = { question: "What does measure_put_load() return?", source: 1, answer: "Average PUT rate over five minutes." };
   /** Submit the generated quote against the Markdown the model actually read. */
-  const ask = quote => propose({ ...item, quote }, undefined, "tool_calls", text);
+  const ask = quote => propose({ ...item, quote }, undefined, { text });
 
   for (const quote of [
     "measure_put_load() returns the average PUT requests per second over the last five minutes.",

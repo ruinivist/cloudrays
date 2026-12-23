@@ -27,16 +27,16 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { publicKeyHex, signedHeaders } from "../fixtures/signature.mjs";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
 import { getStudyAgent } from "../src/study-agent-binding.ts";
 
 test("the local Worker verifies Discord signatures and the named agent shares SQLite state", async (t) => {
   // Keep the production storage binding without connecting to Workers AI.
   const { ai, otlp, ...config } = experimental_readRawConfig({ config: "./wrangler.jsonc" }).rawConfig;
-  const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
   config.vars = {
     ...config.vars,
-    DISCORD_PUBLIC_KEY: Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex"),
+    DISCORD_PUBLIC_KEY: publicKeyHex,
     DISCORD_OWNER_ID: "123456789012345678",
   };
 
@@ -51,14 +51,7 @@ test("the local Worker verifies Discord signatures and the named agent shares SQ
     assert.equal((await server.fetch(route, { method: "POST" })).status, 404);
   }
   const body = '{"type":1,"test":"café"}';
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const bytes = new TextEncoder().encode(timestamp + body);
-  const signature = await crypto.subtle.sign("Ed25519", privateKey, bytes);
-  const headers = {
-    "X-Signature-Timestamp": timestamp,
-    "X-Signature-Ed25519": Buffer.from(signature).toString("hex"),
-  };
-
+  const headers = await signedHeaders(body);
   const pong = await server.fetch("/interactions", { method: "POST", headers, body });
   assert.equal(pong.status, 200);
   assert.deepEqual(await pong.json(), { type: 1 });

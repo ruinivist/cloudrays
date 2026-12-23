@@ -28,12 +28,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleDiscord, postChannelReply } from "../src/discord.ts";
 
-const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+import { publicKeyHex, signedHeaders } from "../fixtures/signature.mjs";
 const owner = "123456789012345678";
 const app = "234567890123456789";
 const guildId = "345678901234567890";
 const channelId = "456789012345678901";
-const publicKeyHex = Buffer.from(await crypto.subtle.exportKey("raw", publicKey)).toString("hex");
+
 const blocked = {
   DISCORD_PUBLIC_KEY: publicKeyHex,
   DISCORD_OWNER_ID: owner,
@@ -50,17 +50,49 @@ const noBackground = {
 /** Sign a Discord fixture, optionally replacing the body after signing. */
 async function signedRequest(data, options = {}) {
   const body = JSON.stringify(data);
-  const timestamp = String(options.timestamp ?? Math.floor(Date.now() / 1000));
-  const bytes = new TextEncoder().encode(timestamp + body);
-  const signature = await crypto.subtle.sign("Ed25519", privateKey, bytes);
+
   return new Request("https://worker.example/interactions", {
     method: "POST",
-    headers: {
-      "X-Signature-Timestamp": timestamp,
-      "X-Signature-Ed25519": Buffer.from(signature).toString("hex"),
-    },
+    headers: await signedHeaders(body, options.timestamp),
     body: options.body ?? body,
   });
+}
+
+/** Verify private acknowledgement without waiting for an unfinished model turn. */
+async function defer(interaction, env, options) {
+  let background;
+  const response = await handleDiscord(await signedRequest(interaction, options), env, {
+    waitUntil: task => { background = task; },
+  });
+  assert.deepEqual(await response.clone().json(), { type: 5, data: { flags: 64 } });
+  assert.ok(background);
+  return { response, background };
+}
+
+/** Complete ordinary interactions after checking the acknowledgement. */
+async function deliver(interaction, env, options) {
+  const { background } = await defer(interaction, env, options);
+  await background;
+}
+
+/** Reject privately before any agent lookup or deferred work. */
+async function denial(interaction) {
+  const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
+  const { type, data } = await result.json();
+  assert.equal(type, 4);
+  assert.equal(data.flags, 64);
+  assert.deepEqual(data.allowed_mentions, { parse: [] });
+  return data.content;
+}
+
+/** Check the original webhook destination and disabled mentions. */
+function patch(call) {
+  const [url, init] = call.arguments;
+  assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
+  assert.equal(init.method, "PATCH");
+  const body = JSON.parse(init.body);
+  assert.deepEqual(body.allowed_mentions, { parse: [] });
+  return body;
 }
 
 const chat = {
@@ -97,24 +129,11 @@ test("signed requests at the 64 KiB limit pass, but larger requests do not", asy
 });
 
 test("only owner commands with a valid prompt can start a model turn", async () => {
-  const other = await signedRequest({ ...chat, user: { id: app } });
-  const rejected = await handleDiscord(other, blocked, noBackground);
-  assert.deepEqual(await rejected.json(), {
-    type: 4,
-    data: {
-      content: "This command is only available to the owner.",
-      flags: 64,
-      allowed_mentions: { parse: [] },
-    },
-  });
-
-  const otherSleep = await signedRequest({ ...chat, user: { id: app }, data: { name: "sleep" } });
-  const sleepDenied = await handleDiscord(otherSleep, blocked, noBackground);
-  assert.equal((await sleepDenied.json()).data.content, "This command is only available to the owner.");
-
-  const empty = await signedRequest({ ...chat, data: { name: "chat" } });
-  const invalid = await handleDiscord(empty, blocked, noBackground);
-  assert.equal((await invalid.json()).data.content, "Send a prompt of 1 to 1,000 characters.");
+  const other = { ...chat, user: { id: app } };
+  for (const command of [other, { ...other, data: { name: "sleep" } }]) {
+    assert.equal(await denial(command), "This command is only available to the owner.");
+  }
+  assert.equal(await denial({ ...chat, data: { name: "chat" } }), "Send a prompt of 1 to 1,000 characters.");
 });
 
 const start = { ...chat, type: 3, data: { component_type: 2, custom_id: "start_studying" } };
@@ -128,19 +147,14 @@ test("commands and buttons require a signed owner bot DM before any work", async
       { channel: { id: channelId } }, { channel: { id: channelId, type: 3 } },
       { channel: { id: "bad", type: 1 } }, { channel: { id: 123456789012345678, type: 1 } },
     ]) {
-      const request = await signedRequest({ ...action, ...change });
-      const denial = await (await handleDiscord(request, blocked, noBackground)).json();
-      assert.equal(denial.type, 4);
-      assert.equal(denial.data.flags, 64);
+      await denial({ ...action, ...change });
     }
   }
 });
 
 test("only the exact Start studying button can wake study", async () => {
   for (const change of [{ component_type: 3 }, { custom_id: "start_studying:extra" }]) {
-    const request = await signedRequest({ ...start, data: { ...start.data, ...change } });
-    const result = await handleDiscord(request, blocked, noBackground);
-    assert.equal((await result.json()).type, 4);
+    await denial({ ...start, data: { ...start.data, ...change } });
   }
 });
 
@@ -149,7 +163,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   t.mock.method(console, "log", event => events.push(event));
   // Hold the model response until Discord is acknowledged.
   const finished = Promise.withResolvers();
-  let background;
+
   let chatRunId;
   const replyDelivered = t.mock.fn();
 
@@ -182,12 +196,8 @@ test("an owner chat defers and retries a short rate limit on the original reply"
     },
   };
 
-  const result = await handleDiscord(await signedRequest(chat), env, {
-    /** Let the test await the follow-up independently of the acknowledgement. */
-    waitUntil(promise) { background = promise; },
-  });
+  const { background } = await defer(chat, env);
 
-  assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
   assert.equal(typeof chatRunId, "string");
   assert.equal(fetch.mock.callCount(), 0);
 
@@ -203,10 +213,7 @@ test("an owner chat defers and retries a short rate limit on the original reply"
   assert.ok(events.some(event => event.event === "discord.rpc" && event.completed && event.runId === chatRunId));
   assert.doesNotMatch(JSON.stringify(events), /test-token|https:|a question|an answer/);
   assert.equal(fetch.mock.calls[1].arguments[0], fetch.mock.calls[0].arguments[0]);
-  const [url, init] = fetch.mock.calls[0].arguments;
-  assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
-  assert.equal(init.method, "PATCH");
-  assert.deepEqual(JSON.parse(init.body), { content: "an answer", allowed_mentions: { parse: [] } });
+  assert.deepEqual(patch(fetch.mock.calls[0]), { content: "an answer", allowed_mentions: { parse: [] } });
 });
 
 test("sleep and a fresh wake in the same DM cancel rate-limited chat and study replies", async (t) => {
@@ -223,12 +230,7 @@ test("sleep and a fresh wake in the same DM cancel rate-limited chat and study r
 
   for (const interaction of [chat, { ...chat, data: { name: "study" } }, start]) {
     session = "original";
-    let background;
-    await handleDiscord(await signedRequest(interaction), env, {
-      /** Wait through the retry delay. */
-      waitUntil(promise) { background = promise; },
-    });
-    await background;
+    await deliver(interaction, env);
   }
   assert.equal(fetch.mock.callCount(), 3);
   assert.deepEqual(canDeliverSession.mock.calls.map(call => call.result), [true, false, true, false, true, false]);
@@ -236,7 +238,7 @@ test("sleep and a fresh wake in the same DM cancel rate-limited chat and study r
 
 test("status wakes before inspection and sleep only closes, without starting a model turn", async (t) => {
   const commands = [];
-  let background;
+
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
   const env = {
     ...blocked,
@@ -272,13 +274,7 @@ test("status wakes before inspection and sleep only closes, without starting a m
     { ...chat, data: { name: "status" } },
     { ...chat, data: { name: "sleep" } },
   ]) {
-    const request = await signedRequest(interaction);
-    const result = await handleDiscord(request, env, {
-      /** Capture the work that runs after the acknowledgement. */
-      waitUntil(promise) { background = promise; },
-    });
-    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
-    await background;
+    await deliver(interaction, env);
   }
 
   assert.deepEqual(commands, [["study", channelId], ["study", channelId], ["wake", channelId], "status", "sleep"]);
@@ -309,24 +305,16 @@ test("owner repo commands wake chat and edit only the private reply", async (t) 
     const value = "Owner/Study-Notes";
     const options = action === "list" ? undefined : [{ type: 3, name: "repo", value }];
     const data = { name: "repo", options: [{ type: 1, name: action, options }] };
-    let background;
+
     const id = "567890123456789012";
     const timestamp = Math.floor(Date.now() / 1000) - 60;
-    const result = await handleDiscord(await signedRequest({ ...chat, id, data }, { timestamp }), env, {
-      /** Capture the deferred repository operation. */
-      waitUntil(promise) { background = promise; },
-    });
-    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
-    await background;
+    await deliver({ ...chat, id, data }, env, { timestamp });
 
     const args = repo.mock.calls.at(-1).arguments;
     assert.deepEqual(wakeGateway.mock.calls.at(-1).arguments, [channelId, args[2]]);
     assert.equal(typeof args[2], "string");
     assert.deepEqual(args, [action, action === "list" ? "" : value, args[2], id, timestamp * 1000 + 300_000]);
-    const [url, init] = fetch.mock.calls.at(-1).arguments;
-    assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
-    assert.equal(init.method, "PATCH");
-    assert.deepEqual(JSON.parse(init.body), { content: "Repository result", allowed_mentions: { parse: [] } });
+    assert.deepEqual(patch(fetch.mock.calls.at(-1)), { content: "Repository result", allowed_mentions: { parse: [] } });
   }
   assert.equal(repo.mock.callCount(), 4);
   assert.equal(wakeGateway.mock.callCount(), 4);
@@ -350,11 +338,7 @@ test("non-owner and malformed repo commands are denied privately before work", a
         .map((change) => [{ ...add, options: [{ ...arg, ...change }] }]),
     ].map((options) => ({ ...valid, data: { ...data, options } })),
   ]) {
-    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
-    const denial = await result.json();
-    assert.equal(denial.type, 4);
-    assert.equal(denial.data.flags, 64);
-    assert.deepEqual(denial.data.allowed_mentions, { parse: [] });
+    await denial(interaction);
   }
 });
 
@@ -372,23 +356,14 @@ test("all schedule commands wake chat and pass only reminder fields and signed m
 
   for (const sub of [{ type: 1, name: "show" }, set, { type: 1, name: "off", options: [] }]) {
     const data = { name: "schedule", options: [sub] };
-    let background;
-    const result = await handleDiscord(await signedRequest({ ...schedule, data }, { timestamp }), env, {
-      /** Capture the deferred schedule operation. */
-      waitUntil(promise) { background = promise; },
-    });
-    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
-    await background;
+    await deliver({ ...schedule, data }, env, { timestamp });
 
     const args = reminders.mock.calls.at(-1).arguments;
     assert.deepEqual(wakeGateway.mock.calls.at(-1).arguments, [channelId, args[3]]);
     const command = sub === set ? { schedule: "set", time: time.value, timezone: timezone.value } : { schedule: sub.name };
     assert.equal(typeof args[3], "string");
     assert.deepEqual(args, [command, schedule.id, timestamp * 1000 + 300_000, args[3], owner]);
-    const [url, init] = fetch.mock.calls.at(-1).arguments;
-    assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
-    assert.equal(init.method, "PATCH");
-    assert.deepEqual(JSON.parse(init.body), { content: "Reminder result", allowed_mentions: { parse: [] } });
+    assert.deepEqual(patch(fetch.mock.calls.at(-1)), { content: "Reminder result", allowed_mentions: { parse: [] } });
   }
   assert.equal(reminders.mock.callCount(), 3);
   assert.equal(wakeGateway.mock.callCount(), 3);
@@ -407,12 +382,8 @@ test("a wake failure does not block disabling reminders", async (t) => {
       : { wakeGateway: async () => "Chat unavailable.", reminders };
     const stubs = [first, { reminders }];
     const env = { ...blocked, STUDY_AGENT: { getByName: () => stubs.shift() } };
-    let background;
-    await handleDiscord(await signedRequest({ ...schedule, data }), env, {
-      /** Capture the deferred response. */
-      waitUntil(promise) { background = promise; },
-    });
-    await background;
+    await deliver({ ...schedule, data }, env);
+
     assert.equal(stubs.length, broken ? 0 : 1);
     const [, init] = fetch.mock.calls.at(-1).arguments;
     const warning = broken ? "Could not start DM chat. Try again later." : "Chat unavailable.";
@@ -439,11 +410,7 @@ test("non-owner and malformed schedules are denied privately before work", async
       ...invalidArgs.map((options) => [{ ...set, options }]),
     ].map((options) => ({ ...schedule, data: { name: "schedule", options } })),
   ]) {
-    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
-    const denial = await result.json();
-    assert.equal(denial.type, 4);
-    assert.equal(denial.data.flags, 64);
-    assert.deepEqual(denial.data.allowed_mentions, { parse: [] });
+    await denial(interaction);
   }
 });
 
@@ -461,7 +428,7 @@ test("feedback buttons route a signed owner rating to a private deferred reply",
 
   const button = components[0].components[2];
   const data = { component_type: button.type, custom_id: button.custom_id };
-  const request = await signedRequest({ ...chat, type: 3, data });
+
   const rateReview = t.mock.fn(async () => "Good. Due tomorrow.");
   const env = {
     ...blocked,
@@ -470,13 +437,7 @@ test("feedback buttons route a signed owner rating to a private deferred reply",
       getByName() { return { rateReview }; },
     },
   };
-  let background;
-  const response = await handleDiscord(request, env, {
-    /** Capture the deferred rating and edit. */
-    waitUntil(promise) { background = promise; },
-  });
-  assert.deepEqual(await response.json(), { type: 5, data: { flags: 64 } });
-  await background;
+  await deliver({ ...chat, type: 3, data }, env);
 
   assert.equal(rateReview.mock.callCount(), 1);
   const [id, label, runId] = rateReview.mock.calls[0].arguments;
@@ -484,10 +445,7 @@ test("feedback buttons route a signed owner rating to a private deferred reply",
   assert.equal(label, "Good");
   assert.equal(typeof runId, "string");
   assert.equal(fetch.mock.callCount(), 2);
-  const [url, init] = fetch.mock.calls[1].arguments;
-  assert.equal(url, `https://discord.com/api/v10/webhooks/${app}/test-token/messages/@original`);
-  assert.equal(init.method, "PATCH");
-  assert.equal(JSON.parse(init.body).content, "Good. Due tomorrow.");
+  assert.equal(patch(fetch.mock.calls[1]).content, "Good. Due tomorrow.");
 });
 
 test("practice offers only Next and rejects retired controls before agent work", async (t) => {
@@ -499,11 +457,7 @@ test("practice offers only Next and rejects retired controls before agent work",
 
   for (const action of ["remember", "all", "preview", "practice"]) {
     const data = { component_type: 2, custom_id: `practice:${id}:${action}` };
-    const result = await handleDiscord(await signedRequest({ ...chat, type: 3, data }), blocked, noBackground);
-    const denial = await result.json();
-    assert.equal(denial.type, 4);
-    assert.equal(denial.data.flags, 64);
-    assert.doesNotMatch(denial.data.content, /skill|author|sync/i);
+    assert.doesNotMatch(await denial({ ...chat, type: 3, data }), /skill|author|sync/i);
   }
   assert.equal(fetch.mock.callCount(), 1);
 });
@@ -512,8 +466,7 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
   const id = crypto.randomUUID();
   const data = { component_type: 2, custom_id: `practice:${id}:next` };
   const click = { ...chat, type: 3, data };
-  const denied = await handleDiscord(await signedRequest({ ...click, user: { id: app } }), blocked, noBackground);
-  assert.match((await denied.json()).data.content, /only available to the owner/);
+  assert.match(await denial({ ...click, user: { id: app } }), /only available to the owner/);
 
   const nextPractice = t.mock.fn(async () => ({ content: "Next?", sessionId: "open", practiceId: "new" }));
   const replyDelivered = t.mock.fn();
@@ -524,13 +477,8 @@ test("Next is owner-only, scoped to the signed channel and activated after succe
   fetch.mock.mockImplementationOnce(async () => new Response(null, { status: 403 }));
   for (const sent of [false, true]) {
     if (sent) practiceDelivered.mock.mockImplementationOnce(async () => { throw new Error("lost confirmation"); });
-    let background;
-    const result = await handleDiscord(await signedRequest(click), env, {
-      /** Wait for delivery before asserting activation. */
-      waitUntil(promise) { background = promise; },
-    });
-    assert.deepEqual(await result.json(), { type: 5, data: { flags: 64 } });
-    await background;
+    await deliver(click, env);
+
     assert.deepEqual(nextPractice.mock.calls.at(-1).arguments.slice(0, 2), [channelId, id]);
     assert.deepEqual(practiceDelivered.mock.calls.at(-1).arguments, ["new", sent]);
   }
@@ -548,12 +496,8 @@ test("a private practice retry cannot deliver a question replaced by a due revie
     current = false;
     return new Response(null, { status: 429, headers: { "Retry-After": "0.001" } });
   });
-  let background;
-  await handleDiscord(await signedRequest(chat), env, {
-    /** Observe both checks around the retry delay. */
-    waitUntil(promise) { background = promise; },
-  });
-  await background;
+  await deliver(chat, env);
+
   assert.equal(canDeliverPractice.mock.callCount(), 2);
   assert.equal(fetch.mock.callCount(), 1);
   assert.deepEqual(practiceDelivered.mock.calls[0].arguments, ["pending", false]);
@@ -572,13 +516,10 @@ test("non-owner and malformed rating clicks are denied privately without work", 
       null, [data.custom_id], `other:${id}:1:Good`, `review:${id}:1:good`, `${data.custom_id}:extra`,
       `review:${id.toUpperCase()}:1:Good`, `review:${id.replace("-4", "-1")}:1:Good`,
       `review:${id.replace("-9", "-0")}:1:Good`, "review:bad:1:Good",
-      `practice:${id}:1:Good`, `practice:${id}:next:extra`, "practice:bad:next",
+      `practice:${id}:1:next`, `practice:${id}:1:Good`, `practice:${id}:next:extra`, "practice:bad:next",
     ].map((custom_id) => ({ ...click, data: { ...data, custom_id } })),
   ]) {
-    const result = await handleDiscord(await signedRequest(interaction), blocked, noBackground);
-    const denial = await result.json();
-    assert.equal(denial.type, 4);
-    assert.equal(denial.data.flags, 64);
+    await denial(interaction);
   }
 });
 
@@ -616,12 +557,8 @@ test("long scheduled prompts remain private and deliver the last blank intact", 
     canDeliverSession: async () => true, replyDelivered: t.mock.fn(),
   };
   const env = { ...blocked, STUDY_AGENT: { getByName: () => agent } };
-  let background;
-  await handleDiscord(await signedRequest({ ...chat, data: { name: "study" } }), env, {
-    /** Capture the deferred private responses. */
-    waitUntil(promise) { background = promise; },
-  });
-  await background;
+  await deliver({ ...chat, data: { name: "study" } }, env);
+
   const requests = fetch.mock.calls.map(call => call.arguments[1]);
   assert.deepEqual(requests.map(request => request.method), ["PATCH", "POST"]);
   const parts = requests.map(request => JSON.parse(request.body));
