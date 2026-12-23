@@ -16,7 +16,7 @@
     "build": "wrangler deploy --config wrangler.study.jsonc --dry-run && wrangler deploy --config wrangler.hosted.jsonc --dry-run",
     "build:skill": "node scripts/build-skill.mjs",
     "install:skill": "node scripts/install-skill.mjs",
-    "check": "wrangler types --config wrangler.study.jsonc && tsc --noEmit",
+    "check": "wrangler types --config wrangler.study.jsonc && tsc",
     "test": "node --test"
   },
   "dependencies": {

@@ -3,7 +3,7 @@
  *
  *   wrangler.study.jsonc -- wrangler types --> worker-configuration.d.ts --+
  *                                                                  |
- *   src/*.ts ------------------------------------------------------+--> tsc --noEmit
+ *   src/*.ts ------------------------------------------------------+--> tsc
  *
  * Wrangler generates both the configured binding types and the Worker
  * runtime globals. TypeScript checks the source against those declarations;
@@ -20,6 +20,7 @@
     "target": "ES2024",
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "noEmit": true,
     "allowImportingTsExtensions": true,
     "lib": ["ES2024"],
     "types": [],
