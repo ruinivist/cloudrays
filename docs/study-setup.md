@@ -36,8 +36,8 @@ automatically. Both review modes write to the same live D1 schedule.
 
 ### Daily reminder email
 
-In `wrangler.hosted.jsonc`, set `triggers.crons` to `["30 13 * * *"]` for
-13:30 GMT daily or `[]` to disable reminders. Redeploy after editing.
+In `wrangler.hosted.jsonc`, set `triggers.crons` to `["30 13,19 * * *"]` for
+13:30 and 19:30 GMT daily or `[]` to disable reminders. Redeploy after editing.
 For a new installation, enable Cloudflare Email Sending on your sending
 domain, set `REMINDER_FROM` to an address there and verify the existing
 `OWNER_EMAIL` as a destination. Keep the recipient out of source control.

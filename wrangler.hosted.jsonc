@@ -10,8 +10,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  // Daily owner email at 13:30 GMT. Set crons to [] to turn it off.
-  "triggers": { "crons": ["30 13 * * *"] },
+  // Daily owner email at 13:30 and 19:30 GMT. Set crons to [] to turn it off.
+  "triggers": { "crons": ["30 13,19 * * *"] },
   "vars": { "REMINDER_FROM": "study@reminders.ruiny.de" },
   "send_email": [{ "name": "EMAIL" }],
 

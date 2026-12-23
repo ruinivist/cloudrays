@@ -67,7 +67,7 @@ test("only signed owner requests reach assets and the shared schedule", async t 
   assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 2);
 });
 
-test("daily email counts active due cards and skips empty queues", async t => {
+test("each scheduled email counts active due cards and skips empty queues", async t => {
   const db = await studyDatabase(t);
   const sent = [];
   const bindings = { ...env, STUDY_DB: db, REMINDER_FROM: "study@example.com",
@@ -91,7 +91,7 @@ test("daily email counts active due cards and skips empty queues", async t => {
   assert.ok(sent[0].text.includes(origin));
   assert.doesNotMatch(JSON.stringify(sent), /private|answer/);
 
-  await check(time + day);
+  await check(Date.parse("2026-12-23T19:30:00Z"));
   assert.equal(sent[1].subject, "Cloudrays — 2 cards due for review");
   assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 0);
 });
