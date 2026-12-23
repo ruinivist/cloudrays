@@ -10,6 +10,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { webTools } from "../src/tools/web.ts";
 import { generateStudyReply } from "../src/model.ts";
 
 const article = "https://docs.cloudflare.com/workers/?q=opaque";
@@ -145,12 +146,21 @@ for (const [status, guidance] of [[432, /free search limit/], [433, /free search
 
 for (const pageFirst of [true, false]) {
   test(`quota exhaustion takes priority when the page fails ${pageFirst ? "first" : "last"}`, async t => {
-    const exhausted = new Response(null, { status: 432 });
-    const { reply, requests } = turn(t, [pageFirst ? [read, search] : [search, read]],
-      pageFirst ? [exhausted] : [exhausted, new Response("   ")],
-      pageFirst ? "Search for Workers" : `Search and compare with ${article}`);
-    assert.match(await reply, /free search limit/);
-    assert.equal(requests.length, pageFirst ? 1 : 2);
+    const tavily = "https://api.tavily.com/search";
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async url => {
+      requests.push(String(url));
+      return new Response(null, { status: String(url) === tavily ? 432 : 500 });
+    });
+    const web = webTools(`Search Workers limits and compare ${article}`, "fake-key",
+      { exec: () => ({ rowsWritten: 1 }) }, new AbortController().signal, assert.fail, () => true, true);
+
+    for (const [name, input] of pageFirst ? [read, search] : [search, read]) {
+      const error = await web.tools[name].execute(input);
+      assert.match(error, name === "fetch_url" ? /couldn't read/ : /free search limit/);
+      assert.match(web.failure, pageFirst && requests.length === 1 ? /couldn't read/ : /free search limit/);
+    }
+    assert.deepEqual(requests, pageFirst ? [article, tavily] : [tavily, article]);
   });
 }
 

@@ -257,6 +257,7 @@ export class StudyAgent extends ProductionAgent {
     await gate.started.promise;
     assert.match(await this.repo("sync", repo, "busy"), /already running/);
     assert.match(await this.repo("remove", repo, "remove"), /Removed/);
+    assert.equal(heldSignal.aborted, true);
     assert.deepEqual(this.matches("obsolete"), []);
 
     revision = "d".repeat(40);
@@ -268,7 +269,6 @@ export class StudyAgent extends ProductionAgent {
     // A slow duplicate reaches the agent after its original receipt aged out.
     this.ctx.storage.sql.exec("DELETE FROM repo_commands WHERE id = 'remove'");
     assert.match(await this.repo("remove", repo, "late", "remove", Date.now() - 1), /expired/);
-    assert.equal(heldSignal.aborted, true);
     assert.deepEqual(this.matches("stale"), []);
     assert.deepEqual(this.matches("current"), [{ repo, path: "new.md", revision }]);
     assert.match(await this.gatewayStatus(), /ddddddd: Indexed 1/);

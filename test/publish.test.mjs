@@ -102,11 +102,25 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
   assert.equal(latest.branch, "draft");
   await reviewChanges(db, target, cwd, latest, () => true);
   assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "second");
-  await reviewChanges(db, target, cwd, latest, assert.fail);
+  const state = async () => Promise.all(["cards", "publications"].map(async table =>
+    (await db.prepare(`SELECT * FROM ${table}`).all()).results));
+  const published = await state();
+  git("commit", "--allow-empty", "-m", "unchanged deck");
+  await reviewChanges(db, target, cwd, snapshot(cwd), assert.fail);
+  assert.deepEqual(await state(), published);
 
   git("checkout", "--detach", original.sha);
   const detached = snapshot(cwd);
   assert.equal(detached.branch, "HEAD");
+  const origin = git("remote", "get-url", "origin").toString().trim();
+  await assert.rejects(reviewChanges(db, target, cwd, detached, () => {
+    git("remote", "set-url", "origin", "https://github.com/Owner/Other.git");
+    return true;
+  }), /Local HEAD or repository changed/);
+  assert.equal(snapshot(cwd).sha, detached.sha);
+  assert.deepEqual(await state(), published);
+  git("remote", "set-url", "origin", origin);
+
   await reviewChanges(db, target, cwd, detached, () => true);
   assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "first");
 });

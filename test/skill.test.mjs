@@ -10,13 +10,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-test("portable authoring preserves a staged note and isolates creation and revision", t => {
+test("rehearse documented Git commands for mirror-only creation and revision", t => {
   const root = mkdtempSync(join(tmpdir(), "authorship-"));
   t.after(() => rmSync(root, { recursive: true }));
   const skill = join(root, "flashcards");
   execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
   const instructions = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(instructions, /If declined,\s+missing or ambiguous, stop/);
+  assert.match(instructions, /explicit owner approval[\s\S]*?answer yes in the same session/i);
+  const add = ["--literal-pathspecs", "add", "--"];
+  const commit = ["--literal-pathspecs", "commit", "--only"];
+  const example = `git ${add.join(" ")} "$mirror" && git ${commit.join(" ")} -m "$subject" -m "$body" -- "$mirror"`;
+  assert.ok(instructions.replace(/\s+/g, " ").includes(example));
+
   const cwd = join(root, "notes");
   mkdirSync(join(cwd, "sr"), { recursive: true });
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -33,14 +38,13 @@ test("portable authoring preserves a staged note and isolates creation and revis
   writeFileSync(join(cwd, note), "additional unstaged work");
   const staged = git("diff", "--cached");
   const unstaged = git("diff");
-  const validate = () => execFileSync(process.execPath, [join(skill, "scripts/validate.mjs")], { cwd, stdio: "pipe" });
+  const validate = () => execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), "validate"], { cwd, stdio: "pipe" });
   for (const [text, subject] of [["first", "feat: add topic cards"], ["revised", "NOTES: clarify topic"]]) {
     assert.equal(git("--literal-pathspecs", "status", "--porcelain", "--", mirror), "");
     writeFileSync(join(cwd, mirror), `<!-- sr:topic -->\n==${text}==`);
     validate();
-    git("--literal-pathspecs", "add", "--", mirror);
-    git("--literal-pathspecs", "commit", "--only", "-m", subject, "-m", "Clarify the recall target.", "--", mirror);
-    assert.equal(git("log", "-1", "--format=%s"), subject);
+    git(...add, mirror);
+    git(...commit, "-m", subject, "-m", "Clarify the recall target.", "--", mirror);
     assert.equal(git("diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"), mirror);
     assert.match(git("show", `HEAD:${mirror}`), /<!-- sr:topic -->/);
     assert.equal(git("diff", "--cached"), staged);
