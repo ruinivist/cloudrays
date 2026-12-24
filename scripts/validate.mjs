@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { validateDeck } from "../src/study/markdown.ts";
+import { parseDeck } from "../src/study/markdown.ts";
 
 /** Resolve the notes root once per local command, including linked worktrees. */
 export function enterNotesRoot() {
@@ -23,7 +23,7 @@ export function decode(bytes) {
 
 /** Reject malformed snapshots before the caller opens a database connection. */
 export function checked(repository, files, paths) {
-  const { cards, errors } = validateDeck(repository, files, paths);
+  const { cards, errors } = parseDeck(repository, files, paths);
   if (errors.length) throw new Error(errors.join("\n"));
   return cards;
 }

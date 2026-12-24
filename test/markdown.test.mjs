@@ -1,7 +1,7 @@
 /*
  * Markdown contract
  *
- *   in-memory notes + mirrors -> validateDeck -> authored fields and diagnostics
+ *   in-memory notes + mirrors -> parseDeck -> authored fields and diagnostics
  *
  * Check complete prompts and answers so literal code or math cannot silently
  * disappear, and keep headings independent of optional notes.
@@ -9,14 +9,14 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateDeck } from "../src/study/markdown.ts";
+import { parseDeck } from "../src/study/markdown.ts";
 
 const path = "Options/Bond #1.md";
 const url = "https://github.com/me/notes/blob/main/Options/Bond%20%231.md";
 
 /** Pair a nested mirror with its unmodified source. */
 function deck(mirror, note = "") {
-  return validateDeck(
+  return parseDeck(
     "me/notes",
     new Map([
       [path, note],
@@ -133,7 +133,7 @@ test("unmatched headings and standalone files need no source validation", () => 
   const linked = deck(text);
   assert.deepEqual(linked.errors, []);
   assert.equal(linked.cards[0].source, url);
-  const standalone = validateDeck("me/notes", new Map([[`sr/${path}`, text]]));
+  const standalone = parseDeck("me/notes", new Map([[`sr/${path}`, text]]));
   assert.deepEqual(standalone, { cards: [{ ...linked.cards[0], source: null }], errors: [] });
 });
 
@@ -142,11 +142,11 @@ test("only root mirrors count and any error withholds the entire deck", () => {
     ["other/sr/note.md", "⟦ordinary⟧"],
     ["a.md", ""],
   ]);
-  assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [] });
+  assert.deepEqual(parseDeck("me/notes", files), { cards: [], errors: [] });
 
   files.set("sr/a.md", "\n<!-- sr:same -->\n⟦secret⟧");
   files.set("sr/b.md", "<!-- sr:same -->\n⟦secret⟧");
-  const result = validateDeck("me/notes", files);
+  const result = parseDeck("me/notes", files);
   assert.deepEqual(result.cards, []);
   assert.deepEqual(result.errors, ["sr/b.md:1: duplicate slug; first declared at sr/a.md:2"]);
 });

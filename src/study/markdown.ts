@@ -1,10 +1,47 @@
 /*
- * Read authored cards without touching the checkout or the database.
+ * Zero-dependency Markdown card parser producing AuthoredCards matching the D1
+ * `cards` table shape, without touching the checkout or the database.
  *
- *   card file -> code-aware lines -> heading / marker blocks -> cards
+ * Why custom parsing instead of markdown-it: the portable `flashcards` skill
+ * copies this file directly into dist/flashcards without bundling markdown-it,
+ * and we need verbatim slices of the original authored Markdown and math rather
+ * than rendered HTML tokens.
  *
- * Scan a same-width copy with code hidden, then slice the original Markdown
- * so literal examples and math survive both masking and hint extraction.
+ *   sr/*.md text
+ *        |
+ *        v
+ *   parseDeck                    splits on headings & <!-- sr:slug -->
+ *        |
+ *        v
+ *   maskCodeLines                returns { raw, visible, heading, line }
+ *        |                       (code replaced with spaces, 1:1 offsets)
+ *        +--- starts with <details> ? ---+
+ *        |                               |
+ *        v                               v
+ *   parseQa                          parseCloze
+ *   (unwrap outer <details>)             |
+ *        +---------------+---------------+
+ *                        |
+ *                        v
+ *        extractHintsAndExplanation
+ *        (strips top-level Hint & Explanation <details> blocks;
+ *         keeps span map so cloze errors report original raw lines)
+ *                        |
+ *                        v
+ *        AuthoredCard[] (or [] if any error is found)
+ *
+ * Main decisions and failure paths:
+ * - `maskCodeLines` creates a scratch `visible` view with fenced code blocks and
+ *   inline backtick spans blanked out so code examples containing `#`, `<details>`,
+ *   or `<!-- sr:... -->` never break card structure; `raw` stays untouched.
+ * - `extractHintsAndExplanation` treats `Hint` (multiple, ordered) and
+ *   `Explanation` (at most one) identically except for their summary label and
+ *   cardinality. Both Q&A and cloze cards reuse it; `⟦...⟧` blanks inside hints
+ *   or explanations stay literal.
+ * - Any card starting with `<details>` routes to `parseQa`, so cloze cards put
+ *   optional `Hint`/`Explanation` blocks after the cloze text.
+ * - Any validation error withholds the whole deck (`cards: []`) so callers
+ *   never preview or publish a partial snapshot.
  */
 
 /** Type for what a markdown card looks like */
@@ -23,7 +60,7 @@ export type AuthoredCard = {
  * Build a code-masked view of each line so card parsing ignores literal syntax
  * inside fenced code blocks and inline backtick spans.
  *
- * Called by `validateDeck` to detect headings, slug markers, `<details>` tags,
+ * Called by `parseDeck` to detect headings, slug markers, `<details>` tags,
  * and unclosed fences while keeping line/offset alignment with `raw`.
  */
 function maskCodeLines(text: string, unclosed: (line: number) => void) {
@@ -226,11 +263,7 @@ function parseCloze(raw: string, visible: string, fail: (offset: number, reason:
 }
 
 /** Parse card files and resolve optional note paths without reading note contents. */
-export function validateDeck(
-  repository: string,
-  files: ReadonlyMap<string, string>,
-  paths = files,
-) {
+export function parseDeck(repository: string, files: ReadonlyMap<string, string>, paths = files) {
   const cards: AuthoredCard[] = [];
   const errors: string[] = [];
   const slugs = new Map<string, string>();
