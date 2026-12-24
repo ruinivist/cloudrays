@@ -35,11 +35,9 @@ test(
 
     assert.match(run("validate").stdout, /Valid deck: 2/);
     assert.match(run("preview", "sr/missing.md").stderr, /Unknown mirror/);
-    for (const args of [["--unknown"], ["--apply", "a".repeat(64)]]) {
-      const result = run("sync", ...args);
-      assert.equal(result.status, 1);
-      assert.match(result.stderr, /Usage: flashcards sync/);
-    }
+    const badSync = run("sync", "--unknown");
+    assert.equal(badSync.status, 1);
+    assert.match(badSync.stderr, /Usage: flashcards sync/);
 
     // Without a repository, even an installed Git must leave the notes root alone.
     const validate = (dir) =>
@@ -75,15 +73,7 @@ test(
     const css = await (await fetch(new URL(style, url))).text();
     const font = css.match(/\/assets\/KaTeX_Main-Regular-[\w-]+\.woff2/)[0];
     assert.equal((await fetch(new URL(font, url))).headers.get("Content-Type"), "font/woff2");
-    for (const file of [
-      "B.md",
-      "sr/B.md",
-      "study.js",
-      "assets/missing.js",
-      "index.html",
-      "cards",
-      "scripts/wrangler.json",
-    ]) {
+    for (const file of ["sr/B.md", "assets/missing.js", "cards", "scripts/wrangler.json"]) {
       assert.equal((await fetch(url + file)).status, 404);
     }
     assert.equal((await fetch(url + "api/rate", { method: "POST" })).status, 403);

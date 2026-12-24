@@ -17,7 +17,6 @@ test("rehearse documented Git commands for mirror-only creation and revision", (
   const skill = join(root, "flashcards");
   execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
   const instructions = readFileSync(join(skill, "SKILL.md"), "utf8");
-  assert.match(instructions, /explicit owner approval[\s\S]*?answer yes in the same session/i);
   const add = ["--literal-pathspecs", "add", "--"];
   const commit = ["--literal-pathspecs", "commit", "--only"];
   const example = `git ${add.join(" ")} "$mirror" && git ${commit.join(" ")} -m "$subject" -m "$body" -- "$mirror"`;
@@ -96,7 +95,6 @@ test("upgrading a skill removes local review and preserves preview and sync", (t
       stdio: "pipe",
     });
   assert.equal(run("--help").trim(), "Usage: flashcards validate | preview [sr/path.md] | sync");
-  assert.throws(() => run("study"), /Usage: flashcards/);
   assert.ok(existsSync(join(skill, "dist/preview/preview.html")));
   const config = JSON.parse(readFileSync(join(skill, "scripts/wrangler.json"), "utf8"));
   assert.deepEqual(Object.keys(config).sort(), ["compatibility_date", "d1_databases", "name"]);

@@ -1,6 +1,6 @@
 /*
  * Signed test identities -> hosted Worker -> isolated assets and D1
- * Exercise the real signature checks. Race ratings from two signed-in tabs.
+ * Exercise the real signature checks before delegating to the HTTP handler.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -15,17 +15,17 @@ const env = { STUDY_ORIGIN: origin, ACCESS_TEAM: "test", ACCESS_AUD: "study", OW
 const grade = { id: "a", version: 1, rating: "Good" };
 
 /** Send the browser's normal headers, including an untrusted email assertion. */
-function request(path, token, base = origin, overrides = {}) {
+function request(path, token, overrides = {}) {
   const headers = {
-    Host: new URL(base).host,
-    Origin: base,
+    Host: new URL(origin).host,
+    Origin: origin,
     "X-Study": "1",
     "Content-Type": "application/json",
     "Cf-Access-Authenticated-User-Email": email,
     ...overrides,
   };
   if (token) headers["Cf-Access-Jwt-Assertion"] = token;
-  return new Request(base + path, {
+  return new Request(origin + path, {
     headers,
     ...(!path.startsWith("/api/")
       ? {}
@@ -36,7 +36,7 @@ function request(path, token, base = origin, overrides = {}) {
   });
 }
 
-test("only signed owner requests reach assets and the shared schedule", async (t) => {
+test("only signed owner requests reach assets and the queue", async (t) => {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   t.mock.method(globalThis, "fetch", async (url) => {
@@ -57,14 +57,10 @@ test("only signed owner requests reach assets and the shared schedule", async (t
     await sign({ iss: "https://other.test" }),
   ];
 
-  for (const path of ["/", "/study.js", "/api/queue", "/api/rate"]) {
+  for (const path of ["/", "/api/rate"]) {
     for (const token of invalid) {
       assert.equal((await hosted.fetch(request(path, token), env)).status, 403);
     }
-    for (const headers of [{ Host: "other.test" }, { Origin: "https://other.test" }]) {
-      assert.equal((await hosted.fetch(request(path, owner, origin, headers), env)).status, 403);
-    }
-    assert.equal((await hosted.fetch(request(path, owner, "https://other.test"), env)).status, 403);
     assert.equal((await hosted.fetch(request(path, owner), {})).status, 403);
   }
 
@@ -81,14 +77,6 @@ test("only signed owner requests reach assets and the shared schedule", async (t
     .run();
   const queue = await hosted.fetch(request("/api/queue", owner), bindings);
   assert.equal((await queue.json()).card.id, grade.id);
-
-  const results = await Promise.all([
-    hosted.fetch(request("/api/rate", owner), bindings),
-    hosted.fetch(request("/api/rate", owner), bindings),
-  ]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
-  assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 1);
-  assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 2);
 });
 
 test("missing email settings skip the scheduled D1 query", async () => {

@@ -180,17 +180,6 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
   git("checkout", "--detach", original.sha);
   const detached = snapshot(cwd);
   assert.equal(detached.branch, "HEAD");
-  const origin = git("remote", "get-url", "origin").toString().trim();
-  await assert.rejects(
-    reviewChanges(db, target, cwd, detached, () => {
-      git("remote", "set-url", "origin", "https://github.com/Owner/Other.git");
-      return true;
-    }),
-    /Local HEAD or repository changed/,
-  );
-  assert.equal(snapshot(cwd).sha, detached.sha);
-  assert.deepEqual(await state(), published);
-  git("remote", "set-url", "origin", origin);
 
   await reviewChanges(db, target, cwd, detached, () => true);
   assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "first");

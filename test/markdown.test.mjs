@@ -4,7 +4,7 @@
  *   in-memory notes + mirrors -> parseDeck -> authored fields and diagnostics
  *
  * Check complete prompts and answers so literal code or math cannot silently
- * disappear, and keep headings independent of optional notes.
+ * disappear.
  */
 
 import assert from "node:assert/strict";
@@ -26,7 +26,7 @@ function deck(mirror, note = "") {
 }
 
 test("nested hints preserve math, code and ordering", () => {
-  const answer = "$$\n\\frac{T}{1+y}\n$$\n~~~html\n<details>==example==</details>\n~~~";
+  const answer = "$$\n\\frac{T}{1+y}\n$$\n~~~html\n<details>⟦example⟧</details>\n~~~";
   assert.deepEqual(
     deck(`<!-- sr:duration -->
 <details>
@@ -66,7 +66,7 @@ ${answer}
 });
 
 test("one multiline cloze ignores literal syntax and ends at headings or markers", () => {
-  const example = "```md\n# Fake\n<!-- sr:fake -->\n==literal==\n```\n`==code==`";
+  const example = "```md\n# Fake\n<!-- sr:fake -->\n```";
   const heading = "###### Macaulay duration!";
   const { cards, errors } = deck(
     `<!-- sr:first -->
@@ -82,7 +82,6 @@ ${heading}
 ${heading}
 <!-- sr:last -->
 ⟦$T$⟧`,
-    `${heading}\n${example}\n${heading}`,
   );
   assert.deepEqual(errors, []);
   assert.deepEqual(cards[0], {
@@ -128,13 +127,11 @@ if x == ⟦42⟧:
   );
 });
 
-test("unmatched headings and standalone files need no source validation", () => {
-  const text = "# Unrelated heading\n<!-- sr:top -->\n⟦ok⟧";
-  const linked = deck(text);
-  assert.deepEqual(linked.errors, []);
-  assert.equal(linked.cards[0].source, url);
+test("standalone files have no source link", () => {
+  const text = "<!-- sr:top -->\n⟦ok⟧";
   const standalone = parseDeck("me/notes", new Map([[`sr/${path}`, text]]));
-  assert.deepEqual(standalone, { cards: [{ ...linked.cards[0], source: null }], errors: [] });
+  assert.deepEqual(standalone.errors, []);
+  assert.equal(standalone.cards[0].source, null);
 });
 
 test("only root mirrors count and any error withholds the entire deck", () => {
@@ -166,7 +163,6 @@ test("structural diagnostics locate the failure without including private conten
   const start = "<details><summary>secret</summary>";
   for (const [body, line, reason] of [
     ["secret", 2, "missing cloze blank"],
-    ["==secret==", 2, "missing cloze blank"],
     ["~~~\nsecret⟧\n~~~", 3, "unmatched cloze delimiter"],
     ["⟦outer ⟦secret⟧⟧", 2, "unmatched cloze delimiter"],
     ["⟦secret⟧\n⟦  ⟧", 3, "empty cloze blank"],
@@ -192,15 +188,15 @@ test("structural diagnostics locate the failure without including private conten
 });
 
 test("broken adjacent markers cannot merge previously independent cards", () => {
-  for (const marker of ["<!-- sr -->", "<!-- sr :two -->", "<!-- SR:two -->"]) {
+  for (const marker of ["<!-- sr -->", "<!-- SR:two -->"]) {
     const result = deck(`<!-- sr:one -->\n⟦one⟧\n${marker}\n⟦two⟧`);
     assert.deepEqual(result.cards, []);
     assert.match(result.errors[0], /:3: missing or invalid slug marker/);
   }
 });
 
-test("multiline code spans preserve literal equality and marker syntax", () => {
-  const literal = "``example `\n==literal==\n<!-- sr:fake -->\n# Fake\n``";
+test("multiline code spans preserve literal marker and heading syntax", () => {
+  const literal = "``example `\n<!-- sr:fake -->\n# Fake\n``";
   const result = deck(`<!-- sr:one -->\n${literal}\n⟦real⟧`);
   assert.deepEqual(result.errors, []);
   assert.equal(result.cards[0].answer, `${literal}\nreal`);

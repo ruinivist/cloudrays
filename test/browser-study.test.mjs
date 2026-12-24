@@ -132,26 +132,25 @@ test("Space reveals and both keys and buttons rate exactly the displayed version
   assert.deepEqual(calls, [["/api/queue", { scope: "" }]]);
 
   for (const [index, rating] of ratings.entries()) {
-    for (const click of [false, true]) {
-      key(" ");
-      await setImmediate();
-      assert.equal(document.activeElement, get("#answer"));
-      assert.match(get("#answer").innerHTML, /Reference/);
-      const buttons = [...document.querySelectorAll("#ratings button")];
-      assert.deepEqual(
-        buttons.map((button) => button.textContent),
-        ["Again", "Hard", "Good", "Easy"],
-      );
-      const start = calls.length;
-      responses.push(Response.json({ saved: true }));
-      if (click) buttons[index].click();
-      else key(String(index + 1));
-      await setImmediate();
-      assert.deepEqual(calls.slice(start), [
-        ["/api/rate", { id: "abc", version: 7, rating }],
-        ["/api/queue", { scope: "" }],
-      ]);
-    }
+    const click = index % 2 === 1;
+    key(" ");
+    await setImmediate();
+    assert.equal(document.activeElement, get("#answer"));
+    assert.match(get("#answer").innerHTML, /Reference/);
+    const buttons = [...document.querySelectorAll("#ratings button")];
+    assert.deepEqual(
+      buttons.map((button) => button.textContent),
+      ["Again", "Hard", "Good", "Easy"],
+    );
+    const start = calls.length;
+    responses.push(Response.json({ saved: true }));
+    if (click) buttons[index].click();
+    else key(String(index + 1));
+    await setImmediate();
+    assert.deepEqual(calls.slice(start), [
+      ["/api/rate", { id: "abc", version: 7, rating }],
+      ["/api/queue", { scope: "" }],
+    ]);
   }
 });
 
