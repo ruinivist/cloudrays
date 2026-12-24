@@ -48,7 +48,7 @@ if (import.meta.main) {
   execFileSync("npm", ["install", "--prefix", skill], { stdio: "inherit" });
 
   console.log('Run directly from your notes folder:\n  "$HOME/.agents/skills/flashcards/scripts/flashcards.mjs" preview');
-  console.log('For sync or study, sign in if needed:\n  "$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login');
+  console.log('For sync, sign in if needed:\n  "$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login');
   try {
     const prefix = execFileSync("npm", ["prefix", "-g"], { encoding: "utf8" }).trim();
     console.log(await offerShortcut(cli, join(prefix, "bin"), process.env.PATH));

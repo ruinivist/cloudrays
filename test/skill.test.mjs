@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -57,25 +57,30 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
   assert.equal(git("rev-parse", "HEAD"), head);
 });
 
-test("study starts bundled Wrangler from outside Git and rejects overrides", t => {
-  const root = mkdtempSync(join(tmpdir(), "study-"));
+test("upgrading a skill removes local review and preserves preview and sync", t => {
+  const root = mkdtempSync(join(tmpdir(), "skill-"));
   t.after(() => rmSync(root, { recursive: true }));
   const skill = join(root, "skill");
-  execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
-  const cli = join(skill, "scripts/flashcards.mjs");
-  const bin = join(skill, "node_modules/wrangler/bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "wrangler.js"), `
-    import assert from "node:assert/strict";
-    import { accessSync } from "node:fs";
-    assert.deepEqual(process.argv.slice(2), ["dev", "--config", "wrangler.study.jsonc", "--ip", "127.0.0.1", "--port", "8787"]);
-    assert.equal(process.env.X_LOCAL_EXPLORER, "false");
-    assert.equal(process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV, "false");
-    for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "src/study-http.ts", "dist/study/index.html", "dist/study/assets"]) accessSync(file);
-  `);
-  const run = (...args) => execFileSync(process.execPath, [cli, "study", ...args], {
-    cwd: root, encoding: "utf8", stdio: "pipe",
-  });
-  assert.match(run(), /live D1 schedule/);
-  assert.throws(() => run("--ip", "0.0.0.0"), /Usage: flashcards/);
+  const build = () => execFileSync(process.execPath, ["scripts/build-skill.mjs", skill]);
+  build();
+
+  // Simulate the previous bundle and upgrade it in place.
+  writeFileSync(join(skill, "wrangler.study.jsonc"), "{}");
+  mkdirSync(join(skill, "dist/study"));
+  writeFileSync(join(skill, "src/local-study.ts"), "");
+  build();
+  for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "src/study-http.ts",
+    "src/study/queue.ts", "src/study/review.ts", "dist/study"]) {
+    assert.equal(existsSync(join(skill, file)), false, file);
+  }
+
+  const run = command => execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), command],
+    { cwd: root, encoding: "utf8", stdio: "pipe" });
+  assert.equal(run("--help").trim(), "Usage: flashcards validate | preview [sr/path.md] | sync");
+  assert.throws(() => run("study"), /Usage: flashcards/);
+  assert.ok(existsSync(join(skill, "dist/preview/preview.html")));
+  const config = JSON.parse(readFileSync(join(skill, "scripts/wrangler.json"), "utf8"));
+  assert.deepEqual(Object.keys(config).sort(), ["compatibility_date", "d1_databases", "name"]);
+  assert.equal(config.d1_databases[0].binding, "STUDY_DB");
+  assert.equal(config.d1_databases[0].remote, true);
 });

@@ -1,7 +1,7 @@
 /*
  * Type checking for the Worker
  *
- *   wrangler.study.jsonc -- wrangler types --> worker-configuration.d.ts --+
+ *   wrangler.jsonc -- wrangler types --> worker-configuration.d.ts --+
  *                                                                  |
  *   src/*.ts ------------------------------------------------------+--> tsc
  *

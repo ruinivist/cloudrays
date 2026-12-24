@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Review published cards locally or on the owner-only website and record each confirmed rating once in D1.
+Review published cards on the owner-only website and record each confirmed rating once in D1.
 
 ## Requirements
 
 ### Requirement: Browser review
-The browser SHALL be the canonical review interface. Local and hosted review SHALL use the same published cards, D1 schedule and review history. The browser SHALL select the earliest active due card in scope, breaking ties by ID, and exclude suspended cards from counts and selection. Viewing and revealing SHALL leave scheduling unchanged.
+The browser SHALL be the canonical review interface. Only the hosted website SHALL accept ratings. The local CLI SHALL support offline validation, draft preview and explicit publication, with no live review command. The browser SHALL select the earliest active due card in scope, breaking ties by ID, and exclude suspended cards from counts and selection. Viewing and revealing SHALL leave scheduling unchanged.
 
 #### Scenario: Review a cloze
 - **WHEN** the owner reveals a card with multiple blanks
@@ -18,8 +18,8 @@ The browser SHALL be the canonical review interface. Local and hosted review SHA
 - **THEN** the browser reports zero due and displays no prompt
 
 #### Scenario: Switch devices
-- **WHEN** the owner rates a card on the website and a local tab submits the same version
-- **THEN** the local tab reports an outdated review and only the hosted rating commits
+- **WHEN** the owner rates a card on the website and another signed-in tab submits the same version
+- **THEN** the second tab reports an outdated review and only the first rating commits
 
 ### Requirement: Confirmed review scheduling
 An authorized rating SHALL atomically advance FSRS, increment the active card's version and record one review only if the submitted version is current. Content, path, source, suspension and restoration changes SHALL invalidate previous versions without advancing FSRS.
@@ -37,10 +37,10 @@ An authorized rating SHALL atomically advance FSRS, increment the active card's 
 - **THEN** neither a review nor a scheduling update is written
 
 ### Requirement: Owner-only website
-The website SHALL serve the UI, static assets and study APIs only at `https://cloudrays.ruinivist.workers.dev` behind Cloudflare Access. Access SHALL allow only the owner's exact email address using a one-time email PIN with a 30-day application session. The site SHALL deny requests without a verified owner identity.
+The website SHALL serve the UI, static assets and study APIs only at the configured production origin behind Cloudflare Access. Access SHALL allow only the owner's exact email address using a one-time email PIN with a 30-day application session. The site SHALL deny requests without a verified owner identity.
 
 #### Scenario: Study away from the local machine
-- **WHEN** the owner signs in on a phone or laptop with the local server stopped
+- **WHEN** the owner signs in on a phone or laptop without running any local software
 - **THEN** the owner can select a scope, reveal answers and rate published cards
 
 #### Scenario: Unauthorized access
@@ -56,7 +56,7 @@ The website SHALL serve the UI, static assets and study APIs only at `https://cl
 - **THEN** the service rejects the request without disclosing study data or recording a rating
 
 ### Requirement: Deployment boundaries
-The deployment SHALL disable version URLs from its first release and SHALL create no branch previews, pull request previews or custom domains. The local service SHALL remain loopback-only. Draft preview and publication SHALL remain local operations.
+The deployment SHALL disable version URLs from its first release and SHALL create no branch previews, pull request previews or custom domains. The offline draft preview SHALL remain loopback-only. Draft preview and publication SHALL remain local operations.
 
 #### Scenario: Deploy a revision
 - **WHEN** the first or any subsequent revision is deployed
@@ -67,7 +67,7 @@ The deployment SHALL disable version URLs from its first release and SHALL creat
 - **THEN** no draft is served and no card content is published
 
 ### Requirement: Scheduled owner email
-The hosted Worker SHALL use a configurable GMT cron schedule, disabled by an empty schedule. Each invocation SHALL read the active due count at the scheduled time without writing to D1.
+The hosted Worker SHALL use a configurable GMT cron schedule. The public template SHALL disable email reminders with an empty schedule. Each invocation SHALL read the active due count at the scheduled time without writing to D1.
 
 #### Scenario: Cards are due
 - **WHEN** at least one active card is due

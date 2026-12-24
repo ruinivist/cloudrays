@@ -8,22 +8,24 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { serve, type StudyEnv } from "./study-http.ts";
 import { countDue } from "./study/queue.ts";
 
-const origin = "https://cloudrays.ruinivist.workers.dev";
 type HostedEnv = StudyEnv & {
   ACCESS_TEAM: string; ACCESS_AUD: string; OWNER_EMAIL: string;
-  REMINDER_FROM: string; EMAIL: SendEmail;
+  STUDY_ORIGIN: string; REMINDER_FROM?: string; EMAIL?: SendEmail;
 };
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
 
 export default {
   /** Send only the due count and the Access-protected review link. */
   async scheduled(event: ScheduledController, env: HostedEnv) {
+    const { STUDY_ORIGIN: origin, EMAIL, REMINDER_FROM } = env;
+    if (!origin || !EMAIL || !REMINDER_FROM) return;
+
     const due = await countDue(env.STUDY_DB, event.scheduledTime);
     if (!due) return;
 
     const summary = `${due} ${due === 1 ? "card" : "cards"} due for review`;
-    await env.EMAIL.send({
-      from: env.REMINDER_FROM,
+    await EMAIL.send({
+      from: REMINDER_FROM,
       to: env.OWNER_EMAIL,
       subject: `Cloudrays — ${summary}`,
       text: `${summary}.\n\nStart reviewing: ${origin}/`,
@@ -46,6 +48,6 @@ export default {
     }).catch(() => null);
     if (verified?.payload.email !== OWNER_EMAIL) return new Response(null, { status: 403 });
 
-    return serve(request, env, origin);
+    return serve(request, env, env.STUDY_ORIGIN);
   },
 };

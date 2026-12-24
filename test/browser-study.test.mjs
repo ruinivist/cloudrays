@@ -19,7 +19,7 @@ const queue = () => Response.json({ tree, card });
 async function tab(t, deck) {
   const page = deck ? "preview/preview" : "study/index";
   const html = new URL(`../dist/${page}.html`, import.meta.url);
-  const { window } = new JSDOM(readFileSync(html), { url: "http://127.0.0.1:8787/" });
+  const { window } = new JSDOM(readFileSync(html), { url: deck ? "http://127.0.0.1/" : "https://study.example.com/" });
   t.after(() => window.close());
   for (const name of ["window", "document", "Node", "Element", "Text", "Comment", "customElements", "HTMLElement", "MutationObserver"]) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);

@@ -116,7 +116,9 @@ export async function sync(args) {
   const deck = snapshot(cwd);
   const configPath = fileURLToPath(new URL("./wrangler.json", import.meta.url));
   const [target] = JSON.parse(readFileSync(configPath, "utf8")).d1_databases;
-  if (target.remote !== true || !target.database_id) throw new Error("Expected a remote study database");
+  if (target.remote !== true || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(target.database_id)) {
+    throw new Error("Configure STUDY_DB in the hosted Wrangler config and rebuild the skill before syncing.");
+  }
   // Keep Wrangler account and runtime caches out of the notes checkout.
   process.chdir(import.meta.dirname);
   const { getPlatformProxy } = await import("wrangler");

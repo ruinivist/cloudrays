@@ -13,6 +13,7 @@
 /worker-configuration.d.ts
 /.dev.vars*
 /.env*
+/wrangler.personal.jsonc
 /dist/
 /browser/vendor/
 /scratch/

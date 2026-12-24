@@ -2,7 +2,7 @@
 #
 #   make test / build -> npm scripts -> tests / dry run
 #
-# Plain make runs tests. The local Worker stays on loopback.
+# Plain make runs tests. Builds never deploy.
 
 .PHONY: test build
 

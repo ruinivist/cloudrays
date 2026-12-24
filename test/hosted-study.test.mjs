@@ -1,18 +1,17 @@
 /*
  * Signed test identities -> hosted Worker -> isolated assets and D1
- * Exercise the real signature checks. Race a local rating against a hosted one.
+ * Exercise the real signature checks. Race ratings from two signed-in tabs.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import hosted from "../src/hosted-study.ts";
-import local from "../src/local-study.ts";
 
-const origin = "https://cloudrays.ruinivist.workers.dev";
+const origin = "https://study.example.workers.dev";
 const issuer = "https://test.cloudflareaccess.com";
 const email = "owner@example.com";
-const env = { ACCESS_TEAM: "test", ACCESS_AUD: "study", OWNER_EMAIL: email };
+const env = { STUDY_ORIGIN: origin, ACCESS_TEAM: "test", ACCESS_AUD: "study", OWNER_EMAIL: email };
 const grade = { id: "a", version: 1, rating: "Good" };
 
 /** Send the browser's normal headers, including an untrusted email assertion. */
@@ -45,6 +44,7 @@ test("only signed owner requests reach assets and the shared schedule", async t 
     for (const headers of [{ Host: "other.test" }, { Origin: "https://other.test" }]) {
       assert.equal((await hosted.fetch(request(path, owner, origin, headers), env)).status, 403);
     }
+    assert.equal((await hosted.fetch(request(path, owner, "https://other.test"), env)).status, 403);
     assert.equal((await hosted.fetch(request(path, owner), {})).status, 403);
   }
 
@@ -60,11 +60,15 @@ test("only signed owner requests reach assets and the shared schedule", async t 
 
   const results = await Promise.all([
     hosted.fetch(request("/api/rate", owner), bindings),
-    local.fetch(request("/api/rate", null, "http://127.0.0.1:8787"), bindings),
+    hosted.fetch(request("/api/rate", owner), bindings),
   ]);
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 1);
   assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 2);
+});
+
+test("a template without reminders never queries D1 on a trigger", async () => {
+  await hosted.scheduled({ scheduledTime: 0 }, env);
 });
 
 test("each scheduled email counts active due cards and skips empty queues", async t => {

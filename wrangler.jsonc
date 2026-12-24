@@ -10,15 +10,14 @@
   "workers_dev": true,
   "preview_urls": false,
   "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  // Daily owner email at 13:30 and 19:30 GMT. Set crons to [] to turn it off.
-  "triggers": { "crons": ["30 13,19 * * *"] },
-  "vars": { "REMINDER_FROM": "study@reminders.ruiny.de" },
-  "send_email": [{ "name": "EMAIL" }],
+  // Set the exact Access-protected origin and D1 ID before deployment.
+  "vars": { "STUDY_ORIGIN": "https://cloudrays.example.invalid" },
+  "triggers": { "crons": [] },
 
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },
   "d1_databases": [{
     "binding": "STUDY_DB",
     "database_name": "cloudrays-review",
-    "database_id": "54e8c14a-3476-40d6-8498-90ac915ef3ba"
+    "database_id": "replace-with-d1-id"
   }]
 }

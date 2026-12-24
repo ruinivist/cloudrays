@@ -8,23 +8,19 @@ The local skill already publishes approved Git snapshots to D1. Maintaining a se
 
 ## One schedule across devices
 
-    Notes checkout       Local tab         Hosted tab
-          |                  |                  |
-    Local skill        Loopback Worker    Access + hosted Worker
-          |                  |                  |
-          |                  +-- study-http.ts -+
-          |                          |
-          +-------- src/study/ ------+
-                        |
-                 cloudrays-review (D1)
+    Notes checkout                      Hosted browser
+          |                                   |
+    Local skill                      Access + hosted Worker
+          |                                   |
+          +-- approved sync --> D1 <--- queue and ratings
 
-The hosted Worker verifies the signed Access assertion before dispatching any request. Both entry points pin their origin and require same-origin JSON requests for the queue and ratings. The website has no sync endpoint. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
+The hosted Worker verifies the signed Access assertion before dispatching any request. It pins the configured origin and requires same-origin JSON requests for the queue and ratings. The website has no sync endpoint. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
 
 | Owner | Responsibilities |
 | --- | --- |
 | Study library | Parse mirrors, resolve sources, compare decks, apply approved changes, select cards, order hints, mask and reveal blanks, run FSRS and execute study SQL. |
 | Local skill | Read note conventions, edit mirrors, run bundled scripts, read local commits, present changes and obtain approval. |
-| Browser and its Workers | Render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker. |
+| Browser and hosted Worker | Render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker. |
 
 Keep client dependencies outside the library. Pass the D1 binding into storage operations. Return structured data, including card ID, version, source, Markdown and review outcomes. The browser renders these results. Keep scheduling policy and SQL in the library.
 

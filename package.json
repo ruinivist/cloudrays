@@ -7,16 +7,14 @@
   },
   "scripts": {
     "build:browser": "node scripts/build-browser.mjs",
-    "prestudy": "npm run build:browser",
     "prebuild": "npm run build:browser",
     "pretest": "npm run build:browser",
-    "prebuild:skill": "npm run build:browser",
-    "preinstall:skill": "npm run build:browser",
-    "study": "node scripts/flashcards.mjs study",
-    "build": "wrangler deploy --config wrangler.study.jsonc --dry-run && wrangler deploy --config wrangler.hosted.jsonc --dry-run",
+    "prebuild:skill": "node scripts/build-browser.mjs --preview-only",
+    "preinstall:skill": "node scripts/build-browser.mjs --preview-only",
+    "build": "wrangler deploy --config wrangler.jsonc --dry-run",
     "build:skill": "node scripts/build-skill.mjs",
     "install:skill": "node scripts/install-skill.mjs",
-    "check": "wrangler types --config wrangler.study.jsonc && tsc",
+    "check": "wrangler types --config wrangler.jsonc && tsc",
     "test": "node --test"
   },
   "dependencies": {

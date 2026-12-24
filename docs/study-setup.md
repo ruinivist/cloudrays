@@ -5,87 +5,70 @@ shows where changes belong.
 
 ## Hosted review
 
-Use **https://cloudrays.ruinivist.workers.dev/** from a phone or desktop.
+Open the production URL configured in `STUDY_ORIGIN` from a phone or desktop.
 Sign in with the owner's email PIN. If a session expires, choose **Reload**
 to sign in again and read the queue. The browser never repeats a rating
-automatically. Both review modes write to the same live D1 schedule.
+automatically. Only the hosted website records ratings.
 
 ### Deploy or update
 
-1. Verify the Wrangler account, subdomain and `cloudrays-review` database ID
-   in both configurations. Never deploy `wrangler.study.jsonc`.
+1. Use Node.js 24.2 or newer. Run `npm ci` and `npx wrangler login` if needed.
+   For a new installation, copy `wrangler.jsonc` to `wrangler.personal.jsonc`
+   once. Keep this gitignored file private and backed up. It is a complete
+   config. Wrangler does not merge it with the template. Set `STUDY_ORIGIN`
+   to the exact HTTPS origin without a trailing slash, for example
+   `https://cloudrays.<subdomain>.workers.dev`. Verify the account, Worker
+   name and D1 ID. For a fresh database run `npx wrangler d1 create cloudrays-review`,
+   set `database_id` in the personal config, and initialize only the empty
+   database with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.personal.jsonc --remote`.
+   For an [existing database](#existing-databases), follow the backup procedure first.
 2. Before enabling the route, set up [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
    for the entire production hostname as a self-hosted application. Select
    only one-time PIN login. Set a 30-day application session and a single
    Allow policy for the exact owner email. Check that a different address
    is denied. Leave other Workers and account-wide session settings alone.
-3. Prepare a private JSON file outside the repository with three string
+3. For first deployment, prepare a private JSON file outside the repository with three string
    values. Use `ACCESS_TEAM` for the team slug before `.cloudflareaccess.com`,
    `ACCESS_AUD` for this application's audience tag and `OWNER_EMAIL` for
    the exact allowed address. The Worker checks the signed token against
    these settings before serving assets or calling D1.
 4. Run `npm ci`, `npm run check`, `make test` and `make build`. The build
-   compiles the Svelte pages with Vite and dry-runs both Workers. After checking
-   Access, run `npx wrangler deploy --config wrangler.hosted.jsonc --secrets-file /path/to/private.json`.
+   compiles the Svelte pages and dry-runs the template. Dry-run your instance with
+   `npx wrangler deploy --config wrangler.personal.jsonc --dry-run`. After checking
+   Access, run `npx wrangler deploy --config wrangler.personal.jsonc --secrets-file /path/to/private.json`.
+   On updates with existing secrets, omit `--secrets-file /path/to/private.json`.
    Keep version URLs disabled and do not connect branch previews or custom domains.
 5. Check signed-out requests to the page, JavaScript and both API routes.
    Expect an Access challenge or denial. Check sign-in, scope and reveal
    without rating a live card. If protection fails, disable the Worker's
    production route immediately. Always disable the route before removing
-   Access. Local review still works.
+   Access. Offline draft preview remains available.
 
 ### Daily reminder email
 
-In `wrangler.hosted.jsonc`, set `triggers.crons` to `["30 13,19 * * *"]` for
+Reminders are disabled in the template. To enable them, add
+`"send_email": [{ "name": "EMAIL" }]` to `wrangler.personal.jsonc` and set `triggers.crons` to `["30 13,19 * * *"]` for
 13:30 and 19:30 GMT daily or `[]` to disable reminders. Redeploy after editing.
 For a new installation, enable Cloudflare Email Sending on your sending
-domain, set `REMINDER_FROM` to an address there and verify the existing
+domain, set `vars.REMINDER_FROM` to an address there and verify the existing
 `OWNER_EMAIL` as a destination. Keep the recipient out of source control.
 
 Each trigger reads the active due count at the scheduled time. If positive,
 the owner receives the count and protected review link. Repeated triggers
 can send duplicate reminders. No delivery history is stored.
 
-#### One-time production setup
-
-On 2026-12-23 we enabled Email Sending for `reminders.ruiny.de` in the
-existing Cloudflare DNS zone for `ruiny.de` and registered the owner as a
-destination. We ran these commands with the zone ID and owner address
-shown here as shell variables to keep their values out of Git.
+For example, with the sending domain, zone ID and owner address set locally, run
 
 ```sh
-npx wrangler email sending enable reminders.ruiny.de --zone-id "$ZONE_ID"
+npx wrangler email sending enable "$SENDING_DOMAIN" --zone-id "$ZONE_ID"
 npx wrangler email routing addresses create "$OWNER_EMAIL"
 ```
-
-Cloudflare added three MX records for bounces and one TXT record each
-for SPF, DKIM and DMARC. We verified all six records. The Worker sends
-from `study@reminders.ruiny.de` through its `EMAIL` binding. The sender
-needs no mailbox. Routine deployments can skip both commands.
 
 To check the sending domain and destination without changing them, run
 `npx wrangler email sending list` and `npx wrangler email routing addresses list`.
 The domain should be enabled and the owner address should show a verification date.
 
-## Review in a local browser
-
-**Ratings change the live D1 schedule.** With the installed skill, run
-`flashcards study` from any directory. For offline drafts use `flashcards preview`.
-
-To run from source, check that `wrangler.study.jsonc`
-targets the intended `cloudrays-review` database. From Cloudrays
-with Node 24.2 or newer and a Cloudflare account with D1 access, run:
-
-```sh
-npm ci
-npx wrangler login
-npm run study
-```
-
-Open **http://127.0.0.1:8787/**, not `localhost`. Wrangler authenticates the
-Worker's remote binding. No notes checkout, browser token or deployment is
-needed. Markdown, math and fonts are served locally. Use a trusted machine:
-local processes can access the service. Stop it with Ctrl+C when done.
+## Review published cards on the website
 
 Start on All cards or select a repository, folder or note. Arrows only expand
 and collapse branches. Recall privately, then click **Show answer** or press
@@ -101,7 +84,10 @@ but the next prompt failed to load.
 ## Install the portable skill
 
 Use Git and Node 24.2 or newer with native TypeScript support. From Cloudrays,
-check the `STUDY_DB` target in `wrangler.study.jsonc`, then run:
+check the `STUDY_DB` target before building. The skill uses
+`wrangler.personal.jsonc` when present and falls back to `wrangler.jsonc`.
+The unconfigured template supports offline validation and preview only.
+After changing the target, reinstall to refresh the bundled sync configuration.
 
 ```sh
 npm ci
@@ -128,9 +114,8 @@ executable path. For example, run this from your notes checkout.
 
 Use `npm run build:skill` for a local build in `dist/flashcards` without installing.
 
-The build copies the instructions, [format](card-format.md), CLI, shared study
-modules and offline browser assets. The generated private npm manifest pins
-Wrangler for sync and study, plus ts-fsrs for scheduling. `scripts/wrangler.json` contains only the remote D1
+The build copies the instructions, [format](card-format.md), CLI, Markdown parser,
+publication code and offline preview assets. Only sync needs Wrangler. `scripts/wrangler.json` contains only the remote D1
 binding, name and compatibility date. No credentials are bundled. Keep the
 skill outside any notes checkout. Rebuild after implementation or target changes.
 
@@ -217,7 +202,7 @@ then remove the repository’s GitHub `blob/main/` prefix and percent-decode
 once to obtain `path`. Keep the fragment-free URL as `source`. Preserve IDs,
 versions, schedules and publication generations. Compare all rows with the
 converted backup and recheck the original for new writes before switching
-both Wrangler bindings. Keep the original database available for rollback.
+the hosted D1 binding and rebuilding the installed skill. Keep the original database available for rollback.
 
 Before applying migrations, verify the target and back up the database.
 
@@ -228,16 +213,16 @@ Before applying migrations, verify the target and back up the database.
    umask 077
    backup=$(mktemp -d)
    counts='SELECT (SELECT count(*) FROM cards), (SELECT count(*) FROM reviews);'
-   npx wrangler d1 execute STUDY_DB --config wrangler.study.jsonc --remote --command "$counts"
-   npx wrangler d1 export STUDY_DB --config wrangler.study.jsonc --remote --output "$backup/before.sql"
+   npx wrangler d1 execute STUDY_DB --config wrangler.personal.jsonc --remote --command "$counts"
+   npx wrangler d1 export STUDY_DB --config wrangler.personal.jsonc --remote --output "$backup/before.sql"
    sqlite3 -bail "$backup/verify.db" < "$backup/before.sql"
    sqlite3 "$backup/verify.db" "PRAGMA integrity_check; $counts"
    ```
 
    Stop unless integrity is `ok` and counts match. Keep the verified export
    in secure durable storage, not only in the temporary directory.
-2. Check pending migrations with `npx wrangler d1 migrations list STUDY_DB --config wrangler.study.jsonc --remote`.
-   Apply the reviewed changes with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.study.jsonc --remote`.
+2. Check pending migrations with `npx wrangler d1 migrations list STUDY_DB --config wrangler.personal.jsonc --remote`.
+   Apply the reviewed changes with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.personal.jsonc --remote`.
    Deploy the updated review app and rebuild installed skills with
    `npm run install:skill`. Check the queue before resuming normal use.
 3. For rollback, pause writes again and export the current database separately

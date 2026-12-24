@@ -2,19 +2,19 @@
 
 ## Purpose
 
-Let the owner review published cards by repository, folder or note in a local browser and self-grade against the D1 schedule.
+Let the owner review published cards by repository, folder or note on the hosted website and self-grade against the D1 schedule.
 
 ## Requirements
 
-### Requirement: Local access to shared study data
-The study service SHALL listen only on loopback, restrict study data and actions to the local application, and keep remote D1 credentials outside the browser.
+### Requirement: Hosted access to study data
+The study service SHALL restrict study data and ratings to the authenticated owner on the configured website, and keep remote D1 credentials outside the browser.
 
-#### Scenario: Start locally
-- **WHEN** the owner opens the local app with authorized D1 access and no notes checkouts
+#### Scenario: Open hosted review
+- **WHEN** the owner opens the protected website without a notes checkout
 - **THEN** the app loads the published deck and schedule from D1 without exposing credentials
 
 #### Scenario: Untrusted request
-- **WHEN** another website attempts to read cards or submit a rating through the local service
+- **WHEN** another website attempts to read cards or submit a rating through the hosted service
 - **THEN** the service rejects the request without disclosing content or changing D1
 
 ### Requirement: Published note hierarchy
@@ -93,7 +93,7 @@ After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 
 - **THEN** the app reports that it could not confirm the save and offers a fresh read without automatically resubmitting the rating
 
 ### Requirement: Consistent card rendering
-Offline preview, local review and hosted review SHALL interpret the same card Markdown consistently, preserving literal prices and code and distinguishing inline from display math.
+Offline preview and hosted review SHALL interpret the same card Markdown consistently, preserving literal prices and code and distinguishing inline from display math.
 
 #### Scenario: Optional recall aids
 - **WHEN** a question includes hints and an explanation

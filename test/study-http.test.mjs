@@ -1,26 +1,26 @@
 /*
- * Browser request -> local Worker -> isolated D1
+ * Browser request -> study HTTP handler -> isolated D1
  * Reject untrusted requests before storage. Race two valid requests, then
  * verify only one review commits.
  */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import worker from "../src/local-study.ts";
+import { serve } from "../src/study-http.ts";
 
-const origin = "http://127.0.0.1:8787";
-const headers = { Host: "127.0.0.1:8787", Origin: origin, "X-Study": "1", "Content-Type": "application/json" };
+const origin = "https://study.example.com";
+const headers = { Host: new URL(origin).host, Origin: origin, "X-Study": "1", "Content-Type": "application/json" };
 const grade = { id: "a", version: 1, rating: "Good" };
 
-/** Exercise the same JSON boundary as the local tab. */
+/** Exercise the same JSON boundary as the hosted tab. */
 function post(db, route, data, overrides = {}) {
   const request = new Request(`${origin}/api/${route}`, {
     method: "POST", headers, body: JSON.stringify(data), ...overrides,
   });
-  return worker.fetch(request, { STUDY_DB: db });
+  return serve(request, { STUDY_DB: db }, origin);
 }
 
-test("only the local application can access the queue and ratings", async () => {
+test("only the configured origin can access the queue and ratings", async () => {
   for (const [name, value] of [["Host", "other.test"], ["Origin", "https://other.test"], ["Origin"], ["X-Study"]]) {
     const changed = { ...headers };
     if (value) changed[name] = value;
