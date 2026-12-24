@@ -11,12 +11,12 @@ import test from "node:test";
 import { parseEnv } from "node:util";
 import { experimental_readRawConfig } from "wrangler";
 
-test("button exposes one public origin and three authentication secrets", () => {
+test("button requests four secrets and keeps the origin out of public variables", () => {
   const config = experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
   const prompts = Object.keys(parseEnv(readFileSync(".dev.vars.example", "utf8")));
-  assert.deepEqual(prompts.sort(), ["ACCESS_AUD", "ACCESS_TEAM", "OWNER_EMAIL"]);
+  assert.deepEqual(prompts.sort(), ["ACCESS_AUD", "ACCESS_TEAM", "OWNER_EMAIL", "STUDY_ORIGIN"]);
   assert.deepEqual(config.secrets.required.sort(), prompts);
-  assert.deepEqual(config.vars, { STUDY_ORIGIN: "https://cloudrays.example.invalid" });
+  assert.equal(config.vars?.STUDY_ORIGIN, undefined);
   assert.deepEqual(config.triggers.crons, []);
   assert.equal(config.send_email, undefined);
   assert.equal(config.preview_urls, false);

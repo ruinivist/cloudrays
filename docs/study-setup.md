@@ -29,16 +29,15 @@ automatically. Only the hosted website records ratings.
    and previews disabled. Verify these settings under Settings → Build
    before pushing any branches.
 
-   | Setting | Value |
+   | Secret | Value |
    | --- | --- |
    | `ACCESS_TEAM` | Team slug only |
    | `ACCESS_AUD` | Audience tag from step 2 |
    | `OWNER_EMAIL` | Exact email allowed in step 2 |
    | `STUDY_ORIGIN` | `https://` plus the hostname from step 2, e.g. `https://cloudrays.my-account.workers.dev` |
 
-   The first three fields are secrets listed in [.dev.vars.example](../.dev.vars.example).
-   Enter their values only in Cloudflare. The public `STUDY_ORIGIN` comes
-   from `wrangler.jsonc`. Replace the placeholder and verify the hostname
+   The button reads all four names from [.dev.vars.example](../.dev.vars.example).
+   Enter values only in Cloudflare. Verify the hostname
    matches step 2 exactly before clicking **Deploy**. Omit any path or
    trailing slash. A mismatch will block access to the app.
 4. **Verify the site.** Open the protected URL in a private window.
@@ -64,9 +63,7 @@ For manual deployment outside Workers Builds, follow these steps.
 1. Use Node.js 24.2 or newer. Run `npm ci` and `npx wrangler login` if needed.
    For a new installation, copy `wrangler.jsonc` to `wrangler.personal.jsonc`
    once. Keep this gitignored file private and backed up. It is a complete
-   config. Wrangler does not merge it with the template. Set `vars.STUDY_ORIGIN`
-   to the exact HTTPS origin without a trailing slash, for example
-   `https://cloudrays.<subdomain>.workers.dev`. Verify the account, Worker
+   config. Wrangler does not merge it with the template. Verify the account, Worker
    name and D1 ID. For a fresh database run `npx wrangler d1 create cloudrays-review`,
    set `database_id` in the personal config, and initialize only the empty
    database with `npx wrangler d1 migrations apply STUDY_DB --config wrangler.personal.jsonc --remote`.
@@ -76,11 +73,12 @@ For manual deployment outside Workers Builds, follow these steps.
    only one-time PIN login. Set a 30-day application session and a single
    Allow policy for the exact owner email. Check that a different address
    is denied. Leave other Workers and account-wide session settings alone.
-3. For first deployment, prepare a private JSON file outside the repository with three string
+3. For first deployment, prepare a private JSON file outside the repository with four string
    values. Use `ACCESS_TEAM` for the team slug before `.cloudflareaccess.com`,
    `ACCESS_AUD` for this application's audience tag and `OWNER_EMAIL` for
-   the exact allowed address. The Worker checks the signed token against
-   these settings before serving assets or calling D1.
+   the exact allowed address. Set `STUDY_ORIGIN` to the protected HTTPS
+   origin without a trailing slash. The Worker verifies both the signed
+   owner identity and the origin before serving assets or calling D1.
 4. Run `npm ci`, `npm run check`, `make test` and `make build`. The build
    compiles the Svelte pages and dry-runs the template. Dry-run your instance with
    `npx wrangler deploy --config wrangler.personal.jsonc --dry-run`. After checking

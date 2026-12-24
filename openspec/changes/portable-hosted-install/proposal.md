@@ -5,7 +5,7 @@ A new owner should be able to host an empty, protected review site without editi
 ## What Changes
 
 - Add the standard Deploy to Cloudflare button after manual Zero Trust and Access setup.
-- Collect three authentication secrets, ask the owner to verify the public production origin against Access and initialize fresh D1 storage.
+- Collect four secrets, ask the owner to verify the production origin against Access and initialize fresh D1 storage.
 - Use an optional sender secret for reminders to the existing owner.
 
 ## Capabilities

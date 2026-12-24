@@ -4,11 +4,11 @@ Cloudflare copies a public repository and provisions its D1 binding. The owner c
 
 ## Goals / Non-Goals
 
-Use three secrets and one public origin and no default email dependencies. Preserve the signed owner check and fixed origin. Exclude automatic Access changes, deck publication and existing database upgrades.
+Use four secrets and keep email optional. Preserve the signed owner check and fixed origin. Exclude automatic Access changes, deck publication and existing database upgrades.
 
 ## Decisions
 
-- Ask the owner to enter STUDY_ORIGIN in the button form and verify it against Access. This avoids an account lookup and keeps the origin independent of request headers.
+- Ask the owner to enter STUDY_ORIGIN as a secret in the button form and verify it against Access. This avoids an account lookup and keeps the origin independent of request headers.
 - Use Wrangler to apply pending migrations by binding before deployment. Keep local checks isolated from remote D1.
 - Use a distinct REMINDER_SENDER secret so operators can stage it before dropping the plaintext variable. Require it in reminder-enabled personal configurations.
 

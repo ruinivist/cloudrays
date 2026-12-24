@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Portable hosted installation
-After manual Zero Trust and owner-only Access setup, the public template SHALL support Deploy to Cloudflare with ACCESS_TEAM, ACCESS_AUD and OWNER_EMAIL as its only secret prompts. The button SHALL expose STUDY_ORIGIN as a public variable for the owner to verify against Access. Deployment SHALL apply pending D1 migrations via Wrangler before uploading the Worker.
+After manual Zero Trust and owner-only Access setup, the public template SHALL support Deploy to Cloudflare with ACCESS_TEAM, ACCESS_AUD, OWNER_EMAIL and STUDY_ORIGIN as its only secret prompts. The owner SHALL verify the origin against Access. Neither Wrangler configuration SHALL store the origin value. Deployment SHALL apply pending D1 migrations via Wrangler before uploading the Worker.
 
 #### Scenario: Fresh installation
 - **WHEN** Cloudflare provisions an empty STUDY_DB for a protected Worker

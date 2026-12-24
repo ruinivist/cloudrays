@@ -9,9 +9,7 @@
   "compatibility_date": "2026-12-16",
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  // Replace the placeholder with the exact HTTPS origin protected by Access.
-  "vars": { "STUDY_ORIGIN": "https://cloudrays.example.invalid" },
+  "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL", "STUDY_ORIGIN"] },
   "triggers": { "crons": [] },
 
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },

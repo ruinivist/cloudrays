@@ -10,7 +10,7 @@ Give the owner one private website using the existing D1 binding. Leave custom d
 
 ## Decisions
 
-- Use Worker name `cloudrays` on the account's existing `ruinivist.workers.dev` subdomain. Set `preview_urls: false` explicitly in a separate hosted configuration and leave branch previews off.
+- Use Worker name `cloudrays` on the account's existing `workers.dev` subdomain. Set `preview_urls: false` explicitly in a separate hosted configuration and leave branch previews off.
 - Keep the local entry point out of deployment. Reuse the same assets, API validation, security headers and study library. Run the hosted Worker before assets. Require the exact HTTPS host and verified Cloudflare Access owner identity before serving assets or calling D1. Deny missing identity or configuration. Never trust a client-supplied email header.
 - Keep same-origin JSON POST and `X-Study` checks on both APIs. If authentication interrupts a save, use a full-page reload for sign-in and fetch fresh state. Never replay the write.
 - Configure the Access application for the entire hostname with one exact email and email PIN login. Keep the address in deployment settings. Limit the 30-day session setting to this application.

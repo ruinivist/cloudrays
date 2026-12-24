@@ -45,7 +45,7 @@
         "description": "The exact email allowed by your Access policy."
       },
       "STUDY_ORIGIN": {
-        "description": "Replace the example with the HTTPS origin from your Access application, e.g. `https://cloudrays.my-account.workers.dev`. Verify the hostname matches exactly. Omit paths and the trailing slash."
+        "description": "Enter the HTTPS origin from your Access application, e.g. `https://cloudrays.my-account.workers.dev`. Verify the hostname matches exactly. Omit paths and the trailing slash."
       },
       "STUDY_DB": {
         "description": "Create a new D1 database for your deck and review history."

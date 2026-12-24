@@ -10,8 +10,8 @@ Review Markdown flashcards in the browser. Git holds the authored cards. Cloudfl
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ruinivist/cloudrays)
 
-Keep the protected Worker name and choose a new D1 database. Enter
-`ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL`. Replace `STUDY_ORIGIN` with
+Keep the protected Worker name and choose a new D1 database. Enter four secrets.
+Use `ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL` for Access. Set `STUDY_ORIGIN` to
 `https://` followed by the exact hostname from Access, without a trailing
 slash. Verify the match before clicking **Deploy**. The first sign-in shows an
 empty deck. [Publish your first cards](docs/study-setup.md#install-the-portable-skill)

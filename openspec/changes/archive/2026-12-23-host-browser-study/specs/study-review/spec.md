@@ -20,7 +20,7 @@ The browser SHALL be the canonical review interface. Local and hosted review SHA
 ## ADDED Requirements
 
 ### Requirement: Owner-only website
-The website SHALL serve the UI, static assets and study APIs only at `https://cloudrays.ruinivist.workers.dev` behind Cloudflare Access. Access SHALL allow only the owner's exact email address using a one-time email PIN with a 30-day application session. The site SHALL deny requests without a verified owner identity.
+The website SHALL serve the UI, static assets and study APIs only at the configured production origin behind Cloudflare Access. Access SHALL allow only the owner's exact email address using a one-time email PIN with a 30-day application session. The site SHALL deny requests without a verified owner identity.
 
 #### Scenario: Study away from the local machine
 - **WHEN** the owner signs in on a phone or laptop with the local server stopped
