@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { handleStudyRequest } from "../src/http.ts";
+import { handleHttpRequest } from "../src/http.ts";
 
 const origin = "https://study.example.com";
 const headers = {
@@ -25,7 +25,7 @@ function post(db, route, data, overrides = {}) {
     body: JSON.stringify(data),
     ...overrides,
   });
-  return handleStudyRequest(request, { STUDY_DB: db }, origin);
+  return handleHttpRequest(request, { STUDY_DB: db }, origin);
 }
 
 test("only the configured origin can access the queue and ratings", async () => {

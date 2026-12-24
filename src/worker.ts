@@ -9,7 +9,7 @@
  * serving an asset.
  */
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { handleStudyRequest, type StudyEnv } from "./http.ts";
+import { handleHttpRequest, type StudyEnv } from "./http.ts";
 import { countDue } from "./core/queue.ts";
 
 type HostedEnv = StudyEnv & {
@@ -66,9 +66,9 @@ export default {
     });
   },
 
-  /** Authenticate via Access JWT before delegating to `handleStudyRequest()`, else return 403. */
+  /** Authenticate via Access JWT before delegating to `handleHttpRequest()`, else return 403. */
   async fetch(request: Request, env: HostedEnv) {
     if (!(await verifyAccessJwt(request, env))) return new Response(null, { status: 403 });
-    return handleStudyRequest(request, env, env.STUDY_ORIGIN);
+    return handleHttpRequest(request, env, env.STUDY_ORIGIN);
   },
 };

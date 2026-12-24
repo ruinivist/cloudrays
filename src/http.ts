@@ -2,15 +2,23 @@
  * HTTP request handler for the review website, called by `src/worker.ts`
  * after Access authentication. Serves static `ASSETS` (`dist/study`) and the two
  * JSON POST endpoints (`/api/queue`, `/api/rate`) with strict origin, CORS, and
- * CSP headers. Only `409` confirms a rejected rating; `503` may occur after D1
- * commits, so the client reloads instead of resubmitting.
+ * CSP headers. Only `409` (Conflict) confirms a rating was not saved; `503`
+ * (Service Unavailable) can happen after D1 already committed, so the client
+ * reloads (`/api/queue`) instead of retrying the rating.
  */
 import { readQueue } from "./core/queue.ts";
 import { ratings, recordReview } from "./core/review.ts";
 
 export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 
-/** Validate a same-origin JSON POST (`X-Study: 1`) and dispatch `/api/queue` or `/api/rate` (`403`/`415`/`400`/`409`/`200`). */
+/**
+ * Handle `/api/*` requests (`/api/queue`, `/api/rate`) with CSRF checks:
+ * - `POST` + exact `Origin`: blocks cross-origin callers using your Access cookie.
+ * - `X-Study: 1`: custom header forces a CORS preflight (which we never allow).
+ * - `Content-Type: application/json`: blocks plain HTML `<form>` submissions.
+ * Statuses: `403` Forbidden, `415` Unsupported Media Type, `400` Bad Request,
+ * `409` Conflict, `200` OK.
+ */
 async function handleApiRequest(request: Request, path: string, db: D1Database, origin: string) {
   const { headers } = request;
   if (
@@ -46,14 +54,19 @@ async function handleApiRequest(request: Request, path: string, db: D1Database, 
   return new Response(null, { status: 400 });
 }
 
-/** Enforce exact `Host`/`Origin`, dispatch `/api/*` or `ASSETS`, strip CORS, set security headers, and return `503` on errors. */
-export async function handleStudyRequest(request: Request, env: StudyEnv, origin: string) {
+/**
+ * Handle all HTTP requests (allowing absent `Origin` for asset `GET`s).
+ * Dispatches `/api/*` to `handleApiRequest` and everything else to `ASSETS`,
+ * attaches security headers (no CORS, `no-store`, `same-origin`, CSP), and
+ * returns `503` (Service Unavailable) on unexpected errors.
+ */
+export async function handleHttpRequest(request: Request, env: StudyEnv, origin: string) {
   const url = new URL(request.url);
-  const from = request.headers.get("Origin");
+  const requestOrigin = request.headers.get("Origin");
   if (
     url.origin !== origin ||
     request.headers.get("Host") !== url.host ||
-    (from !== null && from !== origin)
+    (requestOrigin !== null && requestOrigin !== origin)
   ) {
     return new Response(null, { status: 403 });
   }
