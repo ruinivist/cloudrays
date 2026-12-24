@@ -16,10 +16,28 @@ use the current specs for expected behavior.
 
 ## Flashcards
 
-- Edit [the skill source](skills/flashcards/SKILL.md), not the generated bundle.
-  The [repository entry](.agents/skills/flashcards/SKILL.md) points to it.
-  Run `npm run build:skill` after changing bundled files. The global copy
-  needs a [separate rebuild](docs/study-setup.md).
+Edit the [canonical skill instructions](skills/flashcards/SKILL.md).
+After changing bundled files, run `npm run build:skill` to refresh
+`dist/flashcards`. The global installation is separate.
+
+### Install or update the global skill
+
+From the Cloudrays root, verify the `STUDY_DB` target in `wrangler.jsonc`,
+then run `npm ci` and `npm run install:skill`. This builds the skill into
+`~/.agents/skills/flashcards`. Recommend the optional `flashcards` shortcut
+and ask before creating it. Share the executable path printed by the installer.
+
+For sync, sign in if needed with the skill's bundled Wrangler.
+
+```sh
+"$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login
+```
+
+Run flashcard commands from the notes repository root. See the
+[installation guide](docs/study-setup.md#install-the-portable-skill) for details.
+
+### Author and publish
+
 - In a notes checkout, edit only the corresponding `sr/` mirrors. Preserve
   slugs across edits and moves. Validate the whole deck offline before
   committing. See the [card format](docs/card-format.md).
