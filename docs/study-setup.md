@@ -291,6 +291,4 @@ Before applying migrations, verify the target and back up the database.
    Never overlay the export on a live database. Retain both backups until reconciliation.
 
 `node --test test/publish.test.mjs` exercises local D1 publication
-and review continuity. To probe real Wrangler batch semantics, create a fresh
-`cloudrays-study-test-<digits>` database, run `node /absolute/path/to/scripts/probe-study.mjs <name> <uuid>`
-from outside Cloudrays and delete only that disposable database afterward.
+and review continuity.
