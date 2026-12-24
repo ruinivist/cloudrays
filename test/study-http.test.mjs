@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { handleStudyRequest } from "../src/study-http.ts";
+import { handleStudyRequest } from "../src/http.ts";
 
 const origin = "https://study.example.com";
 const headers = {

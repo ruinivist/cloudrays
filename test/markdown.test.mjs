@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseDeck } from "../src/study/markdown.ts";
+import { parseDeck } from "../src/core/markdown.ts";
 
 const path = "Options/Bond #1.md";
 const url = "https://github.com/me/notes/blob/main/Options/Bond%20%231.md";

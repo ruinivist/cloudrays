@@ -7,10 +7,10 @@ use the current specs for expected behavior.
 ## Where changes belong
 
 - Keep the canonical browser review UI in `browser/` and HTTP handling in
-  `src/study-http.ts`. Keep draft preview loopback-only and offline. Deploy only
-  `src/hosted-study.ts` behind owner-only Cloudflare Access with previews off.
+  `src/http.ts`. Keep draft preview loopback-only and offline. Deploy only
+  `src/worker.ts` behind owner-only Cloudflare Access with previews off.
 - Keep card parsing, publication, selection, FSRS scheduling and study SQL in
-  `src/study/`. Only a current rating may advance the schedule and record a
+  `src/core/`. Only a current rating may advance the schedule and record a
   review. Commit both together. See [study architecture](docs/study-architecture.md)
   and [review requirements](openspec/specs/study-review/spec.md).
 

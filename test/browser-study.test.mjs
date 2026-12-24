@@ -7,7 +7,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { ratings } from "../src/study/review.ts";
+import { ratings } from "../src/core/review.ts";
 
 const note = { scope: "note", label: "Note", due: 1, children: [] };
 const repo = { scope: "repo", label: "Repo", due: 1, children: [note] };

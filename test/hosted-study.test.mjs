@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import hosted from "../src/hosted-study.ts";
+import hosted from "../src/worker.ts";
 
 const origin = "https://study.example.workers.dev";
 const issuer = "https://test.cloudflareaccess.com";

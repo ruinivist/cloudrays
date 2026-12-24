@@ -1,6 +1,6 @@
 /*
  * Reads due counts, the scope navigation tree, and the next due card from D1.
- * Called by `src/study-http.ts` (`/api/queue`) and `src/hosted-study.ts` (cron
+ * Called by `src/http.ts` (`/api/queue`) and `src/worker.ts` (cron
  * reminder email). One `db.batch()` fixes the snapshot at a single cutoff.
  */
 import { computeReviewStats } from "./review.ts";

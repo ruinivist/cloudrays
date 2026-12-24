@@ -10,10 +10,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { reviewChanges, snapshot } from "../scripts/sync.mjs";
 import { checked } from "../scripts/validate.mjs";
-import { applyPublication, planPublication } from "../src/study/publish.ts";
+import { applyPublication, planPublication } from "../src/core/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { readQueue } from "../src/study/queue.ts";
-import { recordReview } from "../src/study/review.ts";
+import { readQueue } from "../src/core/queue.ts";
+import { recordReview } from "../src/core/review.ts";
 
 /** Start with a clean single-card checkout without a reachable remote. */
 function notesRepo(t) {

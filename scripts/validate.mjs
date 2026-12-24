@@ -5,7 +5,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
-import { parseDeck } from "../src/study/markdown.ts";
+import { parseDeck } from "../src/core/markdown.ts";
 
 /** Resolve the notes root once per local command, including linked worktrees. */
 export function enterNotesRoot() {

@@ -25,4 +25,4 @@ flowchart TB
 ## Callers
 
 - **CLI / portable skill (`scripts/validate.mjs`, `scripts/preview.mjs`, `scripts/sync.mjs`)** use `markdown.ts` and `publish.ts`.
-- **Hosted Worker (`src/study-http.ts`, `src/hosted-study.ts`)** uses `queue.ts` and `review.ts`.
+- **Hosted Worker (`src/http.ts`, `src/worker.ts`)** uses `queue.ts` and `review.ts`.

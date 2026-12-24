@@ -1,7 +1,7 @@
 /*
  * Deployed Cloudflare Worker entrypoint (configured as `main` in wrangler.jsonc).
  * Handles authenticated HTTP requests (`fetch`) by verifying the Cloudflare
- * Access JWT for the owner before forwarding to `src/study-http.ts`, and sends
+ * Access JWT for the owner before forwarding to `src/http.ts`, and sends
  * daily due-count reminder emails on the cron trigger (`scheduled`).
  *
  * Static asset routing with `run_worker_first` does not forward `ctx.access`, so
@@ -9,8 +9,8 @@
  * serving an asset.
  */
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { handleStudyRequest, type StudyEnv } from "./study-http.ts";
-import { countDue } from "./study/queue.ts";
+import { handleStudyRequest, type StudyEnv } from "./http.ts";
+import { countDue } from "./core/queue.ts";
 
 type HostedEnv = StudyEnv & {
   ACCESS_TEAM: string;

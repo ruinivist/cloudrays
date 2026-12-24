@@ -39,8 +39,8 @@ for (const file of [
   "scripts/sync.mjs",
   "scripts/flashcards.mjs",
   "scripts/preview.mjs",
-  "src/study/markdown.ts",
-  "src/study/publish.ts",
+  "src/core/markdown.ts",
+  "src/core/publish.ts",
 ]) {
   const dest = join(output, file);
   mkdirSync(dirname(dest), { recursive: true });

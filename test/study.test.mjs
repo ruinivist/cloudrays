@@ -5,8 +5,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { readQueue } from "../src/study/queue.ts";
-import { recordReview } from "../src/study/review.ts";
+import { readQueue } from "../src/core/queue.ts";
+import { recordReview } from "../src/core/review.ts";
 
 test("two tabs agree on due ordering and cannot both rate a version", async (t) => {
   const db = await studyDatabase(t);

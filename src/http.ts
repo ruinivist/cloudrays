@@ -1,12 +1,12 @@
 /*
- * HTTP request handler for the review website, called by `src/hosted-study.ts`
+ * HTTP request handler for the review website, called by `src/worker.ts`
  * after Access authentication. Serves static `ASSETS` (`dist/study`) and the two
  * JSON POST endpoints (`/api/queue`, `/api/rate`) with strict origin, CORS, and
  * CSP headers. Only `409` confirms a rejected rating; `503` may occur after D1
  * commits, so the client reloads instead of resubmitting.
  */
-import { readQueue } from "./study/queue.ts";
-import { ratings, recordReview } from "./study/review.ts";
+import { readQueue } from "./core/queue.ts";
+import { ratings, recordReview } from "./core/review.ts";
 
 export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 

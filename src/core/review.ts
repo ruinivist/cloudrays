@@ -1,6 +1,6 @@
 /*
  * FSRS scheduling and review recording in D1 via `ts-fsrs`.
- * Called by `src/study-http.ts` (`/api/rate`) and `src/study/queue.ts` (read-only stats).
+ * Called by `src/http.ts` (`/api/rate`) and `src/core/queue.ts` (read-only stats).
  *
  *   queue read   -> computeReviewStats(fsrs, cutoff)
  *   card rating  -> recordReview(id, version, rating)

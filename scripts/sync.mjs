@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { applyPublication, planPublication } from "../src/study/publish.ts";
+import { applyPublication, planPublication } from "../src/core/publish.ts";
 import { checked, decode } from "./validate.mjs";
 
 /** Keep Git in the original checkout even after Wrangler changes the working directory. */

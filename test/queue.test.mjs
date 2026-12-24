@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { readQueue } from "../src/study/queue.ts";
+import { readQueue } from "../src/core/queue.ts";
 
 const base = "a/notes/";
 
