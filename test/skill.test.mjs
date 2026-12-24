@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { experimental_readRawConfig } from "wrangler";
 
 test("rehearse documented Git commands for mirror-only creation and revision", t => {
   const root = mkdtempSync(join(tmpdir(), "authorship-"));
@@ -81,6 +82,7 @@ test("upgrading a skill removes local review and preserves preview and sync", t 
   assert.ok(existsSync(join(skill, "dist/preview/preview.html")));
   const config = JSON.parse(readFileSync(join(skill, "scripts/wrangler.json"), "utf8"));
   assert.deepEqual(Object.keys(config).sort(), ["compatibility_date", "d1_databases", "name"]);
-  assert.equal(config.d1_databases[0].binding, "STUDY_DB");
-  assert.equal(config.d1_databases[0].remote, true);
+  const hosted = experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
+  const target = hosted.d1_databases.find(db => db.binding === "STUDY_DB");
+  assert.deepEqual(config.d1_databases, [{ ...target, remote: true }]);
 });

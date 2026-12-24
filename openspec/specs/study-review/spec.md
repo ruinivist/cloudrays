@@ -58,6 +58,10 @@ The website SHALL serve the UI, static assets and study APIs only at the configu
 ### Requirement: Deployment boundaries
 The deployment SHALL disable version URLs from its first release and SHALL create no branch previews, pull request previews or custom domains. The offline draft preview SHALL remain loopback-only. Draft preview and publication SHALL remain local operations.
 
+#### Scenario: Install from a fresh checkout
+- **WHEN** the owner builds the skill or deploys the hosted Worker
+- **THEN** both use the STUDY_DB target in the tracked wrangler.jsonc without storing Worker secret values in Git or automatically applying remote migrations
+
 #### Scenario: Deploy a revision
 - **WHEN** the first or any subsequent revision is deployed
 - **THEN** only the protected production hostname serves hosted review and no preview URL is created
@@ -67,7 +71,7 @@ The deployment SHALL disable version URLs from its first release and SHALL creat
 - **THEN** no draft is served and no card content is published
 
 ### Requirement: Scheduled owner email
-The hosted Worker SHALL use a configurable GMT cron schedule. The public template SHALL disable email reminders with an empty schedule. Each invocation SHALL read the active due count at the scheduled time without writing to D1.
+The hosted Worker SHALL use a configurable GMT cron schedule. The tracked Wrangler configuration SHALL bind EMAIL and require the REMINDER_SENDER secret. Reminders SHALL go to OWNER_EMAIL. Each invocation SHALL read the active due count at the scheduled time without writing to D1.
 
 #### Scenario: Cards are due
 - **WHEN** at least one active card is due

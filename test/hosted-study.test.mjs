@@ -67,7 +67,7 @@ test("only signed owner requests reach assets and the shared schedule", async t 
   assert.equal(await db.prepare("SELECT version FROM cards").first("version"), 2);
 });
 
-test("a template without reminders never queries D1 on a trigger", async () => {
+test("missing email settings skip the scheduled D1 query", async () => {
   await hosted.scheduled({ scheduledTime: 0 }, env);
   await hosted.scheduled({ scheduledTime: 0 }, { ...env, EMAIL: {} });
   await hosted.scheduled({ scheduledTime: 0 }, { ...env, REMINDER_SENDER: email });

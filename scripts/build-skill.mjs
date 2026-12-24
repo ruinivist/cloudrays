@@ -9,8 +9,7 @@ import { experimental_readRawConfig } from "wrangler";
 import pkg from "../package.json" with { type: "json" };
 
 const output = process.argv[2] ?? "dist/flashcards";
-const config = existsSync("wrangler.personal.jsonc") ? "wrangler.personal.jsonc" : "wrangler.jsonc";
-const { compatibility_date, d1_databases } = experimental_readRawConfig({ config }).rawConfig;
+const { compatibility_date, d1_databases } = experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
 const { binding, database_name, database_id } = d1_databases.find(db => db.binding === "STUDY_DB");
 
 // Retire the live review files left by earlier installations.

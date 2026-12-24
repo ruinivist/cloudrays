@@ -12,9 +12,7 @@
 /.wrangler/
 /worker-configuration.d.ts
 /.dev.vars*
-!/.dev.vars.example
 /.env*
-/wrangler.personal.jsonc
 /dist/
 /browser/vendor/
 /scratch/
