@@ -1,11 +1,15 @@
 /*
- * Access -> signed owner assertion -> shared review handler
- * Cron -> active due count -> email to the same owner
- * The static asset router doesn't forward ctx.access. Verify the assertion
- * against the team's rotating keys before serving even the first asset.
+ * Deployed Cloudflare Worker entrypoint (configured as `main` in wrangler.jsonc).
+ * Handles authenticated HTTP requests (`fetch`) by verifying the Cloudflare
+ * Access JWT for the owner before forwarding to `src/study-http.ts`, and sends
+ * daily due-count reminder emails on the cron trigger (`scheduled`).
+ *
+ * Static asset routing with `run_worker_first` does not forward `ctx.access`, so
+ * `fetch` verifies the signed JWT against the team's rotating JWKS before even
+ * serving an asset.
  */
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { serve, type StudyEnv } from "./study-http.ts";
+import { handleStudyRequest, type StudyEnv } from "./study-http.ts";
 import { countDue } from "./study/queue.ts";
 
 type HostedEnv = StudyEnv & {
@@ -16,10 +20,35 @@ type HostedEnv = StudyEnv & {
   REMINDER_SENDER?: string;
   EMAIL?: SendEmail;
 };
-let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
+let accessJwks: ReturnType<typeof createRemoteJWKSet> | undefined;
+
+/**
+ * Defensive check returning true only for a valid Access JWT issued to `OWNER_EMAIL`.
+ * Cloudflare Access already gates requests to the owner; this guards against misconfigured
+ * Access policies or requests reaching the Worker without passing through Access.
+ */
+async function verifyAccessJwt(request: Request, env: HostedEnv) {
+  // 1. Require the Access header and auth config before making any key request.
+  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  const { ACCESS_TEAM, ACCESS_AUD, OWNER_EMAIL } = env;
+  if (!token || !ACCESS_TEAM || !ACCESS_AUD || !OWNER_EMAIL) return false;
+
+  // 2. Verify RS256 signature, issuer, audience, and expiry against Cloudflare's rotating public keys (JWKS).
+  const issuer = `https://${ACCESS_TEAM}.cloudflareaccess.com`;
+  accessJwks ??= createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer));
+  const verified = await jwtVerify(token, accessJwks, {
+    issuer,
+    audience: ACCESS_AUD,
+    algorithms: ["RS256"],
+    requiredClaims: ["exp"],
+  }).catch(() => null);
+
+  // 3. Reject valid tokens issued for any account other than the configured owner.
+  return verified?.payload.email === OWNER_EMAIL;
+}
 
 export default {
-  /** Send only the due count and the Access-protected review link. */
+  /** Run on the `wrangler.jsonc` cron trigger; skip if unconfigured or nothing is due, else email only the count and link. */
   async scheduled(event: ScheduledController, env: HostedEnv) {
     const { STUDY_ORIGIN: origin, EMAIL, REMINDER_SENDER } = env;
     if (!origin || !EMAIL || !REMINDER_SENDER) return;
@@ -37,24 +66,9 @@ export default {
     });
   },
 
-  /** Reject absent configuration, untrusted assertions and other accounts. */
+  /** Authenticate via Access JWT before delegating to `handleStudyRequest()`, else return 403. */
   async fetch(request: Request, env: HostedEnv) {
-    const token = request.headers.get("Cf-Access-Jwt-Assertion");
-    const { ACCESS_TEAM, ACCESS_AUD, OWNER_EMAIL } = env;
-    if (!token || !ACCESS_TEAM || !ACCESS_AUD || !OWNER_EMAIL) {
-      return new Response(null, { status: 403 });
-    }
-
-    const issuer = `https://${ACCESS_TEAM}.cloudflareaccess.com`;
-    keys ??= createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer));
-    const verified = await jwtVerify(token, keys, {
-      issuer,
-      audience: ACCESS_AUD,
-      algorithms: ["RS256"],
-      requiredClaims: ["exp"],
-    }).catch(() => null);
-    if (verified?.payload.email !== OWNER_EMAIL) return new Response(null, { status: 403 });
-
-    return serve(request, env, env.STUDY_ORIGIN);
+    if (!(await verifyAccessJwt(request, env))) return new Response(null, { status: 403 });
+    return handleStudyRequest(request, env, env.STUDY_ORIGIN);
   },
 };

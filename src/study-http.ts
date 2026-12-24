@@ -1,17 +1,17 @@
 /*
- * Browser -> host and origin checks -> assets or shared study library
- *
- * Never grant CORS access. Both API calls need a same-origin JSON POST.
- * Only a version conflict is a confirmed rejection; a storage failure
- * may have happened after commit, so the client must reload, not resubmit.
+ * HTTP request handler for the review website, called by `src/hosted-study.ts`
+ * after Access authentication. Serves static `ASSETS` (`dist/study`) and the two
+ * JSON POST endpoints (`/api/queue`, `/api/rate`) with strict origin, CORS, and
+ * CSP headers. Only `409` confirms a rejected rating; `503` may occur after D1
+ * commits, so the client reloads instead of resubmitting.
  */
 import { readQueue } from "./study/queue.ts";
 import { ratings, recordReview } from "./study/review.ts";
 
 export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 
-/** Reject malformed API input before touching the deck. */
-async function study(request: Request, path: string, db: D1Database, origin: string) {
+/** Validate a same-origin JSON POST (`X-Study: 1`) and dispatch `/api/queue` or `/api/rate` (`403`/`415`/`400`/`409`/`200`). */
+async function handleApiRequest(request: Request, path: string, db: D1Database, origin: string) {
   const { headers } = request;
   if (
     request.method !== "POST" ||
@@ -46,8 +46,8 @@ async function study(request: Request, path: string, db: D1Database, origin: str
   return new Response(null, { status: 400 });
 }
 
-/** Restrict assets and API calls to the entry point's fixed origin. */
-export async function serve(request: Request, env: StudyEnv, origin: string) {
+/** Enforce exact `Host`/`Origin`, dispatch `/api/*` or `ASSETS`, strip CORS, set security headers, and return `503` on errors. */
+export async function handleStudyRequest(request: Request, env: StudyEnv, origin: string) {
   const url = new URL(request.url);
   const from = request.headers.get("Origin");
   if (
@@ -60,7 +60,7 @@ export async function serve(request: Request, env: StudyEnv, origin: string) {
 
   try {
     const result = url.pathname.startsWith("/api/")
-      ? await study(request, url.pathname, env.STUDY_DB, origin)
+      ? await handleApiRequest(request, url.pathname, env.STUDY_DB, origin)
       : await env.ASSETS.fetch(request);
     const response = new Response(result.body, result);
     response.headers.delete("Access-Control-Allow-Origin");
