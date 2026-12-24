@@ -11,7 +11,7 @@ use the current specs for expected behavior.
   `src/worker.ts` behind owner-only Cloudflare Access with previews off.
 - Keep card parsing, publication, selection, FSRS scheduling and study SQL in
   `src/core/`. Only a current rating may advance the schedule and record a
-  review. Commit both together. See [study architecture](docs/study-architecture.md)
+  review. Commit both together. See [architecture](docs/architecture.md)
   and [review requirements](openspec/specs/study-review/spec.md).
 
 ## Flashcards
@@ -34,14 +34,14 @@ For sync, sign in if needed with the skill's bundled Wrangler.
 ```
 
 Run flashcard commands from the notes repository root. See the
-[installation guide](docs/study-setup.md#install-the-portable-skill) for details.
+[README](README.md#author-and-publish) for details.
 
 ### Author and publish
 
 - In a notes checkout, edit only the corresponding `sr/` mirrors. Preserve
   slugs across edits and moves. Validate the whole deck offline before
   committing. See the [card format](docs/card-format.md).
-- Preserve the [publication decision](docs/study-architecture.md#why-sync-uses-local-head).
+- Preserve the [publication decision](docs/architecture.md#why-sync-uses-local-head).
   Edit to draft, commit to save, sync to publish, push to back up. This lets
   one owner publish or restore any saved revision independently of GitHub.
   Refer to the rationale before proposing a remote or automatic workflow.
@@ -53,12 +53,13 @@ Run flashcard commands from the notes repository root. See the
 
 ## Verification
 
-- Use Node.js 24.2 or newer and `npm ci`. For code changes, run `npm run check`,
+- Use Node.js 26 or newer and `npm ci`. For code changes, run `npm run check`,
   `make test` and `make build`. The build is a dry run.
 - Validate active changes with `openspec validate <change-name> --strict`
   and synced specs with `openspec validate --specs --strict`.
-- Keep remote D1 migrations out of local checks. Before a migration, verify the
-  target and follow the [backup and cutover instructions](docs/study-setup.md).
+- Keep remote D1 migrations out of local checks. Before a remote migration,
+  verify the target, pause writes, export and verify a backup (`PRAGMA integrity_check`
+  and row counts), and only ever restore a backup into an empty replacement database.
 
 ## Code preferences
 

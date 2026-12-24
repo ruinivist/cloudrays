@@ -1,39 +1,36 @@
-# Markdown study cards
+# Card format
 
-Write cards anywhere under the root `sr/` directory. Standalone files are fine.
-When working from a note such as `Options/Bond durations.md`, prefer
-`sr/Options/Bond durations.md` and leave the note alone.
-Give each card one repository-wide slug on a
-line immediately above its body. Use letters, digits, underscores and hyphens.
-Keep the slug when moving or correcting the card so its review history follows.
-Keep scheduling data, edit logs and agent commentary out of the mirror.
+Cards are plain Markdown files with a bit of custom syntax that Cloudrays understands.
+
+## Where cards live
+
+Put card files under `sr/` in your notes repository:
+
+- To pair cards with a note like `Options/Bond durations.md`, create `sr/Options/Bond durations.md` and leave the note alone.
+- Standalone files under `sr/` also work.
+- If a matching note exists outside `sr/`, the review UI links to it on GitHub's `main` branch.
+
+Start every card with a unique slug comment:
 
 ```markdown
+<!-- sr:bond-zcb-duration -->
+```
+
+Use letters, digits, `_`, and `-`. Keep the same slug when editing or moving a card so its review history stays attached.
+
+Headings organize cards freely. A card ends at the next heading, slug marker, or end of file.
+
+## Cloze cards
+
+Wrap blanks in `⟦...⟧`. All blanks in a card hide as `[...]` and reveal together.
+
+````markdown
 <!-- sr:bond-zcb-duration -->
 
 A zero-coupon bond maturing in $T$ years has duration ⟦$T$ years⟧.
 
 At annual effective yield $y$, modified duration is ⟦$T/(1+y)$ years⟧.
 
-## Macaulay duration
-
-<!-- sr:bond-zcb-cash-flow -->
-<details>
-<summary>Why is duration equal to maturity for a zero-coupon bond?</summary>
-
-<details><summary>Hint</summary>Count the cash flows.</details>
-<details><summary>Hint</summary>When does the principal arrive?</details>
-
-The only cash flow occurs at maturity, so it carries all the weight.
-</details>
-```
-
-All `⟦...⟧` blanks in a card become `[...]` together and reveal together.
-Use these brackets in prose, math, inline code and fenced code. For example,
-`$\frac{⟦a⟧}{b}$` hides only the numerator. In code, leave indentation outside
-the brackets to keep it visible.
-
-````markdown
 <!-- sr:check-value -->
 
 ```python
@@ -42,60 +39,68 @@ if x == ⟦42⟧:
 ```
 ````
 
-Blanks can span lines but cannot nest. `==` is literal text.
-Blank lines stay inside the card. A new marker, heading or end of file ends it.
-For Q&A, put the question in the outer summary; the remaining body is the
-answer. On either Q&A or cloze cards (after the cloze text), optional `<details>` blocks with summary
-`Hint` appear in order, and an optional single `<details>` block with summary
-`Explanation` holds extra reasoning. Leave blank lines around Markdown inside
-`<details>` so VS Code and GitHub render it natively. Hints are available before
-reveal. Revealing shows the solution first, followed by collapsed hints and then
-the collapsed explanation, when present.
+- Works in prose, math (e.g. `$\frac{⟦a⟧}{b}$`), inline code, and fenced code.
+- In code, leave indentation outside the brackets.
+- Blanks can span lines but cannot nest.
 
-## Optional emphasis
+## Q&A cards
 
-Use Markdown link syntax with three reserved fragments. Review renders
-these as colored text. Use `#target` for the recall target, `#condition`
-for assumptions and `#concept` for key ideas. Inside KaTeX, use
-`\htmlClass{concept}{...}` with one of the same three names, without `#`.
-These are the only allowed classes. Leave colors and theme choices to the UI.
+Wrap the card in `<details>`, with the question in `<summary>` and the answer in the body:
 
 ```markdown
-<!-- sr:bs-d2 -->
+<!-- sr:bond-zcb-cash-flow -->
 <details>
-<summary>Under Black–Scholes [$(q=0)$](#condition), express [$d_2$](#target) as the [standardized distance](#concept) from $\ln K$ to $\mathbb E^{\mathbb Q}[\ln S_T]$ in terms of $S_0,K,r,\sigma,T$.</summary>
+<summary>Why does duration equal maturity for a zero-coupon bond?</summary>
 
-$$
-\htmlClass{target}{d_2} =
-\frac{\overbrace{\ln(S_0/K)+(r-\tfrac12\sigma^2)T}^{\small\textstyle\htmlClass{concept}{\mathbb E^{\mathbb Q}[\ln S_T]-\ln K}}}
-{\underbrace{\sigma\sqrt T}_{\small\textstyle\htmlClass{concept}{\operatorname{SD}^{\mathbb Q}(\ln S_T)}}}
-$$
+The only cash flow occurs at maturity, so it carries all the weight.
 
-<details><summary>Hint</summary>Which term in the terminal log price varies across outcomes?</details>
+</details>
+```
+
+Leave blank lines around inner Markdown inside `<details>` so VS Code and GitHub render it natively.
+
+## Hints and explanation
+
+Both card types support optional `<details>` blocks (on cloze cards, put them after the cloze text):
+
+- `Hint` — any number, shown in order before reveal.
+- `Explanation` — at most one, hidden until reveal.
+
+```markdown
+<!-- sr:bond-zcb-cash-flow -->
+<details>
+<summary>Why does duration equal maturity for a zero-coupon bond?</summary>
+
+The only cash flow occurs at maturity, so it carries all the weight.
+
+<details><summary>Hint</summary>Count the cash flows.</details>
 
 <details>
 <summary>Explanation</summary>
 
-Under the risk-neutral measure, $\ln S_T=\ln S_0+(r-\tfrac12\sigma^2)T+\sigma\sqrt T Z$ with $Z$ standard normal.
-
-The random term averages to zero. Subtracting $\ln K$ from the mean gives the numerator because $\ln S_0-\ln K=\ln(S_0/K)$. Only the random term varies, so the standard deviation is $\sigma\sqrt T$.
+Duration is a weighted average time to cash flows, and 100% of the weight is at $T$.
 
 </details>
 </details>
 ```
 
-## Notes and validation
+After reveal, the UI shows the answer first, then collapsed hints, then the collapsed explanation.
 
-Headings organize cards freely. They need no counterpart in a note.
-If the published commit contains a regular file at the same path outside
-`sr/`, review links to the whole note on GitHub’s `main` branch. The link
-may be unavailable until the note is pushed there.
+## Optional emphasis
 
-Use standard `$...$` and `$$...$$` KaTeX without custom macros. Code protects
-headings, card markers and hint tags from interpretation.
+Highlight key parts using three reserved names:
 
-Validate the whole checkout after editing.
-Errors block the entire deck: check the reported mirror and line for a missing
-or repeated slug, broken tags, empty questions, hints or
-answers, or unpaired or empty blanks. Fix the mirror and validate again.
-Validation checks card structure, not whether KaTeX can render a formula.
+| Name        | Purpose       |
+| ----------- | ------------- |
+| `target`    | Recall target |
+| `condition` | Assumption    |
+| `concept`   | Key idea      |
+
+- In Markdown: `[text](#target)`, `[text](#condition)`, `[text](#concept)`
+- In KaTeX: `\htmlClass{target}{...}`, `\htmlClass{condition}{...}`, `\htmlClass{concept}{...}`
+
+## Math and validation
+
+- Use standard `$...$` and `$$...$$` KaTeX (no custom macros).
+- Code blocks and inline code prevent `#`, `<!-- sr:... -->`, and `<details>` from being treated as card structure.
+- Run `flashcards validate` after editing. Any structural error (missing/duplicate slug, malformed `<details>`, empty field, unmatched `⟦...⟧`) blocks the entire deck. Validation does not check whether KaTeX renders.

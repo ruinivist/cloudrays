@@ -14,7 +14,7 @@ rebase or CI job. The owner can select an older revision and sync again.
 Stable slugs and suspension preserve D1 review history across that rollback.
 
 This deliberately allows an older checkout to supersede newer published
-content after approval. See [why sync uses local HEAD](../../../docs/study-architecture.md#why-sync-uses-local-head)
+content after approval. See [why sync uses local HEAD](../../../docs/architecture.md#why-sync-uses-local-head)
 for the trade-offs and conditions for reconsidering this decision.
 
 ## Requirements
