@@ -63,8 +63,8 @@ Leave blank lines around inner Markdown inside `<details>` so VS Code and GitHub
 
 Both card types support optional `<details>` blocks (on cloze cards, put them after the cloze text):
 
-- `Hint` — any number, shown in order before reveal.
-- `Explanation` — at most one, hidden until reveal.
+- `Hint`: any number, shown in order before reveal.
+- `Explanation`: at most one, hidden until reveal.
 
 ```markdown
 <!-- sr:bond-zcb-cash-flow -->

@@ -1,6 +1,6 @@
 # Migrations
 
-This is Wrangler's default D1 migrations folder (`migrations_dir` defaults to `./migrations`). It is not referenced in code or `wrangler.jsonc`; Wrangler automatically picks up SQL files here and applies them to D1 (both via `wrangler d1 migrations apply STUDY_DB --remote` and `worker.applyD1Migrations("STUDY_DB")` in [fixtures/study-db.mjs](../fixtures/study-db.mjs)).
+This is Wrangler's default D1 migrations folder (`migrations_dir` defaults to `./migrations`). Code and `wrangler.jsonc` do not reference it; Wrangler picks up SQL files here automatically and applies them to D1 (via `wrangler d1 migrations apply STUDY_DB --remote` and `worker.applyD1Migrations("STUDY_DB")` in [fixtures/study-db.mjs](../fixtures/study-db.mjs)).
 
 ## Schema
 
