@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { reviewChanges, snapshot } from "../scripts/sync.mjs";
 import { checked } from "../scripts/validate.mjs";
-import { preview, publish } from "../src/study/publish.ts";
+import { applyPublication, planPublication } from "../src/study/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { readQueue } from "../src/study/queue.ts";
 import { recordReview } from "../src/study/review.ts";
@@ -70,7 +70,7 @@ test("committed note presence changes the link without changing the card or scop
   const scope = "owner/notes/a.md";
   const sync = async () => {
     const { repository, sha, cards } = snapshot(cwd);
-    await publish(db, await preview(db, repository, sha, cards));
+    await applyPublication(db, await planPublication(db, repository, sha, cards));
     return (await readQueue(db, scope)).card;
   };
 
@@ -116,7 +116,7 @@ test("read-only diff distinguishes changes and an explicitly empty deck", async 
       .run();
   }
   const before = await db.prepare("SELECT * FROM cards").all();
-  const plan = await preview(db, "repo", "main", [
+  const plan = await planPublication(db, "repo", "main", [
     card,
     { ...card, slug: "b", prompt: "edited" },
     { ...card, slug: "c" },
@@ -126,10 +126,10 @@ test("read-only diff distinguishes changes and an explicitly empty deck", async 
     plan.changes.map((c) => c.action),
     ["add", "edit", "restore", "suspend"],
   );
-  assert.equal((await preview(db, "repo", "main", [])).changes.length, 3);
+  assert.equal((await planPublication(db, "repo", "main", [])).changes.length, 3);
   assert.deepEqual(
     (
-      await preview(
+      await planPublication(
         db,
         "repo",
         "main",
@@ -198,16 +198,19 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
 
 test("one publisher wins; edits preserve concurrent ratings and failures roll back", async (t) => {
   const db = await studyDatabase(t);
-  const first = await preview(db, "repo", "first", [card]);
-  const attempts = await Promise.allSettled([publish(db, first), publish(db, first)]);
+  const first = await planPublication(db, "repo", "first", [card]);
+  const attempts = await Promise.allSettled([
+    applyPublication(db, first),
+    applyPublication(db, first),
+  ]);
   assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
-  await assert.rejects(publish(db, first), /Stale/);
+  await assert.rejects(applyPublication(db, first), /Stale/);
   const question = (await readQueue(db, "")).card;
-  const edit = await preview(db, "repo", "second", [
+  const edit = await planPublication(db, "repo", "second", [
     { ...card, answer: "changed", explanation: "Reason" },
   ]);
   const due = await recordReview(db, question, "Good");
-  await publish(db, edit);
+  await applyPublication(db, edit);
   const read = () => db.prepare("SELECT * FROM cards WHERE repository = 'repo'").first();
   const updated = await read();
   assert.equal(updated.version, 3);
@@ -215,19 +218,19 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   assert.equal(updated.explanation, "Reason");
   assert.equal(updated.due, due);
   assert.ok(updated.fsrs);
-  await publish(db, await preview(db, "other", "first", [card]));
+  await applyPublication(db, await planPublication(db, "other", "first", [card]));
   await db
     .prepare(
       `CREATE TRIGGER fail BEFORE UPDATE ON publications
     BEGIN SELECT RAISE(ABORT, 'publication failed'); END`,
     )
     .run();
-  const remove = await preview(db, "repo", "third", []);
-  await assert.rejects(publish(db, remove), /publication failed/);
+  const remove = await planPublication(db, "repo", "third", []);
+  await assert.rejects(applyPublication(db, remove), /publication failed/);
   assert.deepEqual(await read(), updated);
-  assert.deepEqual(await preview(db, "repo", "third", []), remove);
+  assert.deepEqual(await planPublication(db, "repo", "third", []), remove);
   await db.prepare("DROP TRIGGER fail").run();
-  await publish(db, remove);
+  await applyPublication(db, remove);
   assert.equal((await read()).suspended, 1);
   assert.equal(
     await db.prepare("SELECT suspended FROM cards WHERE repository='other'").first("suspended"),
@@ -251,8 +254,8 @@ test("one authored card retains identity, history and schedule across the full l
       files.set(path, "# Topic");
       files.set(`sr/${path}`, `# Topic\n<!-- sr:stable -->\n${text}`);
     }
-    const plan = await preview(db, repo, revision, checked(repo, files));
-    await publish(db, plan);
+    const plan = await planPublication(db, repo, revision, checked(repo, files));
+    await applyPublication(db, plan);
     return read();
   }
   const original = await commit("first", "One.md", "⟦one⟧ then ⟦two⟧");

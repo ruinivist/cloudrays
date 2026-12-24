@@ -1,15 +1,20 @@
 /*
- * Immutable Git snapshot + D1 authored fields -> repository-scoped changes.
- * Ratings never enter the comparison. Read generation and cards together so a
- * concurrent publication cannot pair an old deck with a new generation.
+ * Diffs a repository's AuthoredCard[] against D1 and applies the resulting plan
+ * in one batch. Called by `scripts/sync.mjs` (and bundled into `dist/flashcards`).
+ *
+ * Why `publications.generation` exists:
+ * `planPublication` and `applyPublication` are two separate `db.batch()` calls
+ * with human diff review in between, so a database transaction cannot span both.
+ * Another sync can commit between them; checking `generation` on every write
+ * rejects the stale plan instead of silently overwriting newer changes.
  */
 import type { AuthoredCard } from "./markdown.ts";
 
-type Row = Omit<AuthoredCard, "hints"> & { hints: string; suspended: number };
-type Change = { action: "add" | "edit" | "restore" | "suspend"; card: AuthoredCard };
+type ExistingCardRow = Omit<AuthoredCard, "hints"> & { hints: string; suspended: number };
+type PlannedChange = { action: "add" | "edit" | "restore" | "suspend"; card: AuthoredCard };
 
-/** Compare only authored content, in deterministic slug order. */
-export async function preview(
+/** Read D1 in one batch and return slug-sorted add/edit/restore/suspend changes, ignoring scheduling columns. */
+export async function planPublication(
   db: D1Database,
   repository: string,
   sha: string,
@@ -24,8 +29,8 @@ export async function preview(
       .bind(repository),
   ]);
   const prior = publication.results[0] as { sha: string; generation: number } | undefined;
-  const existing = new Map((rows.results as Row[]).map((row) => [row.slug, row]));
-  const changes: Change[] = [];
+  const existing = new Map((rows.results as ExistingCardRow[]).map((row) => [row.slug, row]));
+  const changes: PlannedChange[] = [];
   for (const card of cards) {
     const old = existing.get(card.slug);
     existing.delete(card.slug);
@@ -56,8 +61,11 @@ export async function preview(
   };
 }
 
-/** Guard every statement against the reviewed generation, advancing it last. */
-export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof preview>>) {
+/** Apply the plan atomically, updating in place to keep schedules/reviews and bumping `version`; upsert `publications` last so the generation guard holds. */
+export async function applyPublication(
+  db: D1Database,
+  plan: Awaited<ReturnType<typeof planPublication>>,
+) {
   const { repository, sha, generation, changes } = plan;
   const guard = "COALESCE((SELECT generation FROM publications WHERE repository = ?1), 0) = ?2";
   const due = Date.now();

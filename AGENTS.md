@@ -60,12 +60,21 @@ Run flashcard commands from the notes repository root. See the
 - Keep remote D1 migrations out of local checks. Before a migration, verify the
   target and follow the [backup and cutover instructions](docs/study-setup.md).
 
-## Code layout
+## Code preferences
 
-- Open implementation, test, and setup files with a review guide: purpose, an ASCII diagram, and the main decisions or failure paths.
-- Keep longer explanations in that file header. Explain formats that cannot contain comments in the README.
-- Group related lines into logical blocks and leave a blank line between blocks.
-- In longer functions, separate setup, checks, main work, and results.
-- Label major blocks with short comments so the flow is easy to scan.
-- Add a one-line JSDoc comment to every named function and method, including private helpers.
-- Keep function and block comments short. Skip comments that repeat the code.
+### Naming
+
+- Avoid vague or misleading names (`scan`, `question`, `validateDeck`). Name functions for what they actually do and return, especially when they transform or return data rather than just checking it.
+- Prefer explicit over terse (`maskCodeLines`, `extractHintsAndExplanation`, `parseQa`, `parseCloze`, `parseDeck`). Longer names are free; cryptic ones cost reading time.
+- Keep sibling functions symmetrical (`parseQa` / `parseCloze`).
+
+### Comments and documentation
+
+- Keep both the _why_ and the _what_: state the author's intent and rationale alongside what the function actually takes, returns, who calls it, and its key edge cases. Don't squeeze both into a vague one-liner when a few plain lines make it obvious.
+- Lead with the "why" and the big picture: what the file or function is for in the whole app, who calls it, and why a non-obvious approach exists (for example, custom parsing instead of `markdown-it`).
+- Give private helpers real context—contracts, edge cases, and why they're needed—rather than forcing readers to infer them from the body.
+
+### Design and repo hygiene
+
+- One consistent mechanism over special cases: prefer a single shared pattern (for example, `<details><summary>` for both `Hint` and `Explanation`, across both Q&A and cloze) over ad-hoc special cases (like `<!-- explanation -->`).
+- Right-sized tests: cover the main valid flows without bloated or overly enthusiastic negative test suites.

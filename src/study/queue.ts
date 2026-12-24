@@ -1,11 +1,11 @@
 /*
- * Active note totals + oldest scoped question -> navigation and prompt.
- * One D1 batch fixes the snapshot. Repository-relative paths identify rows;
- * labels are for display only. Missing scopes never yield a fallback card.
+ * Reads due counts, the scope navigation tree, and the next due card from D1.
+ * Called by `src/study-http.ts` (`/api/queue`) and `src/hosted-study.ts` (cron
+ * reminder email). One `db.batch()` fixes the snapshot at a single cutoff.
  */
-import { reviewStats } from "./review.ts";
+import { computeReviewStats } from "./review.ts";
 
-type QuestionRow = {
+type DueCardRow = {
   fsrs: string | null;
   id: string;
   version: number;
@@ -27,8 +27,8 @@ export function countDue(db: D1Database, cutoff: number) {
     .first<number>("due");
 }
 
-/** Prepare the ordered selection for the browser queue. */
-function dueQuestion(db: D1Database, cutoff: number, scope: string) {
+/** Return a prepared statement selecting the oldest active due card (`due, id`) matching `""`, `owner/repo`, `owner/repo/dir/` (prefix), or an exact note path. */
+function buildNextDueCardQuery(db: D1Database, cutoff: number, scope: string) {
   const bindings: (string | number)[] = [cutoff];
   let filter = "";
   if (scope) {
@@ -51,10 +51,10 @@ function dueQuestion(db: D1Database, cutoff: number, scope: string) {
     .bind(...bindings);
 }
 
-export type Row = { scope: string; label: string; due: number; children: Row[] };
-type Note = { repository: string; path: string; due: number };
+export type ScopeNode = { scope: string; label: string; due: number; children: ScopeNode[] };
+type NoteDueCount = { repository: string; path: string; due: number };
 
-/** Read active paths and the scoped prompt at the same due cutoff. */
+/** Read active note counts and the next scoped card in one batch at one cutoff, returning `{ tree, card, missing }` (`card: null` when none due or `scope` is missing). */
 export async function readQueue(db: D1Database, scope: string) {
   const cutoff = Date.now();
   const [counts, selection] = await db.batch([
@@ -66,10 +66,10 @@ export async function readQueue(db: D1Database, scope: string) {
     `,
       )
       .bind(cutoff),
-    dueQuestion(db, cutoff, scope),
+    buildNextDueCardQuery(db, cutoff, scope),
   ]);
-  const notes = counts.results as Note[];
-  const selected = selection.results[0] as QuestionRow | undefined;
+  const notes = counts.results as NoteDueCount[];
+  const selected = selection.results[0] as DueCardRow | undefined;
 
   // Only active repositories participate in name collisions.
   const names = new Map<string, string>();
@@ -79,11 +79,11 @@ export async function readQueue(db: D1Database, scope: string) {
     else if (names.get(name) !== repository) names.set(name, "");
   }
 
-  const tree: Row = { scope: "", label: "All cards", due: 0, children: [] };
+  const tree: ScopeNode = { scope: "", label: "All cards", due: 0, children: [] };
   const rows = new Map([["", tree]]);
 
-  /** Count a note once at each level, sharing common ancestors. */
-  function child(parent: Row, key: string, label: string, due: number) {
+  /** Lazily insert `key` under `parent` in `rows` and add `due` to its count. */
+  function addToTreeNode(parent: ScopeNode, key: string, label: string, due: number) {
     let row = rows.get(key);
     if (!row) {
       row = { scope: key, label, due: 0, children: [] };
@@ -98,7 +98,7 @@ export async function readQueue(db: D1Database, scope: string) {
   for (const { repository, path: file, due } of notes) {
     tree.due += due;
     const name = repository.split("/")[1];
-    let parent = child(tree, repository, names.get(name) ? name : repository, due);
+    let parent = addToTreeNode(tree, repository, names.get(name) ? name : repository, due);
     const labels = [parent.label];
     let prefix = repository + "/";
     const segments = file.split("/");
@@ -106,10 +106,15 @@ export async function readQueue(db: D1Database, scope: string) {
 
     for (const segment of segments) {
       prefix += segment + "/";
-      parent = child(parent, prefix, segment, due);
+      parent = addToTreeNode(parent, prefix, segment, due);
       labels.push(parent.label);
     }
-    const leaf = child(parent, repository + "/" + file, filename.replace(/\.md$/i, ""), due);
+    const leaf = addToTreeNode(
+      parent,
+      repository + "/" + file,
+      filename.replace(/\.md$/i, ""),
+      due,
+    );
     if (selected?.repository === repository && selected.path === file)
       path = [...labels, leaf.label].join(" / ");
   }
@@ -122,6 +127,6 @@ export async function readQueue(db: D1Database, scope: string) {
   return {
     tree,
     missing,
-    card: { ...card, path, hints: JSON.parse(hints), stats: reviewStats(fsrs, cutoff) },
+    card: { ...card, path, hints: JSON.parse(hints), stats: computeReviewStats(fsrs, cutoff) },
   };
 }

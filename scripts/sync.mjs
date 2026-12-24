@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { preview, publish } from "../src/study/publish.ts";
+import { applyPublication, planPublication } from "../src/study/publish.ts";
 import { checked, decode } from "./validate.mjs";
 
 /** Keep Git in the original checkout even after Wrangler changes the working directory. */
@@ -92,7 +92,7 @@ async function confirm() {
 /** Keep the approved plan in memory and guard against concurrent Git and D1 changes. */
 export async function reviewChanges(db, target, cwd, deck, ask = confirm) {
   const { repository, sha, cards } = deck;
-  const plan = await preview(db, repository, sha, cards);
+  const plan = await planPublication(db, repository, sha, cards);
   console.log("Database:", target.database_name, target.database_id);
   console.log(
     "Repository:",
@@ -121,7 +121,7 @@ export async function reviewChanges(db, target, cwd, deck, ask = confirm) {
       "Local HEAD or repository changed. Run flashcards sync again to review the new revision.",
     );
   }
-  await publish(db, plan);
+  await applyPublication(db, plan);
   console.log("Published", repository, sha, "to", target.database_name);
 }
 

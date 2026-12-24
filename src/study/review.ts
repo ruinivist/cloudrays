@@ -1,18 +1,15 @@
 /*
- * D1 study storage and FSRS scheduling.
+ * FSRS scheduling and review recording in D1 via `ts-fsrs`.
+ * Called by `src/study-http.ts` (`/api/rate`) and `src/study/queue.ts` (read-only stats).
  *
- *   approved Git snapshot -> published cards -> due, never rated
- *   due card -> browser prompt -> answer -> card ID + version
- *                                                   |
- *                                 browser rating (once)
- *                                                   |
- *                          transaction: FSRS state + review history
+ *   queue read   -> computeReviewStats(fsrs, cutoff)
+ *   card rating  -> recordReview(id, version, rating)
+ *                     -> D1 batch: INSERT reviews + UPDATE cards (fsrs, due, version + 1)
  *
- * Dates used for ordering are Unix milliseconds. The separate FSRS JSON
- * preserves the library's complete card, including its ISO date strings.
- * Only a confirmed rating changes scheduling. Ratings and edits must
- * advance the version to reject stale clicks. Reading a card changes nothing.
- * There is no user-answer storage or production seed path.
+ * `cards.due` stores Unix milliseconds for SQL ordering, while `cards.fsrs` keeps
+ * the full `ts-fsrs` card JSON (including ISO dates). Checking `version` on both
+ * the `reviews` insert and `cards` update guarantees only one concurrent rating
+ * wins and prevents rating stale content after an edit or suspension.
  */
 
 import { type Card, createEmptyCard, fsrs, Rating } from "ts-fsrs";
@@ -23,8 +20,8 @@ type CardRef = { id: string; version: number };
 
 const scheduler = fsrs();
 
-/** Estimate recall at queue selection without advancing the schedule. */
-export function reviewStats(json: string | null, cutoff: number) {
+/** Return display stats and recall probability at `cutoff` from `ts-fsrs` JSON (`null` if never rated), without changing state. */
+export function computeReviewStats(json: string | null, cutoff: number) {
   if (!json) return null;
   const card: Card = JSON.parse(json);
   return {
@@ -37,7 +34,7 @@ export function reviewStats(json: string | null, cutoff: number) {
   };
 }
 
-/** Check the version again in the atomic batch so only one concurrent rating wins. */
+/** Atomically insert a `reviews` row and advance `fsrs`, `due`, and `version` if active and uncontested; return next `due` (Unix ms) or `null`. */
 export async function recordReview(db: D1Database, card: CardRef, rating: ReviewRating) {
   const state = await db
     .prepare("SELECT due, fsrs FROM cards WHERE suspended = 0 AND id = ? AND version = ?")
