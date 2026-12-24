@@ -201,10 +201,10 @@ From the root of a notes checkout with a configured GitHub `origin`:
    If HEAD, repository identity or publication generation changes, run sync again
    and review the new diff.
 
-   Apply supports up to 49 material changes plus the revision in one batch.
-   It rejects larger publications without writing. Never split a reviewed
-   snapshot into partial imports. If a network failure leaves the outcome
-   unclear, check the published revision with `flashcards sync` before doing anything else.
+   Apply runs all changes and the revision update in one atomic batch. Never
+   split a reviewed snapshot into partial imports. If a network failure leaves
+   the outcome unclear, check the published revision with `flashcards sync`
+   before doing anything else.
 
 ## Existing databases
 

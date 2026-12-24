@@ -59,7 +59,6 @@ export async function preview(
 /** Guard every statement against the reviewed generation, advancing it last. */
 export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof preview>>) {
   const { repository, sha, generation, changes } = plan;
-  if (changes.length > 49) throw new Error("Too many changes for one 50-statement batch");
   const guard = "COALESCE((SELECT generation FROM publications WHERE repository = ?1), 0) = ?2";
   const due = Date.now();
   const batch = changes.map(({ action, card }) => {

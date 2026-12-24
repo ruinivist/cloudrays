@@ -227,10 +227,6 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   assert.deepEqual(await read(), updated);
   assert.deepEqual(await preview(db, "repo", "third", []), remove);
   await db.prepare("DROP TRIGGER fail").run();
-  await assert.rejects(
-    publish(db, { ...remove, changes: Array(50).fill(remove.changes[0]) }),
-    /Too many/,
-  );
   await publish(db, remove);
   assert.equal((await read()).suspended, 1);
   assert.equal(
