@@ -2,6 +2,20 @@
 
 Review Markdown flashcards in the browser. Git holds the authored cards. Cloudflare D1 holds the published deck, FSRS schedules and review history.
 
+## Deploy your own
+
+1. Enable Zero Trust Free and find your Workers subdomain.
+2. [Protect the full Worker hostname with Access](docs/study-setup.md#deploy-from-the-browser)
+   using only your email and a one-time PIN.
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ruinivist/cloudrays)
+
+Keep the protected Worker name, create a fresh D1 database and enter
+`ACCESS_TEAM`, `ACCESS_AUD` and `OWNER_EMAIL`. The first sign-in shows an
+empty deck. [Publish your first cards](docs/study-setup.md#install-the-portable-skill)
+from your notes checkout. [Email reminders](docs/study-setup.md#daily-reminder-email)
+are optional.
+
 ## Study
 
 Open your [Access-protected website](docs/study-setup.md#hosted-review) and sign in
@@ -17,7 +31,7 @@ never changes the schedule.
 ## Development
 
 Use Node.js 24.2 or newer. The tracked `wrangler.jsonc` is the hosted template.
-Keep your deployment settings in a gitignored `wrangler.personal.jsonc`.
+For manual deployments, keep your settings in a gitignored `wrangler.personal.jsonc`.
 See [setup](docs/study-setup.md#deploy-or-update) before deploying or syncing.
 
 ```sh

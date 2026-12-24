@@ -69,12 +69,14 @@ test("only signed owner requests reach assets and the shared schedule", async t 
 
 test("a template without reminders never queries D1 on a trigger", async () => {
   await hosted.scheduled({ scheduledTime: 0 }, env);
+  await hosted.scheduled({ scheduledTime: 0 }, { ...env, EMAIL: {} });
+  await hosted.scheduled({ scheduledTime: 0 }, { ...env, REMINDER_SENDER: email });
 });
 
 test("each scheduled email counts active due cards and skips empty queues", async t => {
   const db = await studyDatabase(t);
   const sent = [];
-  const bindings = { ...env, STUDY_DB: db, REMINDER_FROM: "study@example.com",
+  const bindings = { ...env, STUDY_DB: db, REMINDER_SENDER: "study@example.com",
     EMAIL: { send: async message => sent.push(message) } };
   const check = scheduledTime => hosted.scheduled({ scheduledTime }, bindings);
   const time = Date.parse("2026-12-23T13:30:00Z");
@@ -90,7 +92,7 @@ test("each scheduled email counts active due cards and skips empty queues", asyn
   await check(time);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, email);
-  assert.equal(sent[0].from, bindings.REMINDER_FROM);
+  assert.equal(sent[0].from, bindings.REMINDER_SENDER);
   assert.equal(sent[0].subject, "Cloudrays — 1 card due for review");
   assert.ok(sent[0].text.includes(origin));
   assert.doesNotMatch(JSON.stringify(sent), /private|answer/);

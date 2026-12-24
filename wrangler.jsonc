@@ -1,5 +1,5 @@
 /*
- * Production hostname -> Access -> hosted Worker -> assets or existing D1
+ * Production hostname -> Access -> hosted Worker -> assets or owner D1
  * Keep version URLs off and authenticate before all asset reads.
  */
 {
@@ -10,8 +10,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  // Set the exact Access-protected origin and D1 ID before deployment.
-  "vars": { "STUDY_ORIGIN": "https://cloudrays.example.invalid" },
+  // The button provisions D1. npm run deploy pins STUDY_ORIGIN via --var.
   "triggers": { "crons": [] },
 
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },

@@ -15,7 +15,8 @@
     "build:skill": "node scripts/build-skill.mjs",
     "install:skill": "node scripts/install-skill.mjs",
     "check": "wrangler types --config wrangler.jsonc && tsc",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "@mdit/plugin-katex": "1.2.1",
@@ -31,5 +32,21 @@
     "typescript": "7.1.2",
     "vite": "8.4.5",
     "wrangler": "4.176.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ACCESS_TEAM": {
+        "description": "Your Zero Trust team slug, the part before `.cloudflareaccess.com`."
+      },
+      "ACCESS_AUD": {
+        "description": "The Application Audience (AUD) tag for the Access application protecting this Worker."
+      },
+      "OWNER_EMAIL": {
+        "description": "The exact email allowed by your Access policy."
+      },
+      "STUDY_DB": {
+        "description": "Create a new D1 database for your deck and review history."
+      }
+    }
   }
 }

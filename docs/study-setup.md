@@ -10,12 +10,60 @@ Sign in with the owner's email PIN. If a session expires, choose **Reload**
 to sign in again and read the queue. The browser never repeats a rating
 automatically. Only the hosted website records ratings.
 
+### Deploy from the browser
+
+1. **Enable Zero Trust Free.** Save the team slug from
+   `<team>.cloudflareaccess.com`. In Workers & Pages, find or register your
+   account's `workers.dev` subdomain. It can differ from the team slug.
+   Choose an unused Worker name, for example `cloudrays`.
+2. **Protect the hostname first.** In Zero Trust → Access → Applications,
+   add a self-hosted application for `cloudrays.<subdomain>.workers.dev`
+   using your chosen name and subdomain. Cover all paths. Allow only the
+   exact owner email, select only One-time PIN and set a 30-day session.
+   Save the application and copy its Application Audience (AUD) tag.
+3. **Click [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/ruinivist/cloudrays).**
+   Connect GitHub so Cloudflare can copy the app into your own repository
+   and build it. Keep the Worker name identical to step 2. Choose a new D1
+   database for `STUDY_DB`. Keep the build and deploy commands
+   `npm run build` and `npm run deploy`. Keep non-production branch builds
+   and previews disabled. Verify these settings under Settings → Build
+   before pushing any branches.
+
+   | Secret | Value |
+   | --- | --- |
+   | `ACCESS_TEAM` | Team slug only |
+   | `ACCESS_AUD` | Audience tag from step 2 |
+   | `OWNER_EMAIL` | Exact email allowed in step 2 |
+
+   The button reads these names from [.dev.vars.example](../.dev.vars.example).
+   Enter values in Cloudflare. Keep that file empty of credentials.
+4. **Verify the site.** Open the protected URL in a private window.
+   Expect Access to challenge you before any app content appears. Confirm
+   another address is denied. Sign in as the owner to see **All caught up**.
+   Clone the repository Cloudflare created, check the rewritten D1 ID against
+   the dashboard and [install the skill](#install-the-portable-skill).
+   [Publish a reviewed snapshot](#author-sync-and-approve) to populate the deck.
+
+The [button](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+provisions D1. The deploy script combines the Worker name with the
+[account subdomain](https://developers.cloudflare.com/api/workers/subdomains/methods/get/)
+to set `STUDY_ORIGIN`. If lookup fails, set `WORKERS_SUBDOMAIN` in **Build**
+variables to the subdomain alone and retry. Never put an API token in the repo.
+A hostname change also requires updating Access before deployment.
+
+Production branch builds reuse the database. Automatic setup applies only
+the initial schema to empty storage. If the schema differs, stop and follow
+[existing database instructions](#existing-databases). Local builds never
+run remote migrations.
+
 ### Deploy or update
+
+For manual deployment outside Workers Builds, follow these steps.
 
 1. Use Node.js 24.2 or newer. Run `npm ci` and `npx wrangler login` if needed.
    For a new installation, copy `wrangler.jsonc` to `wrangler.personal.jsonc`
    once. Keep this gitignored file private and backed up. It is a complete
-   config. Wrangler does not merge it with the template. Set `STUDY_ORIGIN`
+   config. Wrangler does not merge it with the template. Add `vars.STUDY_ORIGIN`
    to the exact HTTPS origin without a trailing slash, for example
    `https://cloudrays.<subdomain>.workers.dev`. Verify the account, Worker
    name and D1 ID. For a fresh database run `npx wrangler d1 create cloudrays-review`,
@@ -46,12 +94,23 @@ automatically. Only the hosted website records ratings.
 
 ### Daily reminder email
 
-Reminders are disabled in the template. To enable them, add
-`"send_email": [{ "name": "EMAIL" }]` to `wrangler.personal.jsonc` and set `triggers.crons` to `["30 13,19 * * *"]` for
-13:30 and 19:30 GMT daily or `[]` to disable reminders. Redeploy after editing.
-For a new installation, enable Cloudflare Email Sending on your sending
-domain, set `vars.REMINDER_FROM` to an address there and verify the existing
-`OWNER_EMAIL` as a destination. Keep the recipient out of source control.
+The default deployment has no email binding or schedule. To opt in,
+enable Cloudflare Email Sending for a domain you control and verify
+`OWNER_EMAIL` as a destination. The Worker uses the same address for sign-in
+and delivery.
+
+1. Add an encrypted Worker secret called `REMINDER_SENDER` with the sender
+   address on your enabled domain. Use Settings → Variables and Secrets, or
+   run `npx wrangler secret put REMINDER_SENDER --config wrangler.personal.jsonc`
+   for a manual install. When upgrading, stage this secret with the old
+   sender address before removing `vars.REMINDER_FROM` from your config.
+2. Edit your deployment config in your own repository (`wrangler.jsonc` for
+   Workers Builds, `wrangler.personal.jsonc` for manual deployments).
+   Add `REMINDER_SENDER` to `secrets.required`, add the top-level binding
+   `"send_email": [{ "name": "EMAIL" }]` and set `triggers.crons` to
+   `["30 13,19 * * *"]` for 13:30 and 19:30 GMT daily.
+3. Redeploy and check the sender is a secret and the old plaintext variable
+   is gone. To stop reminders, set the schedule to `[]` and redeploy.
 
 Each trigger reads the active due count at the scheduled time. If positive,
 the owner receives the count and protected review link. Repeated triggers
