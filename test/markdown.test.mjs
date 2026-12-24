@@ -234,3 +234,26 @@ Reason with $x^2$.
   assert.equal(result.cards[0].answer, `${example}\nA`);
   assert.equal(result.cards[0].explanation, "Reason with $x^2$.");
 });
+
+test("cloze cards share Hint and Explanation extraction without masking them", () => {
+  const result = deck(`<!-- sr:cloze-aids -->
+The drift is ⟦r - 0.5σ²⟧.
+<details><summary>Hint</summary>Check Itô term ⟦literal⟧.</details>
+<details>
+<summary>Explanation</summary>
+
+Log-normal convexity shift.
+
+</details>`);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.cards[0], {
+    slug: "cloze-aids",
+    path,
+    source: url,
+    kind: "cloze",
+    prompt: "The drift is [...].",
+    answer: "The drift is r - 0.5σ².",
+    hints: ["Check Itô term ⟦literal⟧."],
+    explanation: "Log-normal convexity shift.",
+  });
+});

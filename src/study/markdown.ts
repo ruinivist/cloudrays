@@ -67,93 +67,161 @@ function maskCodeLines(text: string, unclosed: (line: number) => void) {
   });
 }
 
-/** Separate the outer question and answer from nested hints and explanation. */
-function question(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
-  const stack: { summary: string; body: string }[] = [];
-  const hints: string[] = [];
-  let cursor = 0;
-  let summary = false;
-  let prompt = "";
-  let answer = "";
-  let explanation: string | null = null;
+const detailsTag = /<\/?(?:details|summary)\b[^>\n]*>?/gi;
 
-  for (const tag of visible.matchAll(/<\/?(?:details|summary)\b[^>\n]*>?/gi)) {
-    const current = stack.at(-1);
+/** Extract top-level Hint and Explanation `<details>` blocks from a card body. */
+function extractHintsAndExplanation(
+  raw: string,
+  visible: string,
+  fail: (offset: number, reason: string) => void,
+) {
+  const hints: string[] = [];
+  const spans: [number, number][] = [];
+  let explanation: string | null = null;
+  let body = "";
+  let cursor = 0;
+  let open: { summary: string; body: string } | null = null;
+  let inSummary = false;
+
+  for (const tag of visible.matchAll(detailsTag)) {
     const content = raw.slice(cursor, tag.index);
     const malformed = "malformed details or summary";
-    if ((!current || !current.summary) && !summary && content.trim()) {
-      return fail(cursor, malformed);
-    }
+    if (open && !open.summary && !inSummary && content.trim()) return fail(cursor, malformed);
+    if (!open) {
+      spans.push([cursor, tag.index]);
+      body += content;
+    } else if (!inSummary && open.summary) open.body += content;
     cursor = tag.index + tag[0].length;
-    if (current && !summary) current.body += content;
 
     if (tag[0] === "<details>") {
-      if (summary || answer || stack.length >= 2 || (current && !current.summary)) {
-        return fail(tag.index, malformed);
-      }
-      stack.push({ summary: "", body: "" });
+      if (open) return fail(tag.index, malformed);
+      open = { summary: "", body: "" };
     } else if (tag[0] === "<summary>") {
-      if (!current || summary || current.summary) return fail(tag.index, malformed);
-      summary = true;
+      if (!open || inSummary || open.summary) return fail(tag.index, malformed);
+      inSummary = true;
     } else if (tag[0] === "</summary>") {
-      if (!current || !summary) return fail(tag.index, malformed);
-      current.summary = content.trim();
-      if (stack.length === 2) {
-        if (current.summary !== "Hint" && current.summary !== "Explanation") {
-          return fail(tag.index, "expected Hint or Explanation summary");
-        }
-        if (current.summary === "Explanation" && explanation !== null) {
-          return fail(tag.index, "duplicate explanation");
-        }
+      if (!open || !inSummary) return fail(tag.index, malformed);
+      const label = content.trim();
+      if (label !== "Hint" && label !== "Explanation") {
+        return fail(tag.index, "expected Hint or Explanation summary");
       }
-      if (!current.summary) return fail(tag.index, "empty question");
-      summary = false;
-    } else if (tag[0] === "</details>" && current && current.summary && !summary) {
-      if (!current.body.trim()) {
-        const label = stack.length === 2 ? current.summary.toLowerCase() : "answer";
-        return fail(tag.index, `empty ${label}`);
+      if (label === "Explanation" && explanation !== null) {
+        return fail(tag.index, "duplicate explanation");
       }
-      stack.pop();
-      if (stack.length) {
-        if (current.summary === "Hint") hints.push(current.body.trim());
-        else explanation = current.body.trim();
-      } else {
-        prompt = current.summary;
-        answer = current.body.trim();
-      }
+      open.summary = label;
+      inSummary = false;
+    } else if (tag[0] === "</details>" && open && open.summary && !inSummary) {
+      if (!open.body.trim()) return fail(tag.index, `empty ${open.summary.toLowerCase()}`);
+      if (open.summary === "Hint") hints.push(open.body.trim());
+      else explanation = open.body.trim();
+      open = null;
     } else return fail(tag.index, malformed);
   }
-  if (stack.length || !answer) return fail(0, "unclosed details or summary");
-  if (raw.slice(cursor).trim())
-    return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
-  return { kind: "qa" as const, prompt, answer, explanation, hints };
+  if (open) return fail(0, "unclosed details or summary");
+
+  spans.push([cursor, raw.length]);
+  const joined = body + raw.slice(cursor);
+  const leading = joined.length - joined.trimStart().length;
+
+  /** Map an offset in the stripped, trimmed body back to its original offset in `raw`. */
+  function toRawOffset(offset: number) {
+    let remaining = offset + leading;
+    for (const [start, end] of spans) {
+      const length = end - start;
+      if (remaining < length) return start + remaining;
+      remaining -= length;
+    }
+    return raw.length;
+  }
+
+  return { body: joined.trim(), hints, explanation, toRawOffset };
 }
 
-/** Mask all blanks together and remove only their delimiters on reveal. */
-function cloze(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
-  const tag = visible.search(/<\/?(?:details|summary)\b/i);
-  if (tag !== -1) return fail(tag, "malformed details or summary");
+/** Unwrap the outer Q&A `<details>` block and extract its hints and explanation. */
+function parseQa(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
+  const tags = Array.from(visible.matchAll(detailsTag));
+  const [open, openSummary, closeSummary] = tags;
+  if (!open || open[0] !== "<details>") return fail(0, "malformed details or summary");
+  if (!openSummary || !closeSummary) return fail(0, "unclosed details or summary");
+  if (
+    openSummary[0] !== "<summary>" ||
+    raw.slice(open.index + open[0].length, openSummary.index).trim() ||
+    closeSummary[0] !== "</summary>"
+  ) {
+    return fail(openSummary.index, "malformed details or summary");
+  }
+
+  const prompt = raw.slice(openSummary.index + openSummary[0].length, closeSummary.index).trim();
+  if (!prompt) return fail(closeSummary.index, "empty question");
+
+  let depth = 1;
+  let closeIndex = -1;
+  for (let i = 3; i < tags.length; i++) {
+    const tag = tags[i];
+    if (tag[0] === "<details>") depth++;
+    else if (tag[0] === "</details>") {
+      if (--depth === 0) {
+        closeIndex = i;
+        break;
+      }
+    } else if (/^<\/?details\b/i.test(tag[0])) {
+      return fail(tag.index, "malformed details or summary");
+    }
+  }
+  if (closeIndex === -1) return fail(0, "unclosed details or summary");
+
+  const outerClose = tags[closeIndex];
+  const after = outerClose.index + outerClose[0].length;
+  const trailing = tags[closeIndex + 1];
+  if (trailing) return fail(trailing.index, "malformed details or summary");
+  if (raw.slice(after).trim()) {
+    return fail(after + raw.slice(after).search(/\S/), "unexpected text after details");
+  }
+
+  const innerStart = closeSummary.index + closeSummary[0].length;
+  const aids = extractHintsAndExplanation(
+    raw.slice(innerStart, outerClose.index),
+    visible.slice(innerStart, outerClose.index),
+    (offset, reason) => fail(innerStart + offset, reason),
+  );
+  if (!aids) return;
+  if (!aids.body) return fail(outerClose.index, "empty answer");
+  return {
+    kind: "qa" as const,
+    prompt,
+    answer: aids.body,
+    explanation: aids.explanation,
+    hints: aids.hints,
+  };
+}
+
+/** Extract hints and explanation, then mask all `⟦...⟧` blanks in the remaining body. */
+function parseCloze(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
+  const aids = extractHintsAndExplanation(raw, visible, fail);
+  if (!aids) return;
+  const text = aids.body;
   let prompt = "";
   let answer = "";
   let cursor = 0;
   // Clozes apply to the original Markdown, including code hidden from tag matching.
-  for (const match of raw.matchAll(/⟦([^⟦⟧]*)⟧|[⟦⟧]/g)) {
+  for (const match of text.matchAll(/⟦([^⟦⟧]*)⟧|[⟦⟧]/g)) {
     const blank = match[1];
-    if (blank === undefined) return fail(match.index, "unmatched cloze delimiter");
-    if (!blank.trim()) return fail(match.index, "empty cloze blank");
-    const prefix = raw.slice(cursor, match.index);
+    if (blank === undefined)
+      return fail(aids.toRawOffset(match.index), "unmatched cloze delimiter");
+    if (!blank.trim()) return fail(aids.toRawOffset(match.index), "empty cloze blank");
+    const prefix = text.slice(cursor, match.index);
     cursor = match.index + match[0].length;
     prompt += prefix + "[...]";
     answer += prefix + blank;
   }
   if (!cursor) return fail(0, "missing cloze blank");
-  const tail = raw.slice(cursor);
+  const tail = text.slice(cursor);
   return {
     kind: "cloze" as const,
     prompt: (prompt + tail).trim(),
     answer: (answer + tail).trim(),
-    explanation: null,
-    hints: [],
+    explanation: aids.explanation,
+    hints: aids.hints,
   };
 }
 
@@ -203,7 +271,7 @@ export function validateDeck(
         errors.push(`${location}: missing card body`);
         continue;
       }
-      const parse = /^\s*<details>/.test(raw) ? question : cloze;
+      const parse = /^\s*<details>/.test(raw) ? parseQa : parseCloze;
       const fields = parse(raw, syntax, (offset, reason) => {
         const number = line + raw.slice(0, offset).split("\n").length;
         errors.push(`${path}:${number}: ${reason}`);

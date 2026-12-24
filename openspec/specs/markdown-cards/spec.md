@@ -44,7 +44,7 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 
 #### Scenario: Optional explanation
 
-- **WHEN** a Q&A block includes a nested `<details><summary>Explanation</summary>...</details>` outside code
+- **WHEN** a Q&A or cloze card includes a `<details><summary>Explanation</summary>...</details>` outside code
 - **THEN** the parser stores the explanation separately from the answer
 - **AND** validation rejects duplicate explanation blocks or an empty answer or explanation
 
