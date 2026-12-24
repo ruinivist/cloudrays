@@ -18,7 +18,7 @@
 import { type Card, createEmptyCard, fsrs, Rating } from "ts-fsrs";
 
 export const ratings = ["Again", "Hard", "Good", "Easy"] as const;
-type ReviewRating = typeof ratings[number];
+type ReviewRating = (typeof ratings)[number];
 type CardRef = { id: string; version: number };
 
 const scheduler = fsrs();
@@ -29,16 +29,20 @@ export function reviewStats(json: string | null, cutoff: number) {
   const card: Card = JSON.parse(json);
   return {
     state: ["New", "Learning", "Review", "Relearning"][card.state],
-    reviews: card.reps, lapses: card.lapses,
-    stability: card.stability, difficulty: card.difficulty,
+    reviews: card.reps,
+    lapses: card.lapses,
+    stability: card.stability,
+    difficulty: card.difficulty,
     retrievability: scheduler.retrievability(card, cutoff),
   };
 }
 
 /** Check the version again in the atomic batch so only one concurrent rating wins. */
 export async function recordReview(db: D1Database, card: CardRef, rating: ReviewRating) {
-  const state = await db.prepare("SELECT due, fsrs FROM cards WHERE suspended = 0 AND id = ? AND version = ?")
-    .bind(card.id, card.version).first<{ due: number; fsrs: string | null }>();
+  const state = await db
+    .prepare("SELECT due, fsrs FROM cards WHERE suspended = 0 AND id = ? AND version = ?")
+    .bind(card.id, card.version)
+    .first<{ due: number; fsrs: string | null }>();
   if (!state) return null;
 
   const now = Date.now();
@@ -47,13 +51,21 @@ export async function recordReview(db: D1Database, card: CardRef, rating: Review
   const due = next.due.getTime();
 
   const [, update] = await db.batch([
-    db.prepare(`
+    db
+      .prepare(
+        `
       INSERT INTO reviews (id, card_id, version, rating, reviewed_at, next_due)
       SELECT ?, id, version, ?, ?, ? FROM cards WHERE suspended = 0 AND id = ? AND version = ?
-    `).bind(crypto.randomUUID(), rating, now, due, card.id, card.version),
-    db.prepare(`
+    `,
+      )
+      .bind(crypto.randomUUID(), rating, now, due, card.id, card.version),
+    db
+      .prepare(
+        `
       UPDATE cards SET fsrs = ?, due = ?, version = version + 1 WHERE suspended = 0 AND id = ? AND version = ?
-    `).bind(JSON.stringify(next), due, card.id, card.version),
+    `,
+      )
+      .bind(JSON.stringify(next), due, card.id, card.version),
   ]);
   return update.meta.changes ? due : null;
 }

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { offerShortcut } from "../scripts/install-skill.mjs";
 
-test("shortcut needs approval and preserves an existing installation", async t => {
+test("shortcut needs approval and preserves an existing installation", async (t) => {
   const bin = mkdtempSync(join(tmpdir(), "shortcut-"));
   t.after(() => rmSync(bin, { recursive: true }));
   const cli = join(bin, "cli.mjs");
@@ -18,7 +18,7 @@ test("shortcut needs approval and preserves an existing installation", async t =
 
   await offerShortcut(cli, bin, bin, () => false);
   assert.equal(existsSync(link), false);
-  await offerShortcut(cli, bin, bin, destination => {
+  await offerShortcut(cli, bin, bin, (destination) => {
     assert.equal(destination, link);
     return true;
   });
@@ -27,7 +27,7 @@ test("shortcut needs approval and preserves an existing installation", async t =
   assert.equal(readlinkSync(link), cli);
 });
 
-test("unavailable PATH and dangling links never prompt or overwrite", async t => {
+test("unavailable PATH and dangling links never prompt or overwrite", async (t) => {
   const bin = mkdtempSync(join(tmpdir(), "occupied-"));
   t.after(() => rmSync(bin, { recursive: true }));
   const cli = join(bin, "cli.mjs");

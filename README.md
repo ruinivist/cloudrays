@@ -28,6 +28,11 @@ make test
 make build
 ```
 
+`npm ci` installs a pre-commit hook. Husky runs lint-staged to format staged
+files with Prettier and keep unstaged edits out of the commit. Run `make fmt`
+to format the whole project. Prettier skips Git-ignored files, the npm
+lockfile and archived OpenSpec changes.
+
 Vite builds the Svelte pages in `browser/` into `dist/study/` for the hosted Worker and `dist/preview/` for offline drafts. Run `npm run build:browser` to rebuild just the pages. Tests and dry runs build both pages. Skill builds and installs build only the preview.
 
 Tests use isolated databases. The build dry-runs the Worker deployment. Run `npm run build:skill` to produce the portable skill. Draft preview listens only on loopback.

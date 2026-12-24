@@ -16,12 +16,19 @@ const url = "https://github.com/me/notes/blob/main/Options/Bond%20%231.md";
 
 /** Pair a nested mirror with its unmodified source. */
 function deck(mirror, note = "") {
-  return validateDeck("me/notes", new Map([[path, note], [`sr/${path}`, mirror]]));
+  return validateDeck(
+    "me/notes",
+    new Map([
+      [path, note],
+      [`sr/${path}`, mirror],
+    ]),
+  );
 }
 
 test("nested hints preserve math, code and ordering", () => {
   const answer = "$$\n\\frac{T}{1+y}\n$$\n~~~html\n<details>==example==</details>\n~~~";
-  assert.deepEqual(deck(`<!-- sr:duration -->
+  assert.deepEqual(
+    deck(`<!-- sr:duration -->
 <details>
 <summary>Duration at $y$?</summary>
 <details><summary>Hint</summary>Use $T$.</details>
@@ -29,20 +36,38 @@ test("nested hints preserve math, code and ordering", () => {
 ${answer}
 </details>
 <!-- sr:short -->
-<details><summary>Why?</summary>Because.</details>`), {
-    cards: [
-      { slug: "duration", path, source: url, kind: "qa", prompt: "Duration at $y$?", answer,
-        hints: ["Use $T$.", "Ignore `</details>`."] },
-      { slug: "short", path, source: url, kind: "qa", prompt: "Why?", answer: "Because.", hints: [] },
-    ],
-    errors: [],
-  });
+<details><summary>Why?</summary>Because.</details>`),
+    {
+      cards: [
+        {
+          slug: "duration",
+          path,
+          source: url,
+          kind: "qa",
+          prompt: "Duration at $y$?",
+          answer,
+          hints: ["Use $T$.", "Ignore `</details>`."],
+        },
+        {
+          slug: "short",
+          path,
+          source: url,
+          kind: "qa",
+          prompt: "Why?",
+          answer: "Because.",
+          hints: [],
+        },
+      ],
+      errors: [],
+    },
+  );
 });
 
 test("one multiline cloze ignores literal syntax and ends at headings or markers", () => {
   const example = "```md\n# Fake\n<!-- sr:fake -->\n==literal==\n```\n`==code==`";
   const heading = "###### Macaulay duration!";
-  const { cards, errors } = deck(`<!-- sr:first -->
+  const { cards, errors } = deck(
+    `<!-- sr:first -->
 $E[X]$ is ⟦the mean⟧
 
 Its unit is ⟦the unit of X⟧
@@ -54,16 +79,27 @@ ${heading}
 ⟦three⟧
 ${heading}
 <!-- sr:last -->
-⟦$T$⟧`, `${heading}\n${example}\n${heading}`);
+⟦$T$⟧`,
+    `${heading}\n${example}\n${heading}`,
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(cards[0], {
-    slug: "first", path, source: url, kind: "cloze", hints: [],
+    slug: "first",
+    path,
+    source: url,
+    kind: "cloze",
+    hints: [],
     prompt: `$E[X]$ is [...]\n\nIts unit is [...]\n${example}`,
     answer: `$E[X]$ is the mean\n\nIts unit is the unit of X\n${example}`,
   });
-  assert.deepEqual(cards.slice(1).map(card => [card.source, card.answer]), [
-    [url, "two"], [url, "three"], [url, "$T$"],
-  ]);
+  assert.deepEqual(
+    cards.slice(1).map((card) => [card.source, card.answer]),
+    [
+      [url, "two"],
+      [url, "three"],
+      [url, "$T$"],
+    ],
+  );
 });
 
 test("clozes mask a numerator and inline code without changing surrounding syntax", () => {
@@ -83,7 +119,10 @@ if x == ⟦42⟧:
 ~~~`);
   assert.deepEqual(errors, []);
   assert.equal(cards[0].prompt, "~~~python\nif x == [...]:\n    [...]\n    [...]\n~~~");
-  assert.equal(cards[0].answer, "~~~python\nif x == 42:\n    print(x)\n    save(x)\n    return x\n~~~");
+  assert.equal(
+    cards[0].answer,
+    "~~~python\nif x == 42:\n    print(x)\n    save(x)\n    return x\n~~~",
+  );
 });
 
 test("unmatched headings and standalone files need no source validation", () => {
@@ -96,20 +135,25 @@ test("unmatched headings and standalone files need no source validation", () => 
 });
 
 test("only root mirrors count and any error withholds the entire deck", () => {
-  const files = new Map([["other/sr/note.md", "⟦ordinary⟧"], ["a.md", ""]]);
+  const files = new Map([
+    ["other/sr/note.md", "⟦ordinary⟧"],
+    ["a.md", ""],
+  ]);
   assert.deepEqual(validateDeck("me/notes", files), { cards: [], errors: [] });
 
   files.set("sr/a.md", "\n<!-- sr:same -->\n⟦secret⟧");
   files.set("sr/b.md", "<!-- sr:same -->\n⟦secret⟧");
   const result = validateDeck("me/notes", files);
   assert.deepEqual(result.cards, []);
-  assert.deepEqual(result.errors, [
-    "sr/b.md:1: duplicate slug; first declared at sr/a.md:2",
-  ]);
+  assert.deepEqual(result.errors, ["sr/b.md:1: duplicate slug; first declared at sr/a.md:2"]);
 });
 
 test("missing identifiers and bodies cannot silently remove a card", () => {
-  for (const text of ["⟦secret⟧", "<!-- sr: -->", "<details><summary>secret</summary>A</details>"]) {
+  for (const text of [
+    "⟦secret⟧",
+    "<!-- sr: -->",
+    "<details><summary>secret</summary>A</details>",
+  ]) {
     assert.deepEqual(deck(text).errors, [`sr/${path}:1: missing or invalid slug marker`]);
   }
   assert.deepEqual(deck("<!-- sr:empty -->").errors, [`sr/${path}:1: missing card body`]);
@@ -129,7 +173,11 @@ test("structural diagnostics locate the failure without including private conten
     ["<details><summary> </summary>secret</details>", 2, "empty question"],
     [`${start}\n</details>`, 3, "empty answer"],
     [`${start}\n<details><summary>Hint</summary></details>A</details>`, 3, "empty hint"],
-    [`${start}\n<details><summary>secret</summary>H</details>A</details>`, 3, "expected Hint summary"],
+    [
+      `${start}\n<details><summary>secret</summary>H</details>A</details>`,
+      3,
+      "expected Hint summary",
+    ],
     [`${start}\n<summary>secret</summary>A</details>`, 3, "malformed details or summary"],
     [`${start}A</details>\n</details>`, 3, "malformed details or summary"],
     [`${start}A</details>\nsecret`, 3, "unexpected text after details"],
@@ -159,14 +207,20 @@ test("multiline code spans preserve literal equality and marker syntax", () => {
 test("escaped backticks cannot swallow the next card's identity", () => {
   const result = deck("<!-- sr:one -->\n⟦one⟧ \\`\n<!-- sr:two -->\n\\` ⟦two⟧");
   assert.deepEqual(result.errors, []);
-  assert.deepEqual(result.cards.map(card => card.slug), ["one", "two"]);
+  assert.deepEqual(
+    result.cards.map((card) => card.slug),
+    ["one", "two"],
+  );
 });
 
 test("an explanation supplements a solution and ignores markers in code", () => {
   const marker = "\n<!-- explanation -->\n";
-  const parse = body => deck(`<!-- sr:q -->\n<details><summary>Q</summary>${body}</details>`);
+  const parse = (body) => deck(`<!-- sr:q -->\n<details><summary>Q</summary>${body}</details>`);
   const answer = "A\n```html" + marker + "```" + marker + "Reason";
-  assert.deepEqual(answerParts(parse(answer).cards[0].answer), ["A\n```html" + marker + "```", "Reason"]);
+  assert.deepEqual(answerParts(parse(answer).cards[0].answer), [
+    "A\n```html" + marker + "```",
+    "Reason",
+  ]);
   for (const body of [marker + "Reason", "A" + marker, "A" + marker + "B" + marker + "C"]) {
     assert.match(parse(body).errors[0], /explanation/);
   }

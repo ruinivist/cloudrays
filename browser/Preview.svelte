@@ -14,10 +14,11 @@
 
   /** Group literal path segments, skipping the common sr/ prefix. */
   function branch(cards, label = "All cards", scope = "", depth = 1) {
-    const groups = Map.groupBy(cards, card => card.path.split("/")[depth]);
+    const groups = Map.groupBy(cards, (card) => card.path.split("/")[depth]);
     groups.delete(undefined);
     const children = Array.from(groups, ([part, group]) =>
-      branch(group, part, scope + "/" + part, depth + 1));
+      branch(group, part, scope + "/" + part, depth + 1),
+    );
     return { cards, label, scope, due: cards.length, children };
   }
 
@@ -29,14 +30,26 @@
 
   /** Keep arrow navigation within the selected group. */
   function navigate(event) {
-    if (!card || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      !card ||
+      event.repeat ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
     if (event.key === "ArrowRight" && index + 1 < selected.due) display(index + 1);
     if (event.key === "ArrowLeft" && index > 0) display(index - 1);
   }
 
   onMount(async () => {
     try {
-      const response = await fetch("/cards", { headers: { "X-Preview": "1" }, mode: "same-origin" });
+      const response = await fetch("/cards", {
+        headers: { "X-Preview": "1" },
+        mode: "same-origin",
+      });
       if (!response.ok) throw new Error(await response.text());
       const deck = await response.json();
       status = deck.length ? "" : "No local cards found. Check the notes root and sr/ mirrors.";
@@ -53,7 +66,7 @@
 <svelte:document onkeydown={navigate} />
 <nav aria-label="Local cards">
   <strong>Local preview</strong>
-  <Tree {root} selected={selected?.scope} select={row => display(0, row)} />
+  <Tree {root} selected={selected?.scope} select={(row) => display(0, row)} />
 </nav>
 <main>
   <section aria-label="Card preview">
@@ -70,8 +83,12 @@
       {/key}
       <footer>
         <button id="previous" disabled={!index} onclick={() => display(index - 1)}>Previous</button>
-        <button id="show" onclick={() => revealed = !revealed}>{revealed ? "Hide answer" : "Show answer"}</button>
-        <button id="next" disabled={index + 1 === selected.due} onclick={() => display(index + 1)}>Next</button>
+        <button id="show" onclick={() => (revealed = !revealed)}>
+          {revealed ? "Hide answer" : "Show answer"}
+        </button>
+        <button id="next" disabled={index + 1 === selected.due} onclick={() => display(index + 1)}>
+          Next
+        </button>
       </footer>
     {/if}
   </section>

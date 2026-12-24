@@ -34,7 +34,7 @@ function notesRepo(t) {
   return { cwd, git };
 }
 
-test("sync counts excluded changes once per status entry and stays quiet on clean HEAD", t => {
+test("sync counts excluded changes once per status entry and stays quiet on clean HEAD", (t) => {
   const { cwd, git } = notesRepo(t);
   const warn = t.mock.method(console, "warn", () => {});
   const deck = snapshot(cwd);
@@ -54,7 +54,7 @@ test("sync counts excluded changes once per status entry and stays quiet on clea
   assert.equal(warn.mock.callCount(), 2);
 });
 
-test("invalid committed mirrors block sync and committed removals yield an empty deck", t => {
+test("invalid committed mirrors block sync and committed removals yield an empty deck", (t) => {
   const { cwd, git } = notesRepo(t);
   writeFileSync(join(cwd, "sr/a.md"), "⟦invalid⟧");
   git("commit", "-am", "invalid");
@@ -64,7 +64,7 @@ test("invalid committed mirrors block sync and committed removals yield an empty
   assert.deepEqual(snapshot(cwd).cards, []);
 });
 
-test("committed note presence changes the link without changing the card or scope", async t => {
+test("committed note presence changes the link without changing the card or scope", async (t) => {
   const db = await studyDatabase(t);
   const { cwd, git } = notesRepo(t);
   const scope = "owner/notes/a.md";
@@ -93,25 +93,55 @@ test("committed note presence changes the link without changing the card or scop
   assert.equal(unlinked.source, null);
 });
 
-const card = { slug: "a", path: "File.md", source: null, kind: "qa", hints: [], prompt: "Q", answer: "A" };
+const card = {
+  slug: "a",
+  path: "File.md",
+  source: null,
+  kind: "qa",
+  hints: [],
+  prompt: "Q",
+  answer: "A",
+};
 
-test("read-only diff distinguishes changes and an explicitly empty deck", async t => {
+test("read-only diff distinguishes changes and an explicitly empty deck", async (t) => {
   const db = await studyDatabase(t);
   for (const slug of ["b", "c", "d", "e"]) {
-    await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
-      VALUES (?1, 'repo', ?1, 'File.md', 'Q', 'A', 0, ?2)`).bind(slug, Number(slug === "c")).run();
+    await db
+      .prepare(
+        `INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
+      VALUES (?1, 'repo', ?1, 'File.md', 'Q', 'A', 0, ?2)`,
+      )
+      .bind(slug, Number(slug === "c"))
+      .run();
   }
   const before = await db.prepare("SELECT * FROM cards").all();
-  const plan = await preview(db, "repo", "main", [card, { ...card, slug: "b", prompt: "edited" },
-    { ...card, slug: "c" }, { ...card, slug: "e" }]);
-  assert.deepEqual(plan.changes.map(c => c.action), ["add", "edit", "restore", "suspend"]);
+  const plan = await preview(db, "repo", "main", [
+    card,
+    { ...card, slug: "b", prompt: "edited" },
+    { ...card, slug: "c" },
+    { ...card, slug: "e" },
+  ]);
+  assert.deepEqual(
+    plan.changes.map((c) => c.action),
+    ["add", "edit", "restore", "suspend"],
+  );
   assert.equal((await preview(db, "repo", "main", [])).changes.length, 3);
-  assert.deepEqual((await preview(db, "repo", "main", ["b", "d", "e"].map(slug => ({ ...card, slug })))).changes, []);
+  assert.deepEqual(
+    (
+      await preview(
+        db,
+        "repo",
+        "main",
+        ["b", "d", "e"].map((slug) => ({ ...card, slug })),
+      )
+    ).changes,
+    [],
+  );
   assert.deepEqual((await db.prepare("SELECT * FROM cards").all()).results, before.results);
   assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
 });
 
-test("sync publishes unpushed commits, rejects moved HEAD and restores detached revisions", async t => {
+test("sync publishes unpushed commits, rejects moved HEAD and restores detached revisions", async (t) => {
   const db = await studyDatabase(t);
   const { cwd, git } = notesRepo(t);
   const target = { database_name: "local", database_id: "test" };
@@ -120,20 +150,27 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
   await reviewChanges(db, target, cwd, original, () => false);
   assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
 
-  await assert.rejects(reviewChanges(db, target, cwd, original, () => {
-    git("checkout", "-b", "draft");
-    writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n⟦second⟧");
-    git("commit", "-am", "second");
-    return true;
-  }), /Local HEAD or repository changed/);
+  await assert.rejects(
+    reviewChanges(db, target, cwd, original, () => {
+      git("checkout", "-b", "draft");
+      writeFileSync(join(cwd, "sr/a.md"), "<!-- sr:a -->\n⟦second⟧");
+      git("commit", "-am", "second");
+      return true;
+    }),
+    /Local HEAD or repository changed/,
+  );
   assert.equal(await db.prepare("SELECT * FROM publications").first(), null);
 
   const latest = snapshot(cwd);
   assert.equal(latest.branch, "draft");
   await reviewChanges(db, target, cwd, latest, () => true);
   assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "second");
-  const state = async () => Promise.all(["cards", "publications"].map(async table =>
-    (await db.prepare(`SELECT * FROM ${table}`).all()).results));
+  const state = async () =>
+    Promise.all(
+      ["cards", "publications"].map(
+        async (table) => (await db.prepare(`SELECT * FROM ${table}`).all()).results,
+      ),
+    );
   const published = await state();
   git("commit", "--allow-empty", "-m", "unchanged deck");
   await reviewChanges(db, target, cwd, snapshot(cwd), assert.fail);
@@ -143,10 +180,13 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
   const detached = snapshot(cwd);
   assert.equal(detached.branch, "HEAD");
   const origin = git("remote", "get-url", "origin").toString().trim();
-  await assert.rejects(reviewChanges(db, target, cwd, detached, () => {
-    git("remote", "set-url", "origin", "https://github.com/Owner/Other.git");
-    return true;
-  }), /Local HEAD or repository changed/);
+  await assert.rejects(
+    reviewChanges(db, target, cwd, detached, () => {
+      git("remote", "set-url", "origin", "https://github.com/Owner/Other.git");
+      return true;
+    }),
+    /Local HEAD or repository changed/,
+  );
   assert.equal(snapshot(cwd).sha, detached.sha);
   assert.deepEqual(await state(), published);
   git("remote", "set-url", "origin", origin);
@@ -155,11 +195,11 @@ test("sync publishes unpushed commits, rejects moved HEAD and restores detached 
   assert.equal((await db.prepare("SELECT answer FROM cards").first()).answer, "first");
 });
 
-test("one publisher wins; edits preserve concurrent ratings and failures roll back", async t => {
+test("one publisher wins; edits preserve concurrent ratings and failures roll back", async (t) => {
   const db = await studyDatabase(t);
   const first = await preview(db, "repo", "first", [card]);
   const attempts = await Promise.allSettled([publish(db, first), publish(db, first)]);
-  assert.equal(attempts.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
   await assert.rejects(publish(db, first), /Stale/);
   const question = (await readQueue(db, "")).card;
   const edit = await preview(db, "repo", "second", [{ ...card, answer: "changed" }]);
@@ -172,24 +212,38 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   assert.equal(updated.due, due);
   assert.ok(updated.fsrs);
   await publish(db, await preview(db, "other", "first", [card]));
-  await db.prepare(`CREATE TRIGGER fail BEFORE UPDATE ON publications
-    BEGIN SELECT RAISE(ABORT, 'publication failed'); END`).run();
+  await db
+    .prepare(
+      `CREATE TRIGGER fail BEFORE UPDATE ON publications
+    BEGIN SELECT RAISE(ABORT, 'publication failed'); END`,
+    )
+    .run();
   const remove = await preview(db, "repo", "third", []);
   await assert.rejects(publish(db, remove), /publication failed/);
   assert.deepEqual(await read(), updated);
   assert.deepEqual(await preview(db, "repo", "third", []), remove);
   await db.prepare("DROP TRIGGER fail").run();
-  await assert.rejects(publish(db, { ...remove, changes: Array(50).fill(remove.changes[0]) }), /Too many/);
+  await assert.rejects(
+    publish(db, { ...remove, changes: Array(50).fill(remove.changes[0]) }),
+    /Too many/,
+  );
   await publish(db, remove);
   assert.equal((await read()).suspended, 1);
-  assert.equal(await db.prepare("SELECT suspended FROM cards WHERE repository='other'").first("suspended"), 0);
+  assert.equal(
+    await db.prepare("SELECT suspended FROM cards WHERE repository='other'").first("suspended"),
+    0,
+  );
 });
 
-test("one authored card retains identity, history and schedule across the full lifecycle", async t => {
+test("one authored card retains identity, history and schedule across the full lifecycle", async (t) => {
   const db = await studyDatabase(t);
   const repo = "fixture/notes";
   const read = () => db.prepare("SELECT * FROM cards").first();
-  const history = () => db.prepare("SELECT * FROM reviews").all().then(result => result.results);
+  const history = () =>
+    db
+      .prepare("SELECT * FROM reviews")
+      .all()
+      .then((result) => result.results);
   /** Parse each revision the way the portable skill does, including a valid empty deck. */
   async function commit(revision, path, text) {
     const files = new Map();
@@ -221,7 +275,10 @@ test("one authored card retains identity, history and schedule across the full l
   assert.equal(suspended.suspended, 1);
   const restored = await commit("restore", "Two.md", text);
   assert.equal(restored.suspended, 0);
-  assert.deepEqual([edited, moved, suspended, restored].map(row => row.version), [3, 4, 5, 6]);
+  assert.deepEqual(
+    [edited, moved, suspended, restored].map((row) => row.version),
+    [3, 4, 5, 6],
+  );
   for (const row of [edited, moved, suspended, restored]) {
     assert.equal(row.id, original.id);
     assert.equal(row.due, due);

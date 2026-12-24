@@ -24,6 +24,10 @@ try {
     throw new Error(usage);
   }
 } catch (error) {
-  console.error(error.cmd ? "Cannot read the local Git snapshot. Check HEAD and the GitHub origin." : error.message);
+  console.error(
+    error.cmd
+      ? "Cannot read the local Git snapshot. Check HEAD and the GitHub origin."
+      : error.message,
+  );
   process.exitCode = 1;
 }

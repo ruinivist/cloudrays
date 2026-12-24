@@ -5,7 +5,9 @@
   import { markdown } from "./render.js";
 
   let { card, revealed = $bindable(false), preview = false } = $props();
-  let [solution, explanation] = $derived(card.kind === "qa" ? answerParts(card.answer) : [card.answer]);
+  let [solution, explanation] = $derived(
+    card.kind === "qa" ? answerParts(card.answer) : [card.answer],
+  );
   let prompt;
 
   /** Start each prompt at the top of its pane. */
@@ -21,8 +23,16 @@
 
   /** Keep keyboard reveal local to the current question. */
   function space(event) {
-    if (event.key !== " " || event.repeat || event.isComposing || event.altKey ||
-        event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      event.key !== " " ||
+      event.repeat ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
     if (event.target === prompt || (!preview && event.target === document.body)) {
       event.preventDefault();
       if (preview || !revealed) revealed = !revealed;
@@ -32,7 +42,9 @@
 
 <svelte:document onkeydown={space} />
 <article>
-  <div id="prompt" tabindex="-1" bind:this={prompt} {@attach start}>{@html markdown(card.prompt)}</div>
+  <div id="prompt" tabindex="-1" bind:this={prompt} {@attach start}>
+    {@html markdown(card.prompt)}
+  </div>
   {#if revealed}
     <div id="answer" tabindex="-1" {@attach focusAnswer}>{@html markdown(solution)}</div>
   {/if}

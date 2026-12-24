@@ -13,7 +13,11 @@ export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 /** Reject malformed API input before touching the deck. */
 async function study(request: Request, path: string, db: D1Database, origin: string) {
   const { headers } = request;
-  if (request.method !== "POST" || headers.get("Origin") !== origin || headers.get("X-Study") !== "1") {
+  if (
+    request.method !== "POST" ||
+    headers.get("Origin") !== origin ||
+    headers.get("X-Study") !== "1"
+  ) {
     return new Response(null, { status: 403 });
   }
   if (headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
@@ -26,9 +30,15 @@ async function study(request: Request, path: string, db: D1Database, origin: str
   }
   if (path === "/api/rate" && body) {
     const { id, version } = body;
-    const rating = ratings.find(value => value === body.rating);
-    if (typeof id === "string" && id.trim() && typeof version === "number" &&
-        Number.isSafeInteger(version) && version > 0 && rating) {
+    const rating = ratings.find((value) => value === body.rating);
+    if (
+      typeof id === "string" &&
+      id.trim() &&
+      typeof version === "number" &&
+      Number.isSafeInteger(version) &&
+      version > 0 &&
+      rating
+    ) {
       const due = await recordReview(db, { id, version }, rating);
       return Response.json({ saved: due !== null }, { status: due === null ? 409 : 200 });
     }
@@ -40,7 +50,11 @@ async function study(request: Request, path: string, db: D1Database, origin: str
 export async function serve(request: Request, env: StudyEnv, origin: string) {
   const url = new URL(request.url);
   const from = request.headers.get("Origin");
-  if (url.origin !== origin || request.headers.get("Host") !== url.host || (from !== null && from !== origin)) {
+  if (
+    url.origin !== origin ||
+    request.headers.get("Host") !== url.host ||
+    (from !== null && from !== origin)
+  ) {
     return new Response(null, { status: 403 });
   }
 
@@ -52,8 +66,10 @@ export async function serve(request: Request, env: StudyEnv, origin: string) {
     response.headers.delete("Access-Control-Allow-Origin");
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
-    response.headers.set("Content-Security-Policy",
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+    response.headers.set(
+      "Content-Security-Policy",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+    );
     return response;
   } catch {
     return new Response(null, { status: 503 });

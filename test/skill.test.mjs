@@ -11,7 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { experimental_readRawConfig } from "wrangler";
 
-test("rehearse documented Git commands for mirror-only creation and revision", t => {
+test("rehearse documented Git commands for mirror-only creation and revision", (t) => {
   const root = mkdtempSync(join(tmpdir(), "authorship-"));
   t.after(() => rmSync(root, { recursive: true }));
   const skill = join(root, "flashcards");
@@ -25,7 +25,8 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
 
   const cwd = join(root, "notes");
   mkdirSync(join(cwd, "sr"), { recursive: true });
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const git = (...args) =>
+    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
   const mirror = "sr/Topic [1].md";
   const note = "Topic [1].md";
   git("init", "-b", "main");
@@ -39,8 +40,15 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
   writeFileSync(join(cwd, note), "additional unstaged work");
   const staged = git("diff", "--cached");
   const unstaged = git("diff");
-  const validate = () => execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), "validate"], { cwd, stdio: "pipe" });
-  for (const [text, subject] of [["first", "feat: add topic cards"], ["revised", "NOTES: clarify topic"]]) {
+  const validate = () =>
+    execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), "validate"], {
+      cwd,
+      stdio: "pipe",
+    });
+  for (const [text, subject] of [
+    ["first", "feat: add topic cards"],
+    ["revised", "NOTES: clarify topic"],
+  ]) {
     assert.equal(git("--literal-pathspecs", "status", "--porcelain", "--", mirror), "");
     writeFileSync(join(cwd, mirror), `<!-- sr:topic -->\n⟦${text}⟧`);
     validate();
@@ -58,7 +66,7 @@ test("rehearse documented Git commands for mirror-only creation and revision", t
   assert.equal(git("rev-parse", "HEAD"), head);
 });
 
-test("upgrading a skill removes local review and preserves preview and sync", t => {
+test("upgrading a skill removes local review and preserves preview and sync", (t) => {
   const root = mkdtempSync(join(tmpdir(), "skill-"));
   t.after(() => rmSync(root, { recursive: true }));
   const skill = join(root, "skill");
@@ -70,19 +78,29 @@ test("upgrading a skill removes local review and preserves preview and sync", t 
   mkdirSync(join(skill, "dist/study"));
   writeFileSync(join(skill, "src/local-study.ts"), "");
   build();
-  for (const file of ["wrangler.study.jsonc", "src/local-study.ts", "src/study-http.ts",
-    "src/study/queue.ts", "src/study/review.ts", "dist/study"]) {
+  for (const file of [
+    "wrangler.study.jsonc",
+    "src/local-study.ts",
+    "src/study-http.ts",
+    "src/study/queue.ts",
+    "src/study/review.ts",
+    "dist/study",
+  ]) {
     assert.equal(existsSync(join(skill, file)), false, file);
   }
 
-  const run = command => execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), command],
-    { cwd: root, encoding: "utf8", stdio: "pipe" });
+  const run = (command) =>
+    execFileSync(process.execPath, [join(skill, "scripts/flashcards.mjs"), command], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
   assert.equal(run("--help").trim(), "Usage: flashcards validate | preview [sr/path.md] | sync");
   assert.throws(() => run("study"), /Usage: flashcards/);
   assert.ok(existsSync(join(skill, "dist/preview/preview.html")));
   const config = JSON.parse(readFileSync(join(skill, "scripts/wrangler.json"), "utf8"));
   assert.deepEqual(Object.keys(config).sort(), ["compatibility_date", "d1_databases", "name"]);
   const hosted = experimental_readRawConfig({ config: "wrangler.jsonc" }).rawConfig;
-  const target = hosted.d1_databases.find(db => db.binding === "STUDY_DB");
+  const target = hosted.d1_databases.find((db) => db.binding === "STUDY_DB");
   assert.deepEqual(config.d1_databases, [{ ...target, remote: true }]);
 });

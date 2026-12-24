@@ -10,27 +10,37 @@ import { createServer } from "node:http";
 import { localCards } from "./validate.mjs";
 
 const root = new URL("../dist/preview/", import.meta.url);
-const assets = new Set(readdirSync(new URL("assets/", root)).map(name => "/assets/" + name));
+const assets = new Set(readdirSync(new URL("assets/", root)).map((name) => "/assets/" + name));
 const types = {
-  html: "text/html", js: "text/javascript", css: "text/css",
-  woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf",
+  html: "text/html",
+  js: "text/javascript",
+  css: "text/css",
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
 };
 
 /** Serve a single allowlisted asset or a fresh set of local prompts and answers. */
 function respond(req, res, mirror) {
   res.setHeader("Cache-Control", "no-store");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+  );
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("X-Content-Type-Options", "nosniff");
   const host = `127.0.0.1:${req.socket.localPort}`;
-  if (req.method !== "GET" || req.headers.host !== host ||
-      (req.headers.origin && req.headers.origin !== `http://${host}`)) {
+  if (
+    req.method !== "GET" ||
+    req.headers.host !== host ||
+    (req.headers.origin && req.headers.origin !== `http://${host}`)
+  ) {
     return res.writeHead(403).end();
   }
 
   if (req.url === "/cards" && req.headers["x-preview"] === "1") {
     try {
-      const cards = localCards(mirror).map(card => ({ ...card, path: "sr/" + card.path }));
+      const cards = localCards(mirror).map((card) => ({ ...card, path: "sr/" + card.path }));
       return res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(cards));
     } catch (error) {
       return res.writeHead(422, { "Content-Type": "text/plain; charset=utf-8" }).end(error.message);

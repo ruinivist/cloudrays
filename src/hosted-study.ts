@@ -9,8 +9,12 @@ import { serve, type StudyEnv } from "./study-http.ts";
 import { countDue } from "./study/queue.ts";
 
 type HostedEnv = StudyEnv & {
-  ACCESS_TEAM: string; ACCESS_AUD: string; OWNER_EMAIL: string;
-  STUDY_ORIGIN: string; REMINDER_SENDER?: string; EMAIL?: SendEmail;
+  ACCESS_TEAM: string;
+  ACCESS_AUD: string;
+  OWNER_EMAIL: string;
+  STUDY_ORIGIN: string;
+  REMINDER_SENDER?: string;
+  EMAIL?: SendEmail;
 };
 let keys: ReturnType<typeof createRemoteJWKSet> | undefined;
 
@@ -44,7 +48,10 @@ export default {
     const issuer = `https://${ACCESS_TEAM}.cloudflareaccess.com`;
     keys ??= createRemoteJWKSet(new URL("/cdn-cgi/access/certs", issuer));
     const verified = await jwtVerify(token, keys, {
-      issuer, audience: ACCESS_AUD, algorithms: ["RS256"], requiredClaims: ["exp"],
+      issuer,
+      audience: ACCESS_AUD,
+      algorithms: ["RS256"],
+      requiredClaims: ["exp"],
     }).catch(() => null);
     if (verified?.payload.email !== OWNER_EMAIL) return new Response(null, { status: 403 });
 

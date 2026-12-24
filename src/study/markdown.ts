@@ -35,14 +35,23 @@ function scan(text: string, unclosed: (line: number) => void) {
   if (fence) unclosed(opening);
 
   // Code spans may cross lines but not fenced blocks or paragraph breaks.
-  const visible = lines.map(row => row.literal ? " ".repeat(row.raw.length) : row.raw);
+  const visible = lines.map((row) => (row.literal ? " ".repeat(row.raw.length) : row.raw));
   for (let i = 0; i < lines.length;) {
-    if (lines[i].literal || !visible[i].trim()) { i++; continue; }
+    if (lines[i].literal || !visible[i].trim()) {
+      i++;
+      continue;
+    }
     const start = i++;
     while (i < lines.length && !lines[i].literal && visible[i].trim()) i++;
-    const masked = visible.slice(start, i).join("\n")
-      .replace(/(?<![\\`])(?:\\\\)*(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, match => match.replace(/[^\n]/g, " "));
-    masked.split("\n").forEach((line, n) => { visible[start + n] = line; });
+    const masked = visible
+      .slice(start, i)
+      .join("\n")
+      .replace(/(?<![\\`])(?:\\\\)*(`+)(?!`)[^]*?(?<!`)\1(?!`)/g, (match) =>
+        match.replace(/[^\n]/g, " "),
+      );
+    masked.split("\n").forEach((line, n) => {
+      visible[start + n] = line;
+    });
   }
   return lines.map(({ raw, line }, index) => {
     const heading = /^ {0,3}#{1,6}[ \t]+.+/.test(raw) && visible[index].trimStart().startsWith("#");
@@ -58,7 +67,7 @@ export function answerParts(answer: string) {
     if (raw === visible && visible.trim() === "<!-- explanation -->") parts.push("");
     else parts[parts.length - 1] += raw + "\n";
   }
-  return parts.map(part => part.trim());
+  return parts.map((part) => part.trim());
 }
 
 /** Separate the outer question and answer from nested hints in reading order. */
@@ -91,11 +100,13 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
     } else if (tag[0] === "</summary>") {
       if (!current || !summary) return fail(tag.index, malformed);
       current.summary = content.trim();
-      if (stack.length === 2 && current.summary !== "Hint") return fail(tag.index, "expected Hint summary");
+      if (stack.length === 2 && current.summary !== "Hint")
+        return fail(tag.index, "expected Hint summary");
       if (!current.summary) return fail(tag.index, "empty question");
       summary = false;
     } else if (tag[0] === "</details>" && current && current.summary && !summary) {
-      if (!current.body.trim()) return fail(tag.index, stack.length === 2 ? "empty hint" : "empty answer");
+      if (!current.body.trim())
+        return fail(tag.index, stack.length === 2 ? "empty hint" : "empty answer");
       stack.pop();
       if (stack.length) hints.push(current.body.trim());
       else {
@@ -105,9 +116,11 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
     } else return fail(tag.index, malformed);
   }
   if (stack.length || !answer) return fail(0, "unclosed details or summary");
-  if (raw.slice(cursor).trim()) return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
+  if (raw.slice(cursor).trim())
+    return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
   const parts = answerParts(answer);
-  if (parts.length > 2 || parts.includes("")) return fail(0, "expected an answer and one nonempty explanation");
+  if (parts.length > 2 || parts.includes(""))
+    return fail(0, "expected an answer and one nonempty explanation");
   return { kind: "qa" as const, prompt, answer, hints };
 }
 
@@ -130,11 +143,20 @@ function cloze(raw: string, visible: string, fail: (offset: number, reason: stri
   }
   if (!cursor) return fail(0, "missing cloze blank");
   const tail = raw.slice(cursor);
-  return { kind: "cloze" as const, prompt: (prompt + tail).trim(), answer: (answer + tail).trim(), hints: [] };
+  return {
+    kind: "cloze" as const,
+    prompt: (prompt + tail).trim(),
+    answer: (answer + tail).trim(),
+    hints: [],
+  };
 }
 
 /** Parse card files and resolve optional note paths without reading note contents. */
-export function validateDeck(repository: string, files: ReadonlyMap<string, string>, paths = files) {
+export function validateDeck(
+  repository: string,
+  files: ReadonlyMap<string, string>,
+  paths = files,
+) {
   const cards: AuthoredCard[] = [];
   const errors: string[] = [];
   const slugs = new Map<string, string>();
@@ -142,10 +164,11 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
   for (const [path, text] of files) {
     if (!path.startsWith("sr/") || !/\.md$/i.test(path)) continue;
     const note = path.slice(3);
-    const source = !note.startsWith("sr/") && paths.has(note)
-      ? `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`
-      : null;
-    const lines = scan(text, line => errors.push(`${path}:${line}: unclosed code fence`));
+    const source =
+      !note.startsWith("sr/") && paths.has(note)
+        ? `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`
+        : null;
+    const lines = scan(text, (line) => errors.push(`${path}:${line}: unclosed code fence`));
 
     for (let i = 0; i < lines.length;) {
       const { visible, heading, line } = lines[i++];
@@ -163,10 +186,11 @@ export function validateDeck(repository: string, files: ReadonlyMap<string, stri
       else slugs.set(slug, location);
 
       const start = i;
-      while (i < lines.length && !lines[i].heading && !/^\s*<!--\s*sr\b/i.test(lines[i].visible)) i++;
+      while (i < lines.length && !lines[i].heading && !/^\s*<!--\s*sr\b/i.test(lines[i].visible))
+        i++;
       const body = lines.slice(start, i);
-      const raw = body.map(row => row.raw).join("\n");
-      const syntax = body.map(row => row.visible).join("\n");
+      const raw = body.map((row) => row.raw).join("\n");
+      const syntax = body.map((row) => row.visible).join("\n");
       if (!raw.trim()) {
         errors.push(`${location}: missing card body`);
         continue;

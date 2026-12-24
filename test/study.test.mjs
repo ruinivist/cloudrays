@@ -8,27 +8,40 @@ import { studyDatabase } from "../fixtures/study-db.mjs";
 import { readQueue } from "../src/study/queue.ts";
 import { recordReview } from "../src/study/review.ts";
 
-test("two tabs agree on due ordering and cannot both rate a version", async t => {
+test("two tabs agree on due ordering and cannot both rate a version", async (t) => {
   const db = await studyDatabase(t);
-  for (const [id, due] of [["b", 1], ["a", 1], ["0", 2]]) {
-    await db.prepare("INSERT INTO cards(id, due, prompt, answer, path, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'n.md', 'a/test', ?1)")
-      .bind(id, due).run();
+  for (const [id, due] of [
+    ["b", 1],
+    ["a", 1],
+    ["0", 2],
+  ]) {
+    await db
+      .prepare(
+        "INSERT INTO cards(id, due, prompt, answer, path, repository, slug) VALUES (?1, ?2, 'Q', 'A', 'n.md', 'a/test', ?1)",
+      )
+      .bind(id, due)
+      .run();
   }
-  const [{ tree, card: first }, { card: second }] = await Promise.all([readQueue(db, ""), readQueue(db, "")]);
+  const [{ tree, card: first }, { card: second }] = await Promise.all([
+    readQueue(db, ""),
+    readQueue(db, ""),
+  ]);
   assert.equal(tree.due, 3);
   assert.equal(first.id, "a");
   assert.deepEqual(first, second);
   const ratings = await Promise.all([
-    recordReview(db, first, "Good"), recordReview(db, second, "Easy"),
+    recordReview(db, first, "Good"),
+    recordReview(db, second, "Easy"),
   ]);
-  assert.equal(ratings.filter(value => value !== null).length, 1);
+  assert.equal(ratings.filter((value) => value !== null).length, 1);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 1);
   assert.equal((await readQueue(db, "")).card.id, "b");
 });
 
-test("suspended cards are neither due nor rateable, even with a matching version", async t => {
+test("suspended cards are neither due nor rateable, even with a matching version", async (t) => {
   const db = await studyDatabase(t);
-  const insert = db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
+  const insert =
+    db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due, suspended)
     VALUES (?, ?, 'slug', 'note.md', 'Q', 'A', 0, 1)`);
   await insert.bind("a", "first").run();
   await insert.bind("b", "other").run();

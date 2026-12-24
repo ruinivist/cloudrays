@@ -30,12 +30,14 @@ export async function offerShortcut(cli, bin, path, ask = confirm) {
   }
 
   const directories = path.split(delimiter);
-  if (current || directories.some(dir => existsSync(join(dir, "flashcards")))) {
+  if (current || directories.some((dir) => existsSync(join(dir, "flashcards")))) {
     return "An existing flashcards command or path was left unchanged.";
   }
-  console.log("Recommended for terminal use: a flashcards shortcut so you can run flashcards preview.");
+  console.log(
+    "Recommended for terminal use: a flashcards shortcut so you can run flashcards preview.",
+  );
   if (!directories.includes(bin)) return `Skipped shortcut because ${bin} is outside PATH.`;
-  if (!await ask(link)) return "Skipped shortcut. Use the executable path above.";
+  if (!(await ask(link))) return "Skipped shortcut. Use the executable path above.";
 
   symlinkSync(cli, link);
   return `Created ${link}. Try flashcards --help.`;
@@ -47,8 +49,12 @@ if (import.meta.main) {
   execFileSync(process.execPath, ["scripts/build-skill.mjs", skill], { stdio: "inherit" });
   execFileSync("npm", ["install", "--prefix", skill], { stdio: "inherit" });
 
-  console.log('Run directly from your notes folder:\n  "$HOME/.agents/skills/flashcards/scripts/flashcards.mjs" preview');
-  console.log('For sync, sign in if needed:\n  "$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login');
+  console.log(
+    'Run directly from your notes folder:\n  "$HOME/.agents/skills/flashcards/scripts/flashcards.mjs" preview',
+  );
+  console.log(
+    'For sync, sign in if needed:\n  "$HOME/.agents/skills/flashcards/node_modules/.bin/wrangler" login',
+  );
   try {
     const prefix = execFileSync("npm", ["prefix", "-g"], { encoding: "utf8" }).trim();
     console.log(await offerShortcut(cli, join(prefix, "bin"), process.env.PATH));

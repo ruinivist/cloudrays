@@ -10,6 +10,7 @@ Keep scheduling data, edit logs and agent commentary out of the mirror.
 
 ```markdown
 <!-- sr:bond-zcb-duration -->
+
 A zero-coupon bond maturing in $T$ years has duration ⟦$T$ years⟧.
 
 At annual effective yield $y$, modified duration is ⟦$T/(1+y)$ years⟧.
@@ -34,6 +35,7 @@ the brackets to keep it visible.
 
 ````markdown
 <!-- sr:check-value -->
+
 ```python
 if x == ⟦42⟧:
     ⟦print(x)⟧
@@ -71,6 +73,7 @@ $$
 <details><summary>Hint</summary>Which term in the terminal log price varies across outcomes?</details>
 
 <!-- explanation -->
+
 Under the risk-neutral measure, $\ln S_T=\ln S_0+(r-\tfrac12\sigma^2)T+\sigma\sqrt T Z$ with $Z$ standard normal.
 
 The random term averages to zero. Subtracting $\ln K$ from the mean gives the numerator because $\ln S_0-\ln K=\ln(S_0/K)$. Only the random term varies, so the standard deviation is $\sigma\sqrt T$.

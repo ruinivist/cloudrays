@@ -16,15 +16,21 @@ test("math and Markdown render outside literal code only", () => {
 });
 
 test("markup, unsafe links, image embeds and trusted commands stay inert", () => {
-  const html = markdown(String.raw`<script>alert(1)</script> [x](javascript:alert) ![x](https://example.com/x)
+  const html =
+    markdown(String.raw`<script>alert(1)</script> [x](javascript:alert) ![x](https://example.com/x)
   $\href{https://example.com}{x}$ $\includegraphics{https://example.com/x}$`);
   assert.doesNotMatch(html, /<(script|img|a)\b/i);
-  assert.match(markdown("[source](https://example.com)"), /<a href="https:\/\/example.com">source<\/a>/);
+  assert.match(
+    markdown("[source](https://example.com)"),
+    /<a href="https:\/\/example.com">source<\/a>/,
+  );
   assert.equal(markdown("![description](https://example.com/x)").trim(), "<p>description</p>");
 });
 
 test("prices cannot consume another price, a formula or literal code", () => {
-  const html = markdown("Costs $5. Run `echo $HOME`.\n\nPrice $5 and `$var`\n\nPrice $5 or $10 with $x$.");
+  const html = markdown(
+    "Costs $5. Run `echo $HOME`.\n\nPrice $5 and `$var`\n\nPrice $5 or $10 with $x$.",
+  );
   assert.match(html, /Costs \$5\. Run <code>echo \$HOME<\/code>/);
   assert.match(html, /Price \$5 and <code>\$var<\/code>/);
   assert.match(html, /Price \$5 or \$10 with <span class="katex">/);
@@ -42,7 +48,9 @@ test("only card roles become spans in Markdown and math", () => {
   assert.match(html, /<span class="concept">mean<\/span>/);
   assert.match(html, /class="enclosing condition"/);
   assert.doesNotMatch(html, /<a /);
-  const unsafe = markdown(String.raw`[x](#other) $\htmlClass{target other}{x}$ $\htmlStyle{display:none}{x}$`);
+  const unsafe = markdown(
+    String.raw`[x](#other) $\htmlClass{target other}{x}$ $\htmlStyle{display:none}{x}$`,
+  );
   assert.doesNotMatch(unsafe, /<a |class="enclosing|style="display:none/);
   assert.match(markdown("`[x](#target)`"), /<code>\[x\]\(#target\)<\/code>/);
 });

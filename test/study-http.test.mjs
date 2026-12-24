@@ -9,43 +9,72 @@ import { studyDatabase } from "../fixtures/study-db.mjs";
 import { serve } from "../src/study-http.ts";
 
 const origin = "https://study.example.com";
-const headers = { Host: new URL(origin).host, Origin: origin, "X-Study": "1", "Content-Type": "application/json" };
+const headers = {
+  Host: new URL(origin).host,
+  Origin: origin,
+  "X-Study": "1",
+  "Content-Type": "application/json",
+};
 const grade = { id: "a", version: 1, rating: "Good" };
 
 /** Exercise the same JSON boundary as the hosted tab. */
 function post(db, route, data, overrides = {}) {
   const request = new Request(`${origin}/api/${route}`, {
-    method: "POST", headers, body: JSON.stringify(data), ...overrides,
+    method: "POST",
+    headers,
+    body: JSON.stringify(data),
+    ...overrides,
   });
   return serve(request, { STUDY_DB: db }, origin);
 }
 
 test("only the configured origin can access the queue and ratings", async () => {
-  for (const [name, value] of [["Host", "other.test"], ["Origin", "https://other.test"], ["Origin"], ["X-Study"]]) {
+  for (const [name, value] of [
+    ["Host", "other.test"],
+    ["Origin", "https://other.test"],
+    ["Origin"],
+    ["X-Study"],
+  ]) {
     const changed = { ...headers };
     if (value) changed[name] = value;
     else delete changed[name];
     for (const route of ["rate", "queue"]) {
-      const response = await post(null, route, route === "rate" ? grade : { scope: "" }, { headers: changed });
+      const response = await post(null, route, route === "rate" ? grade : { scope: "" }, {
+        headers: changed,
+      });
       assert.equal(response.status, 403);
       assert.equal(response.headers.has("Access-Control-Allow-Origin"), false);
       assert.equal(await response.text(), "");
     }
   }
   assert.equal((await post(null, "rate", grade, { method: "GET", body: undefined })).status, 403);
-  assert.equal((await post(null, "rate", grade, { headers: { ...headers, "Content-Type": "text/plain" } })).status, 415);
+  assert.equal(
+    (await post(null, "rate", grade, { headers: { ...headers, "Content-Type": "text/plain" } }))
+      .status,
+    415,
+  );
   assert.equal((await post(null, "rate", grade, { body: "{" })).status, 400);
-  for (const invalid of [{ version: 0 }, { version: 1.5 }, { id: "" }, { rating: "OK" }, { rating: 3 }]) {
+  for (const invalid of [
+    { version: 0 },
+    { version: 1.5 },
+    { id: "" },
+    { rating: "OK" },
+    { rating: 3 },
+  ]) {
     assert.equal((await post(null, "rate", { ...grade, ...invalid })).status, 400);
   }
   assert.equal((await post(null, "queue", { scope: null })).status, 400);
   assert.equal((await post(null, "queue", { scope: "" })).status, 503);
 });
 
-test("concurrent browser ratings advance the queue exactly once", async t => {
+test("concurrent browser ratings advance the queue exactly once", async (t) => {
   const db = await studyDatabase(t);
-  await db.prepare(`INSERT INTO cards(id, repository, slug, path, prompt, answer, due)
-    VALUES ('a', 'me/deck', 'slug', 'n.md', 'Q', 'A', 0)`).run();
+  await db
+    .prepare(
+      `INSERT INTO cards(id, repository, slug, path, prompt, answer, due)
+    VALUES ('a', 'me/deck', 'slug', 'n.md', 'Q', 'A', 0)`,
+    )
+    .run();
   const queue = await post(db, "queue", { scope: "me/deck" });
   assert.equal(queue.status, 200);
   const { card } = await queue.json();
@@ -54,11 +83,15 @@ test("concurrent browser ratings advance the queue exactly once", async t => {
   assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 0);
 
   const results = await Promise.all([post(db, "rate", grade), post(db, "rate", grade)]);
-  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
-  assert.deepEqual(await results.find(r => r.ok).json(), { saved: true });
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.deepEqual(await results.find((r) => r.ok).json(), { saved: true });
   const updated = await post(db, "queue", { scope: "me/deck" });
   assert.equal((await updated.json()).card, null);
-  const { results: rows } = await db.prepare(`SELECT cards.version, due = next_due AS matches_due,
-    fsrs IS NOT NULL AS scheduled FROM cards JOIN reviews ON card_id = cards.id`).all();
+  const { results: rows } = await db
+    .prepare(
+      `SELECT cards.version, due = next_due AS matches_due,
+    fsrs IS NOT NULL AS scheduled FROM cards JOIN reviews ON card_id = cards.id`,
+    )
+    .all();
   assert.deepEqual(rows, [{ version: 2, matches_due: 1, scheduled: 1 }]);
 });

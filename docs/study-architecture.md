@@ -16,22 +16,22 @@ The local skill already publishes approved Git snapshots to D1. Maintaining a se
 
 The hosted Worker verifies the signed Access assertion before dispatching any request. It pins the configured origin and requires same-origin JSON requests for the queue and ratings. The website has no sync endpoint. Offline validation and local preview never reach D1. Preview serves parsed working-tree cards on loopback using the same Markdown and KaTeX renderer as review. It has no rating route.
 
-| Owner | Responsibilities |
-| --- | --- |
-| Study library | Parse mirrors, resolve sources, compare decks, apply approved changes, select cards, order hints, mask and reveal blanks, run FSRS and execute study SQL. |
-| Local skill | Read note conventions, edit mirrors, run bundled scripts, read local commits, present changes and obtain approval. |
-| Browser and hosted Worker | Render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker. |
+| Owner                     | Responsibilities                                                                                                                                          |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Study library             | Parse mirrors, resolve sources, compare decks, apply approved changes, select cards, order hints, mask and reveal blanks, run FSRS and execute study SQL. |
+| Local skill               | Read note conventions, edit mirrors, run bundled scripts, read local commits, present changes and obtain approval.                                        |
+| Browser and hosted Worker | Render Markdown and KaTeX, handle keyboard input and maintain the current interaction. Browser requests reach D1 through the Worker.                      |
 
 Keep client dependencies outside the library. Pass the D1 binding into storage operations. Return structured data, including card ID, version, source, Markdown and review outcomes. The browser renders these results. Keep scheduling policy and SQL in the library.
 
 ## Which copy wins?
 
-| Data | Authority | Identity |
-| --- | --- | --- |
-| Authored cards and source links | Local Git `HEAD` at sync | Repository and immutable slug |
-| Published deck | Last approved snapshot in D1 | Repository and published commit SHA |
-| Due dates, FSRS state and reviews | Shared remote D1 | Stable card ID and version |
-| Selected scope and reveal state | Browser tab | Card ID and version |
+| Data                              | Authority                    | Identity                            |
+| --------------------------------- | ---------------------------- | ----------------------------------- |
+| Authored cards and source links   | Local Git `HEAD` at sync     | Repository and immutable slug       |
+| Published deck                    | Last approved snapshot in D1 | Repository and published commit SHA |
+| Due dates, FSRS state and reviews | Shared remote D1             | Stable card ID and version          |
+| Selected scope and reveal state   | Browser tab                  | Card ID and version                 |
 
 A Git commit identifies a snapshot. A slug survives edits and file moves. A version protects a particular review or content revision. These identifiers serve different purposes.
 
@@ -41,12 +41,12 @@ A Git commit identifies a snapshot. A slug survives edits and file moves. A vers
 by selecting a local commit and approving the diff. Once committed, a snapshot
 can be published, backed up, or both, in either order.
 
-| Action | Result |
-| --- | --- |
-| Edit | Draft. Validate and preview the working tree, including untracked mirrors. |
-| Commit | Save. Git records a named snapshot that can be inspected and restored. |
-| Sync | Publish. Review the difference between local `HEAD` and D1, then confirm. |
-| Push | Back up. GitHub receives the selected commits independently of publication. |
+| Action | Result                                                                      |
+| ------ | --------------------------------------------------------------------------- |
+| Edit   | Draft. Validate and preview the working tree, including untracked mirrors.  |
+| Commit | Save. Git records a named snapshot that can be inspected and restored.      |
+| Sync   | Publish. Review the difference between local `HEAD` and D1, then confirm.   |
+| Push   | Back up. GitHub receives the selected commits independently of publication. |
 
 The working tree can contain half-written cards. A commit gives the owner
 a stable version to review while continuing to edit. Requiring remote

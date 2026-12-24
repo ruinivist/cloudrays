@@ -1,6 +1,17 @@
 /* Local preview: folder tree | card and navigation
    Keep controls reachable when the viewport narrows. */
-#tree li li .scope:only-child { margin-left: 0; }
-footer { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
-button:disabled { cursor: default; }
-#status { white-space: pre-line; }
+#tree li li .scope:only-child {
+  margin-left: 0;
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+button:disabled {
+  cursor: default;
+}
+#status {
+  white-space: pre-line;
+}

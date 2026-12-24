@@ -5,12 +5,25 @@
  */
 import { reviewStats } from "./review.ts";
 
-type QuestionRow = { fsrs: string | null; id: string; version: number; prompt: string; answer: string; hints: string; kind: string; source: string | null; path: string; repository: string };
+type QuestionRow = {
+  fsrs: string | null;
+  id: string;
+  version: number;
+  prompt: string;
+  answer: string;
+  hints: string;
+  kind: string;
+  source: string | null;
+  path: string;
+  repository: string;
+};
 
 /** Count active cards for email without loading note paths or card content. */
 export function countDue(db: D1Database, cutoff: number) {
-  return db.prepare("SELECT count(*) AS due FROM cards WHERE suspended = 0 AND due <= ?")
-    .bind(cutoff).first<number>("due");
+  return db
+    .prepare("SELECT count(*) AS due FROM cards WHERE suspended = 0 AND due <= ?")
+    .bind(cutoff)
+    .first<number>("due");
 }
 
 /** Prepare the ordered selection for the browser queue. */
@@ -27,10 +40,14 @@ function dueQuestion(db: D1Database, cutoff: number, scope: string) {
     }
   }
 
-  return db.prepare(`
+  return db
+    .prepare(
+      `
     SELECT id, version, fsrs, prompt, answer, hints, kind, source, repository, path FROM cards
     WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
-  `).bind(...bindings);
+  `,
+    )
+    .bind(...bindings);
 }
 
 export type Row = { scope: string; label: string; due: number; children: Row[] };
@@ -40,10 +57,14 @@ type Note = { repository: string; path: string; due: number };
 export async function readQueue(db: D1Database, scope: string) {
   const cutoff = Date.now();
   const [counts, selection] = await db.batch([
-    db.prepare(`
+    db
+      .prepare(
+        `
       SELECT repository, path, sum(due <= ?) AS due
       FROM cards WHERE suspended = 0 GROUP BY repository, path
-    `).bind(cutoff),
+    `,
+      )
+      .bind(cutoff),
     dueQuestion(db, cutoff, scope),
   ]);
   const notes = counts.results as Note[];
@@ -88,7 +109,8 @@ export async function readQueue(db: D1Database, scope: string) {
       labels.push(parent.label);
     }
     const leaf = child(parent, repository + "/" + file, filename.replace(/\.md$/i, ""), due);
-    if (selected?.repository === repository && selected.path === file) path = [...labels, leaf.label].join(" / ");
+    if (selected?.repository === repository && selected.path === file)
+      path = [...labels, leaf.label].join(" / ");
   }
 
   for (const row of rows.values()) row.children.sort((a, b) => a.label.localeCompare(b.label));
@@ -96,5 +118,9 @@ export async function readQueue(db: D1Database, scope: string) {
   if (!selected || missing) return { tree, card: null, missing };
 
   const { fsrs, hints, ...card } = selected;
-  return { tree, missing, card: { ...card, path, hints: JSON.parse(hints), stats: reviewStats(fsrs, cutoff) } };
+  return {
+    tree,
+    missing,
+    card: { ...card, path, hints: JSON.parse(hints), stats: reviewStats(fsrs, cutoff) },
+  };
 }

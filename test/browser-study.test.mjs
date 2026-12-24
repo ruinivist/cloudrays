@@ -19,11 +19,25 @@ const queue = () => Response.json({ tree, card });
 async function tab(t, deck) {
   const page = deck ? "preview/preview" : "study/index";
   const html = new URL(`../dist/${page}.html`, import.meta.url);
-  const { window } = new JSDOM(readFileSync(html), { url: deck ? "http://127.0.0.1/" : "https://study.example.com/" });
+  const { window } = new JSDOM(readFileSync(html), {
+    url: deck ? "http://127.0.0.1/" : "https://study.example.com/",
+  });
   t.after(() => window.close());
-  for (const name of ["window", "document", "Node", "Element", "Text", "Comment", "customElements", "HTMLElement", "MutationObserver"]) {
+  for (const name of [
+    "window",
+    "document",
+    "Node",
+    "Element",
+    "Text",
+    "Comment",
+    "customElements",
+    "HTMLElement",
+    "MutationObserver",
+  ]) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
-    t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
+    t.after(() =>
+      previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name],
+    );
     globalThis[name] = window[name];
   }
 
@@ -33,17 +47,27 @@ async function tab(t, deck) {
     calls.push([url, init.body && JSON.parse(init.body)]);
     return responses.shift() ?? (deck ? Response.json(deck) : queue());
   });
-  const get = selector => window.document.querySelector(selector);
-  const key = key => window.document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
+  const get = (selector) => window.document.querySelector(selector);
+  const key = (key) =>
+    window.document.activeElement.dispatchEvent(
+      new window.KeyboardEvent("keydown", { key, bubbles: true }),
+    );
   const script = get("script").getAttribute("src");
   await import(new URL(`.${script}?${t.name}`, html));
   await setImmediate();
   return { get, calls, responses, key };
 }
 
-test("preview resets hints, answer and focus when navigating local cards", async t => {
+test("preview resets hints, answer and focus when navigating local cards", async (t) => {
   const { get, calls, key } = await tab(t, [
-    { ...card, kind: "qa", answer: "Reference\n<!-- explanation -->\nReason", slug: "a", path: "sr/A.md", hints: ["First", "Second"] },
+    {
+      ...card,
+      kind: "qa",
+      answer: "Reference\n<!-- explanation -->\nReason",
+      slug: "a",
+      path: "sr/A.md",
+      hints: ["First", "Second"],
+    },
     { ...card, slug: "b", path: "sr/B.md", hints: [] },
   ]);
   assert.equal(document.activeElement, get("#prompt"));
@@ -80,7 +104,7 @@ test("preview resets hints, answer and focus when navigating local cards", async
   assert.deepEqual(calls, [["/cards", undefined]]);
 });
 
-test("review links to the whole note before and after reveal only when available", async t => {
+test("review links to the whole note before and after reveal only when available", async (t) => {
   const { get, responses, key } = await tab(t);
   assert.equal(get("#source"), null);
   const source = "https://github.com/a/notes/blob/main/Topic.md";
@@ -99,7 +123,7 @@ test("review links to the whole note before and after reveal only when available
   assert.equal(get("#source"), null);
 });
 
-test("Space reveals and both keys and buttons rate exactly the displayed version", async t => {
+test("Space reveals and both keys and buttons rate exactly the displayed version", async (t) => {
   const { get, calls, key, responses } = await tab(t);
   assert.match(get("#prompt").innerHTML, /Question/);
   key("1");
@@ -113,24 +137,32 @@ test("Space reveals and both keys and buttons rate exactly the displayed version
       assert.equal(document.activeElement, get("#answer"));
       assert.match(get("#answer").innerHTML, /Reference/);
       const buttons = [...document.querySelectorAll("#ratings button")];
-      assert.deepEqual(buttons.map(button => button.textContent), ["Again", "Hard", "Good", "Easy"]);
+      assert.deepEqual(
+        buttons.map((button) => button.textContent),
+        ["Again", "Hard", "Good", "Easy"],
+      );
       const start = calls.length;
       responses.push(Response.json({ saved: true }));
       if (click) buttons[index].click();
       else key(String(index + 1));
       await setImmediate();
-      assert.deepEqual(calls.slice(start), [["/api/rate", { id: "abc", version: 7, rating }], ["/api/queue", { scope: "" }]]);
+      assert.deepEqual(calls.slice(start), [
+        ["/api/rate", { id: "abc", version: 7, rating }],
+        ["/api/queue", { scope: "" }],
+      ]);
     }
   }
 });
 
-test("pending save consumes one rating and recovery only reads the selected scope", async t => {
+test("pending save consumes one rating and recovery only reads the selected scope", async (t) => {
   const { get, calls, responses, key } = await tab(t);
   get("li li .scope").click();
   await setImmediate();
   for (const [result, message, reload] of [
-    ["saved", /^$/, false], ["conflict", /already rated/, false],
-    ["lost", /could not confirm/i, true], ["failed read", /Rating saved.*Could not load/, true],
+    ["saved", /^$/, false],
+    ["conflict", /already rated/, false],
+    ["lost", /could not confirm/i, true],
+    ["failed read", /Rating saved.*Could not load/, true],
   ]) {
     get("#show").click();
     await setImmediate();
@@ -145,7 +177,8 @@ test("pending save consumes one rating and recovery only reads the selected scop
     assert.equal(calls.length, start + 1);
     if (result === "failed read") responses.push(new Response(null, { status: 500 }));
     if (result === "lost") held.reject(new Error("offline"));
-    else held.resolve(Response.json({ saved: true }, { status: result === "conflict" ? 409 : 200 }));
+    else
+      held.resolve(Response.json({ saved: true }, { status: result === "conflict" ? 409 : 200 }));
     await setImmediate();
     assert.match(get("#status").textContent, message);
     assert.equal(Boolean(get("#reload")), reload);
@@ -156,12 +189,13 @@ test("pending save consumes one rating and recovery only reads the selected scop
       await setImmediate();
     }
     assert.equal(calls[start][0], "/api/rate");
-    for (const read of calls.slice(start + 1)) assert.deepEqual(read, ["/api/queue", { scope: "repo" }]);
+    for (const read of calls.slice(start + 1))
+      assert.deepEqual(read, ["/api/queue", { scope: "repo" }]);
     assert.ok(get("#show"));
   }
 });
 
-test("disclosure preserves reveal, latest scope wins and missing scopes return to All", async t => {
+test("disclosure preserves reveal, latest scope wins and missing scopes return to All", async (t) => {
   const { get, calls, responses, key } = await tab(t);
   key(" ");
   const toggle = get("[aria-expanded]");
@@ -187,11 +221,14 @@ test("disclosure preserves reveal, latest scope wins and missing scopes return t
   responses.push(Response.json({ missing: true }));
   get("li li .scope").click();
   await setImmediate();
-  assert.deepEqual(calls.map(([, body]) => body.scope), ["", "repo", "note", "repo", ""]);
+  assert.deepEqual(
+    calls.map(([, body]) => body.scope),
+    ["", "repo", "note", "repo", ""],
+  );
   assert.match(get("#status").textContent, /Showing All cards/);
 });
 
-test("Access redirects require navigation without replaying the rating", async t => {
+test("Access redirects require navigation without replaying the rating", async (t) => {
   const { get, calls, responses } = await tab(t);
   const reload = t.mock.fn();
   t.after(() => delete globalThis.location);
@@ -206,10 +243,13 @@ test("Access redirects require navigation without replaying the rating", async t
   assert.equal(get("#ratings"), null);
   get("#reload").click();
   assert.equal(reload.mock.callCount(), 1);
-  assert.deepEqual(calls.map(([url]) => url), ["/api/queue", "/api/rate"]);
+  assert.deepEqual(
+    calls.map(([url]) => url),
+    ["/api/queue", "/api/rate"],
+  );
 });
 
-test("stats appear collapsed only after reveal and reset with the next card", async t => {
+test("stats appear collapsed only after reveal and reset with the next card", async (t) => {
   const { get, calls, responses, key } = await tab(t);
   assert.equal(get("#stats"), null);
   key(" ");
@@ -217,21 +257,41 @@ test("stats appear collapsed only after reveal and reset with the next card", as
   assert.equal(get("#stats").open, false);
   get("#stats summary").click();
   assert.equal(get("#stats").open, true);
-  assert.deepEqual([...get("#stats").querySelectorAll("dd")].map(el => el.textContent),
-    ["New", "0", "0", "—", "—", "—"]);
+  assert.deepEqual(
+    [...get("#stats").querySelectorAll("dd")].map((el) => el.textContent),
+    ["New", "0", "0", "—", "—", "—"],
+  );
   assert.equal(calls.length, 1);
 
-  const stats = { state: "Review", reviews: 8, lapses: 1, stability: 14.2, difficulty: 6.3, retrievability: .92 };
-  responses.push(Response.json({ saved: true }), Response.json({ tree, card: {
-    ...card, id: "next", source: "https://example.org", stats,
-  } }));
+  const stats = {
+    state: "Review",
+    reviews: 8,
+    lapses: 1,
+    stability: 14.2,
+    difficulty: 6.3,
+    retrievability: 0.92,
+  };
+  responses.push(
+    Response.json({ saved: true }),
+    Response.json({
+      tree,
+      card: {
+        ...card,
+        id: "next",
+        source: "https://example.org",
+        stats,
+      },
+    }),
+  );
   key("3");
   await setImmediate();
   assert.equal(get("#stats"), null);
   key(" ");
   await setImmediate();
   assert.equal(get("#source + #stats").open, false);
-  assert.deepEqual([...get("#stats").querySelectorAll("dd")].map(el => el.textContent),
-    ["Review", "8", "1", "14.2 days", "6.3 / 10", "92%"]);
+  assert.deepEqual(
+    [...get("#stats").querySelectorAll("dd")].map((el) => el.textContent),
+    ["Review", "8", "1", "14.2 days", "6.3 / 10", "92%"],
+  );
   assert.doesNotMatch(get("#stats").textContent, /first rating/);
 });

@@ -9,15 +9,19 @@
   "compatibility_date": "2026-12-16",
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL", "STUDY_ORIGIN", "REMINDER_SENDER"] },
+  "secrets": {
+    "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL", "STUDY_ORIGIN", "REMINDER_SENDER"],
+  },
   // Daily owner email at 13:30 and 19:30 GMT. Set crons to [] to turn it off.
   "triggers": { "crons": ["30 13,19 * * *"] },
   "send_email": [{ "name": "EMAIL" }],
 
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },
-  "d1_databases": [{
-    "binding": "STUDY_DB",
-    "database_name": "cloudrays-review",
-    "database_id": "54e8c14a-3476-40d6-8498-90ac915ef3ba"
-  }]
+  "d1_databases": [
+    {
+      "binding": "STUDY_DB",
+      "database_name": "cloudrays-review",
+      "database_id": "54e8c14a-3476-40d6-8498-90ac915ef3ba",
+    },
+  ],
 }

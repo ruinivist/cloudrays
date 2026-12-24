@@ -12,13 +12,19 @@
   <li>
     <div>
       {#if collapsible && row.scope && row.children.length}
-        <button aria-expanded={open} aria-label={`${open ? "Collapse" : "Expand"} ${row.label}`}
-          onclick={() => open ? collapsed.add(row.scope) : collapsed.delete(row.scope)}>
+        <button
+          aria-expanded={open}
+          aria-label={`${open ? "Collapse" : "Expand"} ${row.label}`}
+          onclick={() => (open ? collapsed.add(row.scope) : collapsed.delete(row.scope))}
+        >
           {open ? "▾" : "▸"}
         </button>
       {/if}
-      <button class="scope" aria-current={row.scope === selected ? "true" : undefined}
-        onclick={() => select(row)}>
+      <button
+        class="scope"
+        aria-current={row.scope === selected ? "true" : undefined}
+        onclick={() => select(row)}
+      >
         {row.label}<span class={{ zero: !row.due }}>{row.due}</span>
       </button>
     </div>

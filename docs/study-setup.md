@@ -47,13 +47,13 @@ command deploys. Handle [database migrations](#existing-databases) separately.
 3. Configure [email delivery](#daily-reminder-email). Prepare a private JSON
    file outside the repository with these five string values.
 
-   | Worker secret | Value |
-   | --- | --- |
-   | `ACCESS_TEAM` | Team slug before `.cloudflareaccess.com` |
-   | `ACCESS_AUD` | Access application's audience tag |
-   | `OWNER_EMAIL` | Exact allowed email and verified reminder recipient |
-   | `STUDY_ORIGIN` | HTTPS origin protected by Access, without a trailing slash |
-   | `REMINDER_SENDER` | Sender address on the enabled email domain |
+   | Worker secret     | Value                                                      |
+   | ----------------- | ---------------------------------------------------------- |
+   | `ACCESS_TEAM`     | Team slug before `.cloudflareaccess.com`                   |
+   | `ACCESS_AUD`      | Access application's audience tag                          |
+   | `OWNER_EMAIL`     | Exact allowed email and verified reminder recipient        |
+   | `STUDY_ORIGIN`    | HTTPS origin protected by Access, without a trailing slash |
+   | `REMINDER_SENDER` | Sender address on the enabled email domain                 |
 
 4. Run the checks and build above. For the first upload, replace the final
    command with `npx wrangler deploy --secrets-file /path/to/private.json`.
@@ -239,6 +239,7 @@ Before applying migrations, verify the target and back up the database.
 
    Stop unless integrity is `ok` and counts match. Keep the verified export
    in secure durable storage, not only in the temporary directory.
+
 2. Check pending migrations with `npx wrangler d1 migrations list STUDY_DB --remote`.
    Apply the reviewed changes with `npx wrangler d1 migrations apply STUDY_DB --remote`.
    Deploy the updated review app and rebuild installed skills with
@@ -246,7 +247,7 @@ Before applying migrations, verify the target and back up the database.
 3. For rollback, pause writes again and export the current database separately
    to preserve post-migration reviews for reconciliation. Restore `before.sql`
    into an **empty** replacement D1 database with `wrangler d1 execute
-   <replacement-name> --remote --file <backup-path>`. Verify counts and schema,
+<replacement-name> --remote --file <backup-path>`. Verify counts and schema,
    then use the matching pre-migration software with the replacement database.
    Never overlay the export on a live database. Retain both backups until reconciliation.
 

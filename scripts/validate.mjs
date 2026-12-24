@@ -10,7 +10,8 @@ import { validateDeck } from "../src/study/markdown.ts";
 /** Resolve the notes root once per local command, including linked worktrees. */
 export function enterNotesRoot() {
   const git = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
   });
   if (git.status === 0) process.chdir(git.stdout.replace(/\r?\n$/, ""));
 }
@@ -49,7 +50,7 @@ export function localCards(mirror) {
   const cards = checked("local/notes", files);
   if (mirror === undefined) return cards;
   if (!mirror.startsWith("sr/") || !files.has(mirror)) throw new Error(`Unknown mirror: ${mirror}`);
-  return cards.filter(card => card.path === mirror.slice(3));
+  return cards.filter((card) => card.path === mirror.slice(3));
 }
 
 /** Run the same offline validation from either command entry point. */

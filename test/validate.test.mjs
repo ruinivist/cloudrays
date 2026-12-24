@@ -9,11 +9,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-test("offline validation reads the whole checkout and leaves it unchanged", t => {
+test("offline validation reads the whole checkout and leaves it unchanged", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "deck-"));
   t.after(() => rmSync(cwd, { recursive: true }));
   mkdirSync(join(cwd, "sr"));
-  const run = (args = [resolve("scripts/flashcards.mjs"), "validate"]) => spawnSync(process.execPath, args, { cwd, env: {}, encoding: "utf8" });
+  const run = (args = [resolve("scripts/flashcards.mjs"), "validate"]) =>
+    spawnSync(process.execPath, args, { cwd, env: {}, encoding: "utf8" });
   writeFileSync(join(cwd, "note.md"), "original");
   writeFileSync(join(cwd, "sr/note.md"), "<!-- sr:id -->\n⟦answer⟧");
   assert.match(run().stdout, /1 cards/);

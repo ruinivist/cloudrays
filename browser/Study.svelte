@@ -30,11 +30,14 @@
   /** Access redirects need top-level navigation, never an automatic replay. */
   async function post(route, data) {
     const response = await fetch(`/api/${route}`, {
-      method: "POST", mode: "same-origin", redirect: "manual",
+      method: "POST",
+      mode: "same-origin",
+      redirect: "manual",
       headers: { "Content-Type": "application/json", "X-Study": "1" },
       body: JSON.stringify(data),
     });
-    if (response.type === "opaqueredirect" || [401, 403].includes(response.status)) throw signInRequired;
+    if (response.type === "opaqueredirect" || [401, 403].includes(response.status))
+      throw signInRequired;
     return response;
   }
 
@@ -102,7 +105,15 @@
 
   /** Ignore auto-repeat and modified number keys. */
   function grade(event) {
-    if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (
+      event.repeat ||
+      event.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return;
     if (/^[1-4]$/.test(event.key)) rate(grades[Number(event.key) - 1]);
   }
 
@@ -111,17 +122,29 @@
     node.focus();
   }
 
-  onMount(() => { load(""); });
+  onMount(() => {
+    load("");
+  });
 </script>
 
 <svelte:document onkeydown={grade} />
 <nav aria-label="Study scopes">
-  <Tree root={tree} selected={selection && scope} select={row => load(row.scope)} collapsible disabled={saving} />
+  <Tree
+    root={tree}
+    selected={selection && scope}
+    select={(row) => load(row.scope)}
+    collapsible
+    disabled={saving}
+  />
 </nav>
 <main>
   <section aria-label="Review">
     {#if selection}
-      <header><span id="path">{card?.path ?? selection.path}</span><span id="due">{selection.due} due</span></header>
+      <header>
+        <span id="path">{card?.path ?? selection.path}</span><span id="due">
+          {selection.due} due
+        </span>
+      </header>
     {/if}
     <p id="status" role="status">{status}</p>
     {#if card}
@@ -137,7 +160,7 @@
           {/each}
         </fieldset>
       {:else if card}
-        <button id="show" onclick={() => revealed = true}>Show answer</button>
+        <button id="show" onclick={() => (revealed = true)}>Show answer</button>
       {/if}
     </footer>
     {#if card?.source}
@@ -147,14 +170,40 @@
       <details id="stats">
         <summary><span>Show stats</span><span>Hide stats</span></summary>
         <dl>
-          <div><dt>State</dt><dd>{stats?.state ?? "New"}</dd></div>
-          <div><dt>Reviews</dt><dd>{stats?.reviews ?? 0}</dd></div>
-          <div><dt>Lapses</dt><dd>{stats?.lapses ?? 0}</dd></div>
+          <div>
+            <dt>State</dt>
+            <dd>{stats?.state ?? "New"}</dd>
+          </div>
+          <div>
+            <dt>Reviews</dt>
+            <dd>{stats?.reviews ?? 0}</dd>
+          </div>
+          <div>
+            <dt>Lapses</dt>
+            <dd>{stats?.lapses ?? 0}</dd>
+          </div>
         </dl>
         <dl>
-          <div><dt>Stability</dt><dd>{stats ? stats.stability.toLocaleString("en-US", { style: "unit", unit: "day", unitDisplay: "long" }) : "—"}</dd></div>
-          <div><dt>Difficulty</dt><dd>{stats ? stats.difficulty.toFixed(1) + " / 10" : "—"}</dd></div>
-          <div><dt>Retrievability</dt><dd>{stats ? Math.round(stats.retrievability * 100) + "%" : "—"}</dd></div>
+          <div>
+            <dt>Stability</dt>
+            <dd>
+              {stats
+                ? stats.stability.toLocaleString("en-US", {
+                    style: "unit",
+                    unit: "day",
+                    unitDisplay: "long",
+                  })
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>Difficulty</dt>
+            <dd>{stats ? stats.difficulty.toFixed(1) + " / 10" : "—"}</dd>
+          </div>
+          <div>
+            <dt>Retrievability</dt>
+            <dd>{stats ? Math.round(stats.retrievability * 100) + "%" : "—"}</dd>
+          </div>
         </dl>
         {#if !stats}Memory estimates appear after your first rating.{/if}
       </details>
