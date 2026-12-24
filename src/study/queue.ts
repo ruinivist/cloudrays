@@ -11,6 +11,7 @@ type QuestionRow = {
   version: number;
   prompt: string;
   answer: string;
+  explanation: string | null;
   hints: string;
   kind: string;
   source: string | null;
@@ -43,7 +44,7 @@ function dueQuestion(db: D1Database, cutoff: number, scope: string) {
   return db
     .prepare(
       `
-    SELECT id, version, fsrs, prompt, answer, hints, kind, source, repository, path FROM cards
+    SELECT id, version, fsrs, prompt, answer, explanation, hints, kind, source, repository, path FROM cards
     WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
   `,
     )

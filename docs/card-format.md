@@ -45,11 +45,12 @@ if x == ⟦42⟧:
 Blanks can span lines but cannot nest. `==` is literal text.
 Blank lines stay inside the card. A new marker, heading or end of file ends it.
 For Q&A, put the question in the outer summary. Optional nested details with
-summary `Hint` appear in order. The remaining body is the answer. To add a
-collapsed explanation, put `<!-- explanation -->` on its own line after the
-solution, then write the explanation. Both parts must have content. Hints
-are available before reveal. Revealing shows the solution first, followed
-by collapsed hints and then the collapsed explanation, when present.
+summary `Hint` appear in order, and an optional single nested details with
+summary `Explanation` holds extra reasoning. The remaining body is the answer.
+Leave blank lines around Markdown inside nested `<details>` so VS Code and
+GitHub render it natively. Hints are available before reveal. Revealing shows
+the solution first, followed by collapsed hints and then the collapsed
+explanation, when present.
 
 ## Optional emphasis
 
@@ -72,11 +73,14 @@ $$
 
 <details><summary>Hint</summary>Which term in the terminal log price varies across outcomes?</details>
 
-<!-- explanation -->
+<details>
+<summary>Explanation</summary>
 
 Under the risk-neutral measure, $\ln S_T=\ln S_0+(r-\tfrac12\sigma^2)T+\sigma\sqrt T Z$ with $Z$ standard normal.
 
 The random term averages to zero. Subtracting $\ln K$ from the mean gives the numerator because $\ln S_0-\ln K=\ln(S_0/K)$. Only the random term varies, so the standard deviation is $\sigma\sqrt T$.
+
+</details>
 </details>
 ```
 

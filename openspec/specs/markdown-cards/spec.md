@@ -44,9 +44,9 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 
 #### Scenario: Optional explanation
 
-- **WHEN** a Q&A answer includes a standalone `<!-- explanation -->` outside code
-- **THEN** it separates the solution from the explanation within the stored answer
-- **AND** validation rejects multiple separators or an empty solution or explanation
+- **WHEN** a Q&A block includes a nested `<details><summary>Explanation</summary>...</details>` outside code
+- **THEN** the parser stores the explanation separately from the answer
+- **AND** validation rejects duplicate explanation blocks or an empty answer or explanation
 
 #### Scenario: Semantic emphasis
 

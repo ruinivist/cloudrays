@@ -101,6 +101,7 @@ const card = {
   hints: [],
   prompt: "Q",
   answer: "A",
+  explanation: null,
 };
 
 test("read-only diff distinguishes changes and an explicitly empty deck", async (t) => {
@@ -202,13 +203,16 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
   await assert.rejects(publish(db, first), /Stale/);
   const question = (await readQueue(db, "")).card;
-  const edit = await preview(db, "repo", "second", [{ ...card, answer: "changed" }]);
+  const edit = await preview(db, "repo", "second", [
+    { ...card, answer: "changed", explanation: "Reason" },
+  ]);
   const due = await recordReview(db, question, "Good");
   await publish(db, edit);
   const read = () => db.prepare("SELECT * FROM cards WHERE repository = 'repo'").first();
   const updated = await read();
   assert.equal(updated.version, 3);
   assert.equal(updated.answer, "changed");
+  assert.equal(updated.explanation, "Reason");
   assert.equal(updated.due, due);
   assert.ok(updated.fsrs);
   await publish(db, await preview(db, "other", "first", [card]));

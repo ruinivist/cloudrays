@@ -7,6 +7,7 @@
  * so literal examples and math survive both masking and hint extraction.
  */
 
+/** Type for what a markdown card looks like */
 export type AuthoredCard = {
   slug: string;
   path: string;
@@ -14,11 +15,18 @@ export type AuthoredCard = {
   kind: "qa" | "cloze";
   prompt: string;
   answer: string;
+  explanation: string | null;
   hints: string[];
 };
 
-/** Hide code from structural matching without changing offsets or line numbers. */
-function scan(text: string, unclosed: (line: number) => void) {
+/**
+ * Build a code-masked view of each line so card parsing ignores literal syntax
+ * inside fenced code blocks and inline backtick spans.
+ *
+ * Called by `validateDeck` to detect headings, slug markers, `<details>` tags,
+ * and unclosed fences while keeping line/offset alignment with `raw`.
+ */
+function maskCodeLines(text: string, unclosed: (line: number) => void) {
   let fence = "";
   let opening = 0;
 
@@ -59,18 +67,7 @@ function scan(text: string, unclosed: (line: number) => void) {
   });
 }
 
-/** Keep the explanation in the stored answer, ignoring literal examples in code. */
-export function answerParts(answer: string) {
-  if (!answer.includes("<!-- explanation -->")) return [answer];
-  const parts = [""];
-  for (const { raw, visible } of scan(answer, () => {})) {
-    if (raw === visible && visible.trim() === "<!-- explanation -->") parts.push("");
-    else parts[parts.length - 1] += raw + "\n";
-  }
-  return parts.map((part) => part.trim());
-}
-
-/** Separate the outer question and answer from nested hints in reading order. */
+/** Separate the outer question and answer from nested hints and explanation. */
 function question(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
   const stack: { summary: string; body: string }[] = [];
   const hints: string[] = [];
@@ -78,6 +75,7 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
   let summary = false;
   let prompt = "";
   let answer = "";
+  let explanation: string | null = null;
 
   for (const tag of visible.matchAll(/<\/?(?:details|summary)\b[^>\n]*>?/gi)) {
     const current = stack.at(-1);
@@ -100,16 +98,26 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
     } else if (tag[0] === "</summary>") {
       if (!current || !summary) return fail(tag.index, malformed);
       current.summary = content.trim();
-      if (stack.length === 2 && current.summary !== "Hint")
-        return fail(tag.index, "expected Hint summary");
+      if (stack.length === 2) {
+        if (current.summary !== "Hint" && current.summary !== "Explanation") {
+          return fail(tag.index, "expected Hint or Explanation summary");
+        }
+        if (current.summary === "Explanation" && explanation !== null) {
+          return fail(tag.index, "duplicate explanation");
+        }
+      }
       if (!current.summary) return fail(tag.index, "empty question");
       summary = false;
     } else if (tag[0] === "</details>" && current && current.summary && !summary) {
-      if (!current.body.trim())
-        return fail(tag.index, stack.length === 2 ? "empty hint" : "empty answer");
+      if (!current.body.trim()) {
+        const label = stack.length === 2 ? current.summary.toLowerCase() : "answer";
+        return fail(tag.index, `empty ${label}`);
+      }
       stack.pop();
-      if (stack.length) hints.push(current.body.trim());
-      else {
+      if (stack.length) {
+        if (current.summary === "Hint") hints.push(current.body.trim());
+        else explanation = current.body.trim();
+      } else {
         prompt = current.summary;
         answer = current.body.trim();
       }
@@ -118,10 +126,7 @@ function question(raw: string, visible: string, fail: (offset: number, reason: s
   if (stack.length || !answer) return fail(0, "unclosed details or summary");
   if (raw.slice(cursor).trim())
     return fail(cursor + raw.slice(cursor).search(/\S/), "unexpected text after details");
-  const parts = answerParts(answer);
-  if (parts.length > 2 || parts.includes(""))
-    return fail(0, "expected an answer and one nonempty explanation");
-  return { kind: "qa" as const, prompt, answer, hints };
+  return { kind: "qa" as const, prompt, answer, explanation, hints };
 }
 
 /** Mask all blanks together and remove only their delimiters on reveal. */
@@ -147,6 +152,7 @@ function cloze(raw: string, visible: string, fail: (offset: number, reason: stri
     kind: "cloze" as const,
     prompt: (prompt + tail).trim(),
     answer: (answer + tail).trim(),
+    explanation: null,
     hints: [],
   };
 }
@@ -168,7 +174,9 @@ export function validateDeck(
       !note.startsWith("sr/") && paths.has(note)
         ? `https://github.com/${repository}/blob/main/${note.split("/").map(encodeURIComponent).join("/")}`
         : null;
-    const lines = scan(text, (line) => errors.push(`${path}:${line}: unclosed code fence`));
+    const lines = maskCodeLines(text, (line) =>
+      errors.push(`${path}:${line}: unclosed code fence`),
+    );
 
     for (let i = 0; i < lines.length;) {
       const { visible, heading, line } = lines[i++];

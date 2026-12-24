@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerParts, validateDeck } from "../src/study/markdown.ts";
+import { validateDeck } from "../src/study/markdown.ts";
 
 const path = "Options/Bond #1.md";
 const url = "https://github.com/me/notes/blob/main/Options/Bond%20%231.md";
@@ -46,6 +46,7 @@ ${answer}
           kind: "qa",
           prompt: "Duration at $y$?",
           answer,
+          explanation: null,
           hints: ["Use $T$.", "Ignore `</details>`."],
         },
         {
@@ -55,6 +56,7 @@ ${answer}
           kind: "qa",
           prompt: "Why?",
           answer: "Because.",
+          explanation: null,
           hints: [],
         },
       ],
@@ -88,6 +90,7 @@ ${heading}
     path,
     source: url,
     kind: "cloze",
+    explanation: null,
     hints: [],
     prompt: `$E[X]$ is [...]\n\nIts unit is [...]\n${example}`,
     answer: `$E[X]$ is the mean\n\nIts unit is the unit of X\n${example}`,
@@ -176,7 +179,7 @@ test("structural diagnostics locate the failure without including private conten
     [
       `${start}\n<details><summary>secret</summary>H</details>A</details>`,
       3,
-      "expected Hint summary",
+      "expected Hint or Explanation summary",
     ],
     [`${start}\n<summary>secret</summary>A</details>`, 3, "malformed details or summary"],
     [`${start}A</details>\n</details>`, 3, "malformed details or summary"],
@@ -213,15 +216,21 @@ test("escaped backticks cannot swallow the next card's identity", () => {
   );
 });
 
-test("an explanation supplements a solution and ignores markers in code", () => {
-  const marker = "\n<!-- explanation -->\n";
-  const parse = (body) => deck(`<!-- sr:q -->\n<details><summary>Q</summary>${body}</details>`);
-  const answer = "A\n```html" + marker + "```" + marker + "Reason";
-  assert.deepEqual(answerParts(parse(answer).cards[0].answer), [
-    "A\n```html" + marker + "```",
-    "Reason",
-  ]);
-  for (const body of [marker + "Reason", "A" + marker, "A" + marker + "B" + marker + "C"]) {
-    assert.match(parse(body).errors[0], /explanation/);
-  }
+test("nested explanation is extracted separately and ignores tags in code", () => {
+  const example = "```html\n<details><summary>Explanation</summary>Ignored</details>\n```";
+  const result = deck(`<!-- sr:q -->
+<details>
+<summary>Q</summary>
+${example}
+A
+<details>
+<summary>Explanation</summary>
+
+Reason with $x^2$.
+
+</details>
+</details>`);
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.cards[0].answer, `${example}\nA`);
+  assert.equal(result.cards[0].explanation, "Reason with $x^2$.");
 });

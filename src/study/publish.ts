@@ -19,7 +19,7 @@ export async function preview(
     db.prepare("SELECT sha, generation FROM publications WHERE repository = ?").bind(repository),
     db
       .prepare(
-        "SELECT slug, path, source, kind, prompt, answer, hints, suspended FROM cards WHERE repository = ?",
+        "SELECT slug, path, source, kind, prompt, answer, explanation, hints, suspended FROM cards WHERE repository = ?",
       )
       .bind(repository),
   ]);
@@ -37,6 +37,7 @@ export async function preview(
       old.kind !== card.kind ||
       old.prompt !== card.prompt ||
       old.answer !== card.answer ||
+      old.explanation !== card.explanation ||
       old.hints !== JSON.stringify(card.hints)
     )
       changes.push({ action: "edit", card });
@@ -62,7 +63,7 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
   const guard = "COALESCE((SELECT generation FROM publications WHERE repository = ?1), 0) = ?2";
   const due = Date.now();
   const batch = changes.map(({ action, card }) => {
-    const { slug, source, path, kind, prompt, answer, hints } = card;
+    const { slug, source, path, kind, prompt, answer, explanation, hints } = card;
     if (action === "suspend") {
       return db
         .prepare(
@@ -74,8 +75,8 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
     if (action === "add") {
       return db
         .prepare(
-          `INSERT INTO cards(repository, slug, source, kind, prompt, answer, hints, id, due, path)
-        SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 WHERE ${guard}`,
+          `INSERT INTO cards(repository, slug, source, kind, prompt, answer, explanation, hints, id, due, path)
+        SELECT ?1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE ${guard}`,
         )
         .bind(
           repository,
@@ -85,6 +86,7 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
           kind,
           prompt,
           answer,
+          explanation,
           JSON.stringify(hints),
           crypto.randomUUID(),
           due,
@@ -93,8 +95,8 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
     }
     return db
       .prepare(
-        `UPDATE cards SET source = ?4, kind = ?5, prompt = ?6, answer = ?7, hints = ?8,
-      path = ?9, suspended = 0, version = version + 1 WHERE repository = ?1 AND slug = ?3 AND ${guard}`,
+        `UPDATE cards SET source = ?4, kind = ?5, prompt = ?6, answer = ?7, explanation = ?8, hints = ?9,
+      path = ?10, suspended = 0, version = version + 1 WHERE repository = ?1 AND slug = ?3 AND ${guard}`,
       )
       .bind(
         repository,
@@ -104,6 +106,7 @@ export async function publish(db: D1Database, plan: Awaited<ReturnType<typeof pr
         kind,
         prompt,
         answer,
+        explanation,
         JSON.stringify(hints),
         path,
       );

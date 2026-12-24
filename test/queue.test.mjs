@@ -31,7 +31,10 @@ test("active paths group standalone cards, retain future notes and follow moves"
     ["d", note, 3, "b/notes"],
     ["e", "gone.md", 0, "c/hidden", 1],
   ]);
-  await db.prepare("UPDATE cards SET hints = ? WHERE id = 'a'").bind('["First","Second"]').run();
+  await db
+    .prepare("UPDATE cards SET hints = ?, explanation = ? WHERE id = 'a'")
+    .bind('["First","Second"]', "Because")
+    .run();
   const { tree, card } = await readQueue(db, "");
   assert.equal(tree.due, 3);
   assert.deepEqual(
@@ -50,6 +53,7 @@ test("active paths group standalone cards, retain future notes and follow moves"
   ]);
   assert.equal(card.source, null);
   assert.deepEqual(card.hints, ["First", "Second"]);
+  assert.equal(card.explanation, "Because");
   assert.equal(card.kind, "qa");
   assert.equal(card.path, "a/notes / My folder / sub / %20#");
 

@@ -63,7 +63,8 @@ test("preview resets hints, answer and focus when navigating local cards", async
     {
       ...card,
       kind: "qa",
-      answer: "Reference\n<!-- explanation -->\nReason",
+      answer: "Reference",
+      explanation: "Reason",
       slug: "a",
       path: "sr/A.md",
       hints: ["First", "Second"],
