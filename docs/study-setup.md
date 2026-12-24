@@ -29,14 +29,18 @@ automatically. Only the hosted website records ratings.
    and previews disabled. Verify these settings under Settings → Build
    before pushing any branches.
 
-   | Secret | Value |
+   | Setting | Value |
    | --- | --- |
    | `ACCESS_TEAM` | Team slug only |
    | `ACCESS_AUD` | Audience tag from step 2 |
    | `OWNER_EMAIL` | Exact email allowed in step 2 |
+   | `STUDY_ORIGIN` | `https://` plus the hostname from step 2, e.g. `https://cloudrays.my-account.workers.dev` |
 
-   The button reads these names from [.dev.vars.example](../.dev.vars.example).
-   Enter values in Cloudflare. Keep that file empty of credentials.
+   The first three fields are secrets listed in [.dev.vars.example](../.dev.vars.example).
+   Enter their values only in Cloudflare. The public `STUDY_ORIGIN` comes
+   from `wrangler.jsonc`. Replace the placeholder and verify the hostname
+   matches step 2 exactly before clicking **Deploy**. Omit any path or
+   trailing slash. A mismatch will block access to the app.
 4. **Verify the site.** Open the protected URL in a private window.
    Expect Access to challenge you before any app content appears. Confirm
    another address is denied. Sign in as the owner to see **All caught up**.
@@ -45,16 +49,13 @@ automatically. Only the hosted website records ratings.
    [Publish a reviewed snapshot](#author-sync-and-approve) to populate the deck.
 
 The [button](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
-provisions D1. The deploy script combines the Worker name with the
-[account subdomain](https://developers.cloudflare.com/api/workers/subdomains/methods/get/)
-to set `STUDY_ORIGIN`. If lookup fails, set `WORKERS_SUBDOMAIN` in **Build**
-variables to the subdomain alone and retry. Never put an API token in the repo.
-A hostname change also requires updating Access before deployment.
-
-Production branch builds reuse the database. Automatic setup applies only
-the initial schema to empty storage. If the schema differs, stop and follow
-[existing database instructions](#existing-databases). Local builds never
-run remote migrations.
+provisions D1. On each production deployment, Wrangler applies pending
+[migrations](https://developers.cloudflare.com/d1/reference/migrations/)
+before uploading the Worker. It skips migrations already recorded by name.
+Use a fresh database for installation. Wrangler does not check whether a
+legacy schema matches the current baseline. Before pushing new migrations
+to the production branch, [verify the target and back it up](#existing-databases).
+Local builds and tests never run remote migrations.
 
 ### Deploy or update
 
@@ -63,7 +64,7 @@ For manual deployment outside Workers Builds, follow these steps.
 1. Use Node.js 24.2 or newer. Run `npm ci` and `npx wrangler login` if needed.
    For a new installation, copy `wrangler.jsonc` to `wrangler.personal.jsonc`
    once. Keep this gitignored file private and backed up. It is a complete
-   config. Wrangler does not merge it with the template. Add `vars.STUDY_ORIGIN`
+   config. Wrangler does not merge it with the template. Set `vars.STUDY_ORIGIN`
    to the exact HTTPS origin without a trailing slash, for example
    `https://cloudrays.<subdomain>.workers.dev`. Verify the account, Worker
    name and D1 ID. For a fresh database run `npx wrangler d1 create cloudrays-review`,

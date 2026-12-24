@@ -10,7 +10,8 @@
   "workers_dev": true,
   "preview_urls": false,
   "secrets": { "required": ["ACCESS_TEAM", "ACCESS_AUD", "OWNER_EMAIL"] },
-  // The button provisions D1. npm run deploy pins STUDY_ORIGIN via --var.
+  // Replace the placeholder with the exact HTTPS origin protected by Access.
+  "vars": { "STUDY_ORIGIN": "https://cloudrays.example.invalid" },
   "triggers": { "crons": [] },
 
   "assets": { "directory": "./dist/study", "binding": "ASSETS", "run_worker_first": true },
