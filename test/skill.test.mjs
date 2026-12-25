@@ -75,6 +75,10 @@ test("upgrading a skill removes local review and preserves preview and sync", (t
   // Simulate the previous bundle and upgrade it in place.
   writeFileSync(join(skill, "wrangler.study.jsonc"), "{}");
   mkdirSync(join(skill, "dist/study"));
+  mkdirSync(join(skill, "dist/preview/assets"), { recursive: true });
+  writeFileSync(join(skill, "dist/preview/assets/preview-old.js"), "");
+  mkdirSync(join(skill, "browser"));
+  mkdirSync(join(skill, "src/study"), { recursive: true });
   writeFileSync(join(skill, "src/local-study.ts"), "");
   build();
   for (const file of [
@@ -83,7 +87,10 @@ test("upgrading a skill removes local review and preserves preview and sync", (t
     "src/study-http.ts",
     "src/study/queue.ts",
     "src/study/review.ts",
+    "src/study",
+    "browser",
     "dist/study",
+    "dist/preview/assets/preview-old.js",
   ]) {
     assert.equal(existsSync(join(skill, file)), false, file);
   }

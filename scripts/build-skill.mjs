@@ -3,7 +3,7 @@
  * Ship only the D1 target, not Worker secrets, local state or other bindings.
  * Node runs the shared type-strippable modules without a separate compiler.
  */
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { experimental_readRawConfig } from "wrangler";
 import pkg from "../package.json" with { type: "json" };
@@ -16,21 +16,11 @@ const { binding, database_name, database_id } = d1_databases.find(
   (db) => db.binding === "STUDY_DB",
 );
 
-// Retire the live review files left by earlier installations.
-if (
-  existsSync(join(output, "scripts/wrangler.json")) &&
-  existsSync(join(output, "wrangler.study.jsonc"))
-) {
-  for (const file of [
-    "wrangler.study.jsonc",
-    "src/local-study.ts",
-    "src/study-http.ts",
-    "src/study/queue.ts",
-    "src/study/review.ts",
-    "dist/study",
-  ]) {
-    rmSync(join(output, file), { recursive: true, force: true });
-  }
+// Clear bundle-owned directories and retired files so upgrades never accumulate
+// stale hashed assets or previous layouts. Preserve node_modules,
+// package-lock.json, and scripts/.wrangler for in-place installs.
+for (const entry of ["browser", "dist", "docs", "src", "wrangler.study.jsonc"]) {
+  rmSync(join(output, entry), { recursive: true, force: true });
 }
 
 for (const file of [
