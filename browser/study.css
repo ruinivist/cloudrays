@@ -75,7 +75,7 @@ nav button {
 nav button[aria-expanded] {
   flex: 0 0 1.6rem;
 }
-.scope {
+nav .scope {
   flex: 1;
   display: flex;
   justify-content: space-between;
@@ -84,7 +84,7 @@ nav button[aria-expanded] {
   overflow-wrap: anywhere;
 }
 
-li li .scope:only-child {
+nav li li .scope:only-child {
   margin-left: 1.6rem;
 }
 .zero,
