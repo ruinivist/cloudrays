@@ -63,18 +63,27 @@ test("clozeMarkdown styles blanks and reveals them in place across prose, code a
   assert.equal((hidden.match(/class="[^"]*\bcloze-blank\b[^"]*"/g) ?? []).length, 6);
   assert.match(
     hidden,
-    /<code>\$x = <span class="cloze-blank" aria-label="blank">\u00a0<\/span>\$<\/code>/,
+    /<code>\$x = <span class="cloze-blank" data-cloze="p2" aria-label="blank">\u00a0<\/span>\$<\/code>/,
   );
   assert.match(hidden, /class="enclosing cloze-blank\b/);
   assert.match(hidden, /class="language-py"/);
 
   const revealed = clozeMarkdown(source, true);
   assert.equal((revealed.match(/class="[^"]*\bcloze-fill\b[^"]*"/g) ?? []).length, 6);
-  assert.match(revealed, /<span class="cloze-fill">Collection&lt;E&gt;<\/span>/);
-  assert.match(revealed, /<span class="cloze-fill"><strong>Iterable<\/strong><\/span>/);
-  assert.match(revealed, /<code>\$x = <span class="cloze-fill">42<\/span>\$<\/code>/);
+  assert.match(revealed, /<span class="cloze-fill" data-cloze="p0">Collection&lt;E&gt;<\/span>/);
+  assert.match(
+    revealed,
+    /<span class="cloze-fill" data-cloze="p1"><strong>Iterable<\/strong><\/span>/,
+  );
+  assert.match(
+    revealed,
+    /<code>\$x = <span class="cloze-fill" data-cloze="p2">42<\/span>\$<\/code>/,
+  );
   assert.match(revealed, /class="enclosing cloze-fill\b/);
-  assert.match(revealed, /<span class="cloze-fill">save\(x\)\n    return x<\/span>/);
+  assert.match(
+    revealed,
+    /<span class="cloze-fill" data-cloze="p4">save\(x\)\n    return x<\/span>/,
+  );
   assert.doesNotMatch(revealed, /cloze-blank/);
 });
 
@@ -84,13 +93,13 @@ test("clozeMarkdown handles multi-paragraph blanks without orphaned tags", () =>
   assert.doesNotMatch(hidden, /first|middle|last|<\/p>\s*<\/p>/);
   assert.equal(
     hidden,
-    '<p>Start <span class="cloze-blank" aria-label="blank">\u00a0</span> end.</p>\n',
+    '<p>Start <span class="cloze-blank" data-cloze="p0" aria-label="blank">\u00a0</span></p>\n<p><span class="cloze-blank" data-cloze="p0" aria-label="blank">\u00a0</span></p>\n<p><span class="cloze-blank" data-cloze="p0" aria-label="blank">\u00a0</span> end.</p>\n',
   );
 
   const revealed = clozeMarkdown(source, true);
   assert.equal(
     revealed,
-    '<p>Start <span class="cloze-fill">first</span></p>\n<p><span class="cloze-fill">middle</span></p>\n<p><span class="cloze-fill">last</span> end.</p>\n',
+    '<p>Start <span class="cloze-fill" data-cloze="p0">first</span></p>\n<p><span class="cloze-fill" data-cloze="p0">middle</span></p>\n<p><span class="cloze-fill" data-cloze="p0">last</span> end.</p>\n',
   );
 });
 
@@ -100,8 +109,14 @@ test("clozeMarkdown preserves escaped HTML inside code blanks and role spans ins
   assert.doesNotMatch(hidden, /term|&lt;E&gt;|<script>/i);
 
   const revealed = clozeMarkdown(source, true);
-  assert.match(revealed, /<span class="cloze-fill"><span class="target">term<\/span><\/span>/);
-  assert.match(revealed, /<code><span class="cloze-fill">&lt;E&gt;<\/span><\/code>/);
+  assert.match(
+    revealed,
+    /<span class="cloze-fill" data-cloze="p0"><span class="target">term<\/span><\/span>/,
+  );
+  assert.match(
+    revealed,
+    /<code><span class="cloze-fill" data-cloze="p1">&lt;E&gt;<\/span><\/code>/,
+  );
   assert.doesNotMatch(revealed, /<script>/i);
 });
 
@@ -120,7 +135,7 @@ test("clozeMarkdown avoids HTML attribute breakout, unbalanced list fills and Ka
   const revealedList = clozeMarkdown(list, true);
   assert.equal(
     revealedList,
-    '<p>Start <span class="cloze-fill">a</span></p>\n<ul>\n<li><span class="cloze-fill">item 1</span></li>\n</ul>\n<p><span class="cloze-fill">b</span> end.</p>\n',
+    '<p>Start <span class="cloze-fill" data-cloze="p0">a</span></p>\n<ul>\n<li><span class="cloze-fill" data-cloze="p0">item 1</span></li>\n</ul>\n<p><span class="cloze-fill" data-cloze="p0">b</span> end.</p>\n',
   );
 
   const aligned = String.raw`$$\begin{aligned}
@@ -133,4 +148,21 @@ c &= d
     /katex-error/,
   );
   assert.match(clozeMarkdown(String.raw`$⟦A \& B⟧$`, true), /class="enclosing cloze-fill\b/);
+  assert.doesNotMatch(clozeMarkdown("$x^⟦2⟧$", false), /katex-error/);
+  assert.doesNotMatch(clozeMarkdown("$x^⟦2⟧$", true), /katex-error/);
+  assert.doesNotMatch(clozeMarkdown("$x_⟦i⟧$", false), /katex-error/);
+  assert.doesNotMatch(clozeMarkdown("$x_⟦i⟧$", true), /katex-error/);
+  assert.equal(
+    clozeMarkdown("⟦first\n- second⟧\n- third", false),
+    '<p><span class="cloze-blank" data-cloze="p0" aria-label="blank">\u00a0</span></p>\n<ul>\n<li><span class="cloze-blank" data-cloze="p0" aria-label="blank">\u00a0</span></li>\n<li>third</li>\n</ul>\n',
+  );
+});
+
+test("clozeMarkdown reveals only selected blank IDs when given a Set", () => {
+  const source = "⟦one⟧ and `⟦two⟧` plus $\\frac{⟦three⟧}{b}$.";
+  const partial = clozeMarkdown(source, new Set(["p1", "m0"]));
+  assert.match(partial, /<span class="cloze-blank" data-cloze="p0"/);
+  assert.match(partial, /<span class="cloze-fill" data-cloze="p1">two<\/span>/);
+  assert.match(partial, /data-cloze="m0"><span class="enclosing cloze-fill\b/);
+  assert.doesNotMatch(partial, /\bone\b/);
 });

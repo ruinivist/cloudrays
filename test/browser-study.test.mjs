@@ -168,6 +168,56 @@ test("hosted study reveals cloze cards in place and keeps focus on the prompt", 
   assert.ok(get("#ratings"));
 });
 
+test("tapping a cloze blank toggles it without unlocking ratings and resets on next card", async (t) => {
+  const { get, responses, key } = await tab(t);
+  responses.push(
+    Response.json({
+      tree,
+      card: {
+        ...card,
+        kind: "cloze",
+        prompt: "⟦List⟧ extends ⟦Iterable⟧.",
+        answer: "List extends Iterable.",
+      },
+    }),
+  );
+  get("nav .scope").click();
+  await setImmediate();
+  assert.equal(get("#ratings"), null);
+  get('[data-cloze="p0"]').click();
+  await setImmediate();
+  assert.equal(get('[data-cloze="p0"]').textContent, "List");
+  assert.equal(get('[data-cloze="p1"]').className, "cloze-blank");
+  assert.equal(get("#ratings"), null);
+  get('[data-cloze="p0"]').click();
+  await setImmediate();
+  assert.equal(get('[data-cloze="p0"]').className, "cloze-blank");
+  get('[data-cloze="p0"]').click();
+  await setImmediate();
+  assert.equal(get('[data-cloze="p0"]').textContent, "List");
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#prompt").querySelectorAll(".cloze-fill").length, 2);
+  assert.ok(get("#ratings"));
+  responses.push(
+    Response.json({ saved: true }),
+    Response.json({
+      tree,
+      card: {
+        ...card,
+        id: "next",
+        kind: "cloze",
+        prompt: "⟦Map⟧ stores pairs.",
+        answer: "Map stores pairs.",
+      },
+    }),
+  );
+  key("3");
+  await setImmediate();
+  assert.equal(get('[data-cloze="p0"]').className, "cloze-blank");
+  assert.equal(get("#ratings"), null);
+});
+
 test("review links to the whole note before and after reveal only when available", async (t) => {
   const { get, responses, key } = await tab(t);
   assert.equal(get("#source"), null);

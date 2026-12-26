@@ -5,6 +5,11 @@
 
   let { card, revealed = $bindable(false), preview = false } = $props();
   let inlineCloze = $derived(card.kind === "cloze");
+  let peeked = $derived.by(() => {
+    void card;
+    void revealed;
+    return new Set();
+  });
   let prompt;
 
   /** Start each prompt at the top of its pane. */
@@ -21,6 +26,26 @@
   $effect(() => {
     if (revealed && inlineCloze && !preview) prompt?.focus();
   });
+
+  /** Delegate taps/clicks on cloze blanks without changing prompt semantics. */
+  function attachPeek(node) {
+    node.addEventListener("click", peek);
+    return () => node.removeEventListener("click", peek);
+  }
+
+  /** Toggle a single cloze blank by tap/click without revealing the whole card. */
+  function peek(event) {
+    if (!inlineCloze || revealed) return;
+    const id = event.target.closest("[data-cloze]")?.dataset.cloze;
+    if (!id) return;
+    if (peeked.has(id) && (event.target.closest("a[href]") || !window.getSelection()?.isCollapsed))
+      return;
+    event.preventDefault();
+    const next = new Set(peeked);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    peeked = next;
+  }
 
   /** Keep keyboard reveal local to the current question. */
   function space(event) {
@@ -43,8 +68,17 @@
 
 <svelte:document onkeydown={space} />
 <article>
-  <div id="prompt" tabindex="-1" bind:this={prompt} {@attach start}>
-    {@html inlineCloze ? clozeMarkdown(card.prompt, revealed) : markdown(card.prompt)}
+  <div
+    id="prompt"
+    class={{ peeking: inlineCloze && !revealed }}
+    tabindex="-1"
+    bind:this={prompt}
+    {@attach start}
+    {@attach attachPeek}
+  >
+    {@html inlineCloze
+      ? clozeMarkdown(card.prompt, revealed ? true : peeked)
+      : markdown(card.prompt)}
   </div>
   {#if revealed && !inlineCloze}
     <div id="answer" tabindex="-1" {@attach focusAnswer}>{@html markdown(card.answer)}</div>

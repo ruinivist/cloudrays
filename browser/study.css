@@ -153,6 +153,12 @@ article .cloze-fill {
 article pre .cloze-fill {
   border-bottom-width: 1px;
 }
+#prompt.peeking [data-cloze] {
+  cursor: pointer;
+}
+#prompt.peeking [data-cloze]:hover {
+  opacity: 0.7;
+}
 article details {
   margin-top: 1.5rem;
 }

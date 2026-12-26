@@ -7,15 +7,24 @@ import MarkdownIt from "markdown-it";
 
 const roles = ["target", "concept", "condition"];
 const clozeClasses = ["cloze-blank", "cloze-fill"];
-const BLANK_HTML = '<span class="cloze-blank" aria-label="blank">\u00a0</span>';
 const BLANK_MATH = "\\htmlClass{cloze-blank}{\\phantom{xxx}}";
 const CLOZE_SPAN = /⟦([^⟦⟧]*)⟧/g;
+const isShown = (revealed, id) =>
+  revealed === true || (revealed instanceof Set && revealed.has(id));
 
-/** Build a Markdown+KaTeX renderer. Only the cloze renderer trusts cloze classes. */
+/** Build a Markdown+KaTeX renderer. Only the cloze renderer trusts cloze classes and ids. */
 function createRenderer(cloze) {
   const allowedClasses = cloze ? [...roles, ...clozeClasses] : roles;
   const md = new MarkdownIt({ html: false }).use(katex, {
-    trust: (context) => context.command === "\\htmlClass" && allowedClasses.includes(context.class),
+    trust: (context) => {
+      if (context.command === "\\htmlClass") return allowedClasses.includes(context.class);
+      return (
+        cloze &&
+        context.command === "\\htmlData" &&
+        Object.keys(context.attributes).length === 1 &&
+        /^m\d+$/.test(context.attributes["data-cloze"] ?? "")
+      );
+    },
     logger: (code) =>
       ["htmlExtension", "newLineInDisplayMode"].includes(code) ? "ignore" : "warn",
     throwOnError: false,
@@ -46,11 +55,15 @@ function createRenderer(cloze) {
   if (cloze) {
     // Swap math blanks before KaTeX runs so MathML and HTML stay in sync.
     md.core.ruler.after("card-roles", "cloze-math", (state) => {
+      let mathIndex = 0;
       const replace = (content) =>
         content.replace(CLOZE_SPAN, (_, inner) => {
-          if (!state.env.revealed) return BLANK_MATH;
-          // KaTeX rejects \htmlClass spanning unescaped & alignment tabs (including after \\).
-          return /(?:^|[^\\])(?:\\\\)*&/.test(inner) ? inner : `\\htmlClass{cloze-fill}{${inner}}`;
+          const id = `m${mathIndex++}`;
+          // Wrap in braces so unbraced scripts ($x^⟦2⟧$, $x_⟦i⟧$) parse as a single atom.
+          if (!isShown(state.env.revealed, id)) return `{\\htmlData{cloze=${id}}{${BLANK_MATH}}}`;
+          // KaTeX rejects \htmlClass and \htmlData spanning unescaped & (including after \\).
+          if (/(?:^|[^\\])(?:\\\\)*&/.test(inner)) return inner;
+          return `{\\htmlData{cloze=${id}}{\\htmlClass{cloze-fill}{${inner}}}}`;
         });
       for (const block of state.tokens) {
         if (block.type === "math_block") block.content = replace(block.content);
@@ -74,19 +87,28 @@ export function markdown(text) {
 
 const BLOCK_TAGS = /(<\/?(?:p|ul|ol|li|pre|blockquote|h[1-6]|table|thead|tbody|tr|th|td)\b[^>]*>)/g;
 
-/** Render a cloze body with styled blank pills or in-place highlighted answers. */
+/** Render a cloze body with gapless blank lines or in-place underlined fills.
+ *  Pass a `Set` of blank IDs to peek individual blanks while the card stays unrevealed. */
 export function clozeMarkdown(text, revealed = false) {
+  let proseIndex = 0;
   return clozeMd
     .render(text, { revealed })
     .replace(/(<[^>]*>)|⟦([^⟦⟧]*)⟧/g, (match, tag, inner) => {
       // Inside HTML tag attributes (e.g. link titles or fence classes), emit plain text only.
-      if (tag) return tag.replace(CLOZE_SPAN, (_, attr) => (revealed ? attr : "___"));
-      if (!revealed) return BLANK_HTML;
+      if (tag) {
+        return tag.replace(CLOZE_SPAN, (_, attr) => (revealed === true ? attr : "___"));
+      }
+      const id = `p${proseIndex++}`;
+      const shown = isShown(revealed, id);
       return inner
         .split(BLOCK_TAGS)
-        .map((part, i) =>
-          i % 2 || !part.trim() ? part : `<span class="cloze-fill">${part}</span>`,
-        )
+        .map((part, i) => {
+          // Keep structural block tags balanced in both hidden and revealed states.
+          if (i % 2 || !part.trim()) return part;
+          return shown
+            ? `<span class="cloze-fill" data-cloze="${id}">${part}</span>`
+            : `<span class="cloze-blank" data-cloze="${id}" aria-label="blank">\u00a0</span>`;
+        })
         .join("");
     });
 }
