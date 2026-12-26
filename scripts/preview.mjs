@@ -15,6 +15,7 @@ const types = {
   html: "text/html",
   js: "text/javascript",
   css: "text/css",
+  svg: "image/svg+xml",
   woff2: "font/woff2",
   woff: "font/woff",
   ttf: "font/ttf",

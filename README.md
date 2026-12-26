@@ -1,4 +1,4 @@
-# Cloudrays
+# <img src="docs/assets/logo.svg" alt="" width="36" height="36" align="absmiddle" /> _Cloudrays_
 
 A personal, browser-only flashcard app on Cloudflare Workers. Write cards in Markdown inside your Git notes repo, publish saved commits to Cloudflare D1, and review them behind Cloudflare Access with FSRS scheduling and daily email reminders.
 
