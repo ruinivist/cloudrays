@@ -69,7 +69,7 @@ test("preview resets hints, answer and focus when navigating local cards", async
       path: "sr/A.md",
       hints: ["First", "Second"],
     },
-    { ...card, slug: "b", path: "sr/B.md", hints: [] },
+    { ...card, slug: "b", path: "sr/Folder.md/B.MD", hints: [] },
   ]);
   assert.equal(document.activeElement, get("#prompt"));
   assert.equal(get("details").open, false);
@@ -94,6 +94,13 @@ test("preview resets hints, answer and focus when navigating local cards", async
   assert.equal(get("details, #answer"), null);
   assert.equal(document.activeElement, get("#prompt"));
   assert.ok(get("#next").disabled);
+  assert.deepEqual(
+    Array.from(
+      document.querySelectorAll("li li .scope"),
+      (button) => button.firstChild.textContent,
+    ),
+    ["A", "Folder.md", "B"],
+  );
   get("li li .scope").click();
   await setImmediate();
   assert.match(get("#path").textContent, /A.md/);

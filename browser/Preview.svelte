@@ -19,6 +19,7 @@
     const children = Array.from(groups, ([part, group]) =>
       branch(group, part, scope + "/" + part, depth + 1),
     );
+    if (!children.length) label = label.replace(/\.md$/i, "");
     return { cards, label, scope, due: cards.length, children };
   }
 
