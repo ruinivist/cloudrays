@@ -62,7 +62,9 @@ blanks uncolored.
 
 When a cloze expects multiple items, state the exact count and closed phrasing
 (e.g. `three core families`, not `include`) and give each distinct item its own
-blank so the prompt leaves no ambiguity.
+blank so the prompt leaves no ambiguity. Markdown tables and 15–20s multi-line
+code clozes work well for grouped API recall; put a short comment above each
+code blank stating the intended operation.
 
 For Q&A cards, consider each aid independently.
 
@@ -73,9 +75,13 @@ For Q&A cards, consider each aid independently.
 
 ## Author and commit
 
-1. Read existing and related cards. When working from a note, read it in
-   full and prefer the matching root `sr/<path>.md` path. Standalone cards
-   can live anywhere under `sr/`. Headings are independent of notes.
+1. Ask the user's goal for the deck first (everyday coding, interview prep,
+   exam, or deep internals) and target roughly 90% high-leverage coverage
+   rather than exhaustive trivia. Read existing and related cards. When working
+   from a note, read it in full and prefer the matching root `sr/<path>.md`
+   path. Standalone cards can live anywhere under `sr/`. Headings are
+   independent of notes. Suggest high-value concepts or idioms missing from the
+   note, and flag niche items so the owner can decide whether to keep them.
    Check for existing slugs throughout `sr/`. Agree on the recall target.
    Prefer one precise question over a list of facts. Check assumptions,
    formulas and units against the available material. Use a cloze when

@@ -3,6 +3,7 @@
  * Allow web links, keep authored HTML inert and prevent image requests.
  */
 import { katex } from "@mdit/plugin-katex";
+import hljs from "highlight.js/lib/common";
 import MarkdownIt from "markdown-it";
 
 const roles = ["focus", "key", "scope", "warn"];
@@ -12,10 +13,45 @@ const CLOZE_SPAN = /⟦([^⟦⟧]*)⟧/g;
 const isShown = (revealed, id) =>
   revealed === true || (revealed instanceof Set && revealed.has(id));
 
+/**
+ * Highlight a fenced block with highlight.js (`lib/common`, 36 languages).
+ * Inline code stays plain. For cloze cards, swap `⟦...⟧` with valid identifier
+ * placeholders before highlighting so hidden text never leaks and surrounding
+ * syntax still parses cleanly.
+ */
+function highlightBlock(code, lang, escapeHtml, maskCloze) {
+  const language = lang?.trim().split(/\s+/)[0];
+  if (!language || !hljs.getLanguage(language)) return "";
+  if (!maskCloze) return hljs.highlight(code, { language }).value;
+
+  // Lowercase without underscores so Markdown fences never split it as emphasis
+  // and JS/TS never classify it as a PascalCase type name.
+  let prefix = "crcloze";
+  while (code.includes(prefix)) prefix += "x";
+  const blanks = [];
+  const masked = code.replace(CLOZE_SPAN, (_, inner) => {
+    const id = `${prefix}${blanks.length}x`;
+    blanks.push(inner);
+    return id;
+  });
+  const highlighted = hljs.highlight(masked, { language }).value;
+  let restored = 0;
+  const output = highlighted.replace(new RegExp(`${prefix}(\\d+)x`, "g"), (_, i) => {
+    restored++;
+    return `⟦${escapeHtml(blanks[Number(i)])}⟧`;
+  });
+  // If a grammar splits a placeholder token (e.g. `0x⟦ff⟧` in C), fall back to
+  // plain escaped code so no cloze blank can disappear or leak its placeholder.
+  return restored === blanks.length ? output : "";
+}
+
 /** Build a Markdown+KaTeX renderer. Only the cloze renderer trusts cloze classes and ids. */
 function createRenderer(cloze) {
   const allowedClasses = cloze ? [...roles, ...clozeClasses] : roles;
-  const md = new MarkdownIt({ html: false }).use(katex, {
+  const md = new MarkdownIt({
+    html: false,
+    highlight: (code, lang) => highlightBlock(code, lang, md.utils.escapeHtml, cloze),
+  }).use(katex, {
     trust: (context) => {
       if (context.command === "\\htmlClass") return allowedClasses.includes(context.class);
       return (

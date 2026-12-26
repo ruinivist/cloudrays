@@ -58,6 +58,39 @@ test("only card roles become spans in Markdown and math", () => {
   assert.match(markdown("`[x](#focus)`"), /<code>\[x\]\(#focus\)<\/code>/);
 });
 
+test("fenced code highlights registered languages and keeps inline code plain", () => {
+  const java = markdown("```java\n// note\nDeque<Integer> d = new ArrayDeque<>();\n```");
+  assert.match(java, /class="hljs-comment">\/\/ note<\/span>/);
+  assert.match(java, /class="hljs-keyword">new<\/span>/);
+  assert.match(
+    markdown('`new ArrayDeque<>("a")`'),
+    /<code>new ArrayDeque&lt;&gt;\(&quot;a&quot;\)<\/code>/,
+  );
+
+  const clozed = clozeMarkdown("```java\nd.⟦offerLast⟧(1);\n```", false);
+  assert.doesNotMatch(clozed, /offerLast/);
+  assert.match(clozed, /class="cloze-blank" data-cloze="p0"/);
+  assert.match(clozed, /class="hljs-number">1<\/span>/);
+
+  const revealed = clozeMarkdown("```java\nd.⟦offerLast⟧(1);\n```", true);
+  assert.match(revealed, /<span class="cloze-fill" data-cloze="p0">offerLast<\/span>/);
+
+  const mdHidden = clozeMarkdown("```markdown\n**⟦bold⟧**\n```", false);
+  assert.doesNotMatch(mdHidden, /bold|crcloze/);
+  assert.match(mdHidden, /class="cloze-blank" data-cloze="p0"/);
+  const mdRevealed = clozeMarkdown("```markdown\n**⟦bold⟧**\n```", true);
+  assert.match(mdRevealed, /<span class="cloze-fill" data-cloze="p0">bold<\/span>/);
+
+  const escaped = clozeMarkdown("```java\nList⟦<T>⟧ x;\n```", true);
+  assert.match(escaped, /<span class="cloze-fill" data-cloze="p0">&lt;T&gt;<\/span>/);
+
+  const hexHidden = clozeMarkdown("```c\nint x = 0x⟦ff⟧;\n```", false);
+  assert.doesNotMatch(hexHidden, /ff|crcloze/);
+  assert.match(hexHidden, /class="cloze-blank" data-cloze="p0"/);
+  const hexRevealed = clozeMarkdown("```c\nint x = 0x⟦ff⟧;\n```", true);
+  assert.match(hexRevealed, /0x<span class="cloze-fill" data-cloze="p0">ff<\/span>;/);
+});
+
 test("clozeMarkdown styles blanks and reveals them in place across prose, code and math", () => {
   const source =
     "⟦Collection<E>⟧ extends ⟦**Iterable**⟧.\n\n`$x = ⟦42⟧$` and $\\frac{⟦a⟧}{b}$\n\n```py\nif x == ⟦42⟧:\n    ⟦save(x)\n    return x⟧\n```";

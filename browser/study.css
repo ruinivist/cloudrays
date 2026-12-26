@@ -2,13 +2,14 @@
    Scroll panes independently so long answers don't move the tree. */
 :root {
   color-scheme: light dark;
-  background: light-dark(Canvas, #1c1b22);
+  --bg: light-dark(Canvas, #1c1b22);
+  background: var(--bg);
   font:
     100%/1.65 "JetBrains Mono",
     ui-monospace,
     monospace;
-  --line: color-mix(in srgb, CanvasText 18%, Canvas);
-  --tint: color-mix(in srgb, CanvasText 8%, Canvas);
+  --line: color-mix(in srgb, CanvasText 18%, var(--bg));
+  --tint: color-mix(in srgb, CanvasText 8%, var(--bg));
 }
 
 body {
@@ -89,7 +90,7 @@ nav li li .scope:only-child {
 }
 .zero,
 header {
-  color: color-mix(in srgb, CanvasText 65%, Canvas);
+  color: color-mix(in srgb, CanvasText 65%, var(--bg));
 }
 section {
   max-width: 68ch;
@@ -116,11 +117,12 @@ article {
   padding-top: 1rem;
 }
 article {
+  --fg: light-dark(#43434b, #cbcbd2);
   --focus: light-dark(#15569b, #91c6ff);
   --key: light-dark(#00654d, #8cdec1);
   --scope: light-dark(#854700, #ffd18a);
   --warn: light-dark(#b4233c, #ff9aa2);
-  color: light-dark(#43434b, #cbcbd2);
+  color: var(--fg);
 }
 article .katex {
   color: light-dark(#101014, white);
@@ -186,6 +188,9 @@ article .cloze-fill > code {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
+article pre .cloze-blank {
+  color: var(--fg);
+}
 article pre .cloze-fill {
   border-bottom-width: 1px;
 }
@@ -222,6 +227,31 @@ table {
 pre {
   background: var(--tint);
   padding: 1rem;
+  border-radius: 0.4rem;
+}
+pre .hljs-comment {
+  color: color-mix(in srgb, CanvasText 65%, var(--bg));
+  font-style: italic;
+}
+pre .hljs-keyword,
+pre .hljs-operator {
+  color: light-dark(#7c3fa0, #d4a8f0);
+}
+pre .hljs-string,
+pre .hljs-char {
+  color: light-dark(#2e6f3b, #a8d8a0);
+}
+pre .hljs-number,
+pre .hljs-literal {
+  color: light-dark(#9a5000, #f5c07a);
+}
+pre .hljs-type,
+pre .hljs-title {
+  color: var(--focus);
+}
+pre .hljs-built_in,
+pre .hljs-meta {
+  color: var(--warn);
 }
 #source,
 #stats {
@@ -236,7 +266,7 @@ pre {
   margin-top: 0.375rem;
 }
 #stats {
-  color: color-mix(in srgb, CanvasText 65%, Canvas);
+  color: color-mix(in srgb, CanvasText 65%, var(--bg));
 }
 #stats summary {
   width: fit-content;
