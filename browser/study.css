@@ -319,3 +319,68 @@ footer {
     padding: 0.75rem;
   }
 }
+
+/* Only hosted review mounts a note. Preview and empty queues keep their original grid. */
+body:has(> aside) {
+  grid-template: "nav main aside" 1fr / clamp(14rem, 23vw, 21rem) 1fr clamp(18rem, 24vw, 24rem);
+}
+body:has(> aside) nav {
+  grid-area: nav;
+}
+body:has(> aside) main {
+  grid-area: main;
+}
+aside {
+  grid-area: aside;
+  border-left: 1px solid var(--line);
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+aside button:disabled:not([aria-busy="true"]) {
+  cursor: default;
+}
+aside article,
+aside textarea {
+  margin: 0;
+  flex: 1;
+  min-height: 6rem;
+  overflow: auto;
+  cursor: text;
+}
+aside textarea {
+  font: inherit;
+  background: var(--bg);
+  color: inherit;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  resize: none;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@media (width < 64rem) {
+  body:has(> aside) {
+    grid-template:
+      "nav main" minmax(0, 1fr) "nav aside" minmax(12rem, 35dvh) / clamp(14rem, 23vw, 21rem)
+      1fr;
+  }
+  aside {
+    border-left: none;
+    border-top: 1px solid var(--line);
+    padding: 1rem;
+  }
+}
+@media (width <= 42rem) {
+  body:has(> aside) {
+    grid-template: "nav" 30dvh "main" minmax(12rem, 1fr) "aside" minmax(12rem, 30dvh) / 1fr;
+  }
+}

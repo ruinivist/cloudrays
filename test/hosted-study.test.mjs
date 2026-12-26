@@ -57,7 +57,7 @@ test("only signed owner requests reach assets and the queue", async (t) => {
     await sign({ iss: "https://other.test" }),
   ];
 
-  for (const path of ["/", "/api/rate"]) {
+  for (const path of ["/", "/api/rate", "/api/note"]) {
     for (const token of invalid) {
       assert.equal((await hosted.fetch(request(path, token), env)).status, 403);
     }

@@ -48,9 +48,9 @@ async function tab(t, deck) {
     return responses.shift() ?? (deck ? Response.json(deck) : queue());
   });
   const get = (selector) => window.document.querySelector(selector);
-  const key = (key) =>
+  const key = (key, options = {}) =>
     window.document.activeElement.dispatchEvent(
-      new window.KeyboardEvent("keydown", { key, bubbles: true }),
+      new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options }),
     );
   const script = get("script").getAttribute("src");
   await import(new URL(`.${script}?${t.name}`, html));
@@ -71,6 +71,7 @@ test("preview resets hints, answer and focus when navigating local cards", async
     },
     { ...card, slug: "b", path: "sr/Folder.md/B.MD", hints: [] },
   ]);
+  assert.equal(get("aside"), null);
   assert.equal(document.activeElement, get("#prompt"));
   assert.equal(get("details").open, false);
   assert.doesNotMatch(get("article").textContent, /Reason|Reference/);
@@ -329,6 +330,7 @@ test("disclosure preserves reveal, latest scope wins and missing scopes return t
   await setImmediate();
   slow.resolve(queue());
   await setImmediate();
+  assert.equal(get("aside"), null);
   assert.match(get("#status").textContent, /All caught up/);
   assert.equal(get("#ratings, #prompt"), null);
   responses.push(Response.json({ missing: true }));
@@ -407,4 +409,198 @@ test("stats appear collapsed only after reveal and reset with the next card", as
     ["Review", "8", "1", "14.2 days", "6.3 / 10", "92%"],
   );
   assert.doesNotMatch(get("#stats").textContent, /first rating/);
+});
+
+function typeNote(text) {
+  const editor = document.querySelector("aside textarea");
+  editor.value = text;
+  editor.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+test("note preview preserves links and selection, keyboard saves leave grading alone", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  assert.match(get("aside article").textContent, /Click to add/);
+  const text = "**hint** [link](https://example.org) $x$";
+  responses.push(Response.json({ tree, card: { ...card, note: text } }));
+  get("nav .scope").click();
+  await setImmediate();
+  assert.equal(get("aside strong").textContent, "hint");
+  assert.ok(get("aside .katex"));
+  get("aside a").onclick = (event) => event.preventDefault();
+  get("aside a").click();
+  window.getSelection().selectAllChildren(get("aside strong"));
+  get("aside strong").click();
+  await setImmediate();
+  assert.equal(get("textarea"), null);
+  window.getSelection().removeAllRanges();
+  get("#show").click();
+  await setImmediate();
+  get("aside article").focus();
+  key("Enter");
+  await setImmediate();
+  const editor = get("textarea"),
+    save = get("aside button");
+  assert.equal(document.activeElement, editor);
+  assert.equal(editor.selectionStart, text.length);
+  assert.ok(save.disabled);
+  assert.match(save.title, /Ctrl\+S|⌘S/);
+  typeNote("1234");
+  for (const digit of "1234") key(digit);
+  key("s", { ctrlKey: true, repeat: true });
+  key("s", { ctrlKey: true, isComposing: true });
+  await setImmediate();
+  assert.equal(calls.length, 2);
+  assert.equal(save.disabled, false);
+  assert.match(get("aside header").textContent, /Note\*/);
+  const first = Promise.withResolvers();
+  responses.push(first.promise);
+  assert.equal(key("s", { ctrlKey: true }), false);
+  await setImmediate();
+  assert.ok(save.disabled);
+  assert.equal(save.textContent, "Save");
+  typeNote("newer");
+  first.resolve(Response.json({ saved: true, note: "1234" }));
+  await setImmediate();
+  assert.equal(editor.value, "newer");
+  assert.equal(document.activeElement, editor);
+  assert.equal(save.disabled, false);
+  responses.push(Response.json({ saved: true, note: "newer" }));
+  save.click();
+  await setImmediate();
+  assert.equal(document.activeElement, editor);
+  assert.ok(save.disabled);
+  typeNote("  ");
+  responses.push(Response.json({ saved: true, note: null }));
+  key("Escape");
+  await setImmediate();
+  assert.equal(document.activeElement, get("aside article"));
+  assert.match(get("aside article").textContent, /Click to add/);
+  assert.deepEqual(
+    calls.slice(2),
+    ["1234", "newer", "  "].map((note) => ["/api/note", { id: card.id, note }]),
+  );
+});
+
+for (const timing of ["before", "after"]) {
+  test(`undo ${timing} a save failure keeps the note dirty until confirmed`, async (t) => {
+    const { get, calls, responses, key } = await tab(t);
+    get("aside article").click();
+    await setImmediate();
+    const save = Promise.withResolvers();
+    responses.push(save.promise);
+    typeNote("new text");
+    key("s", { ctrlKey: true });
+    if (timing === "before") typeNote("");
+    save.resolve(new Response(null, { status: 503 }));
+    await setImmediate();
+    if (timing === "after") typeNote("");
+    await setImmediate();
+    assert.match(get("aside header").textContent, /Note\*/);
+    assert.equal(get("aside button").disabled, false);
+
+    responses.push(Response.json({ saved: true, note: null }));
+    get("aside button").click();
+    await setImmediate();
+    assert.deepEqual(calls.at(-1), ["/api/note", { id: card.id, note: "" }]);
+    assert.doesNotMatch(get("aside header").textContent, /Note\*/);
+    assert.ok(get("aside button").disabled);
+  });
+}
+
+test("failed blur preserves Markdown and requires an explicit retry after Access expires", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  get("aside article").click();
+  await setImmediate();
+  typeNote("**draft**");
+  responses.push(new Response(null, { status: 503 }));
+  get("#show").focus();
+  await setImmediate();
+  assert.equal(get("aside strong").textContent, "draft");
+  assert.ok(get("aside [role=alert]"));
+  get("aside article").click();
+  await setImmediate();
+  for (const response of [{ status: 401 }, { status: 403 }, { type: "opaqueredirect" }]) {
+    responses.push(response);
+    key("s", { metaKey: true });
+    await setImmediate();
+    assert.match(get("aside [role=alert]").textContent, /Sign in/);
+    assert.equal(get("textarea").value, "**draft**");
+    assert.equal(get("aside button").disabled, false);
+  }
+  key("Escape");
+  await setImmediate();
+  assert.equal(calls.length, 5);
+  assert.match(get("aside header").textContent, /Note\*/);
+});
+
+test("rating advances before a failed note write and reports it alongside queue status", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  get("#show").click();
+  get("aside article").click();
+  await setImmediate();
+  typeNote("remember");
+  const save = Promise.withResolvers();
+  responses.push(save.promise, Response.json({ saved: true }), Response.json({ tree, card: null }));
+  get("#ratings button").click();
+  await setImmediate();
+  assert.deepEqual(
+    calls.map(([url]) => url),
+    ["/api/queue", "/api/note", "/api/rate", "/api/queue"],
+  );
+  assert.equal(get("aside"), null);
+  save.resolve({ status: 409 });
+  await setImmediate();
+  assert.match(get("#status").textContent, /All caught up.*previous note/);
+});
+
+test("scope changes isolate returning drafts and serialize saves across panels", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  const save = Promise.withResolvers();
+  responses.push(
+    save.promise,
+    Response.json({ tree, card: { ...card, id: "b", note: "other" } }),
+    queue(),
+  );
+  get("aside article").click();
+  await setImmediate();
+  typeNote("first");
+  get("li li .scope").click();
+  await setImmediate();
+  assert.match(get("aside article").textContent, /other/);
+  get("nav .scope").click();
+  await setImmediate();
+  get("aside article").click();
+  await setImmediate();
+  typeNote("second");
+  key("s", { ctrlKey: true });
+  await setImmediate();
+  assert.equal(calls.length, 4);
+  responses.push(Response.json({ saved: true, note: "second" }));
+  save.resolve(Response.json({ saved: true, note: "first" }));
+  await setImmediate();
+  assert.deepEqual(calls[4], ["/api/note", { id: card.id, note: "second" }]);
+  assert.equal(get("textarea").value, "second");
+  assert.ok(get("aside button").disabled);
+});
+
+test("hidden and pagehide share one keepalive request and queue the latest edit", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  get("aside article").click();
+  await setImmediate();
+  typeNote("first");
+  const save = Promise.withResolvers();
+  responses.push(save.promise, Response.json({ saved: true, note: "second" }));
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  window.dispatchEvent(new window.Event("pagehide"));
+  const init = fetch.mock.calls[1].arguments[1];
+  assert.equal(init.keepalive, true);
+  assert.equal(init.headers["X-Study"], "1");
+  typeNote("second");
+  key("Escape");
+  await setImmediate();
+  assert.equal(calls.length, 2);
+  save.resolve(Response.json({ saved: true, note: "first" }));
+  await setImmediate();
+  assert.deepEqual(calls[2], ["/api/note", { id: card.id, note: "second" }]);
+  assert.equal(get("aside article").textContent.trim(), "second");
 });

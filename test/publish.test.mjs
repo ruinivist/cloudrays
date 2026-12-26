@@ -13,7 +13,7 @@ import { checked } from "../scripts/validate.mjs";
 import { applyPublication, planPublication } from "../src/core/publish.ts";
 import { studyDatabase } from "../fixtures/study-db.mjs";
 import { readQueue } from "../src/core/queue.ts";
-import { recordReview } from "../src/core/review.ts";
+import { recordReview, saveCardNote } from "../src/core/review.ts";
 
 /** Start with a clean single-card checkout without a reachable remote. */
 function notesRepo(t) {
@@ -198,11 +198,13 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   const edit = await planPublication(db, "repo", "second", [
     { ...card, answer: "changed", explanation: "Reason" },
   ]);
+  await saveCardNote(db, question.id, "Mnemonic");
   const due = await recordReview(db, question, "Good");
   await applyPublication(db, edit);
   const read = () => db.prepare("SELECT * FROM cards WHERE repository = 'repo'").first();
   const updated = await read();
   assert.equal(updated.version, 3);
+  assert.equal(updated.note, "Mnemonic");
   assert.equal(updated.answer, "changed");
   assert.equal(updated.explanation, "Reason");
   assert.equal(updated.due, due);
@@ -252,6 +254,7 @@ test("one authored card retains identity, history and schedule across the full l
   const question = (await readQueue(db, "")).card;
   assert.equal(question.prompt, "⟦one⟧ then ⟦two⟧");
   assert.equal(question.answer, "one then two");
+  await saveCardNote(db, question.id, "Mnemonic");
   const due = await recordReview(db, question, "Good");
   assert.equal((await readQueue(db, "")).card, null);
   const rated = await read();
@@ -273,6 +276,7 @@ test("one authored card retains identity, history and schedule across the full l
   );
   for (const row of [edited, moved, suspended, restored]) {
     assert.equal(row.id, original.id);
+    assert.equal(row.note, "Mnemonic");
     assert.equal(row.due, due);
     assert.equal(row.fsrs, rated.fsrs);
     assert.equal(await recordReview(db, { id: row.id, version: row.version - 1 }, "Again"), null);

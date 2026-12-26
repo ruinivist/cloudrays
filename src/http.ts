@@ -1,18 +1,18 @@
 /*
  * HTTP request handler for the review website, called by `src/worker.ts`
- * after Access authentication. Serves static `ASSETS` (`dist/study`) and the two
- * JSON POST endpoints (`/api/queue`, `/api/rate`) with strict origin, CORS, and
+ * after Access authentication. Serves static `ASSETS` (`dist/study`) and the three
+ * JSON POST endpoints (`/api/queue`, `/api/rate`, `/api/note`) with strict origin, CORS, and
  * CSP headers. Only `409` (Conflict) confirms a rating was not saved; `503`
  * (Service Unavailable) can happen after D1 already committed, so the client
  * reloads (`/api/queue`) instead of retrying the rating.
  */
 import { readQueue } from "./core/queue.ts";
-import { ratings, recordReview } from "./core/review.ts";
+import { ratings, recordReview, saveCardNote } from "./core/review.ts";
 
 export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 
 /**
- * Handle `/api/*` requests (`/api/queue`, `/api/rate`) with CSRF checks:
+ * Handle `/api/*` requests (`/api/queue`, `/api/rate`, `/api/note`) with CSRF checks:
  * - `POST` + exact `Origin`: blocks cross-origin callers using your Access cookie.
  * - `X-Study: 1`: custom header forces a CORS preflight (which we never allow).
  * - `Content-Type: application/json`: blocks plain HTML `<form>` submissions.
@@ -35,6 +35,17 @@ async function handleApiRequest(request: Request, path: string, db: D1Database, 
   const body = await request.json<Record<string, unknown>>().catch(() => null);
   if (path === "/api/queue" && typeof body?.scope === "string") {
     return Response.json(await readQueue(db, body.scope));
+  }
+  if (path === "/api/note" && body) {
+    const { id, note } = body;
+    if (
+      typeof id === "string" &&
+      id.trim() &&
+      (note === null || (typeof note === "string" && note.length <= 10_000))
+    ) {
+      const result = await saveCardNote(db, id, note);
+      return Response.json(result, { status: result.saved ? 200 : 409 });
+    }
   }
   if (path === "/api/rate" && body) {
     const { id, version } = body;

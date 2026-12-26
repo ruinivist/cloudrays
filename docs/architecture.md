@@ -6,7 +6,7 @@ Cloudrays is a single-owner, browser-only flashcard app. Git holds the authored 
 flowchart LR
     Notes["Notes checkout (sr/*.md)"] -->|"flashcards sync (approved)"| D1[("D1 (STUDY_DB)")]
     Browser["Browser"] -->|"HTTPS + Access"| Worker["Cloudflare Worker"]
-    Worker -->|"queue + ratings"| D1
+    Worker -->|"queue + ratings + card notes"| D1
     Notes -.->|"flashcards preview (offline)"| Preview["Loopback preview"]
 ```
 
@@ -19,9 +19,12 @@ Draft validation and preview never reach D1. There is no sync endpoint on the we
 | Authored cards and source links   | Local Git `HEAD` at sync     | Repository and immutable slug       |
 | Published deck                    | Last approved snapshot in D1 | Repository and published commit SHA |
 | Due dates, FSRS state and reviews | Shared remote D1             | Stable card ID and version          |
+| Personal Markdown notes           | Shared remote D1             | Stable card ID                      |
 | Selected scope and reveal state   | Browser tab                  | Card ID and version                 |
 
 A commit SHA identifies a snapshot, a slug survives edits and file moves, and a `version` protects a card revision against stale ratings.
+
+The hosted note panel saves Markdown independently of ratings. Sync preserves notes across edits, moves, suspension and restoration. Clearing a note stores NULL. Saves on navigation and tab close are best effort, so use Save before leaving for confirmation.
 
 ## Why sync uses local HEAD
 
@@ -66,8 +69,8 @@ The hosted review site and the offline preview both live in `browser/` as Svelte
 
 All live infrastructure is declared in [wrangler.jsonc](../wrangler.jsonc). Uppercase names (`ASSETS`, `STUDY_DB`, `EMAIL`) are Worker bindings exposed on `env`.
 
-- **Worker (`src/worker.ts`):** handles all requests and serves `/api/queue` and `/api/rate`. Preview URLs are disabled so only the production URL is reachable.
+- **Worker (`src/worker.ts`):** handles all requests and serves `/api/queue`, `/api/rate`, and `/api/note`. Preview URLs are disabled so only the production URL is reachable.
 - **Static assets (`ASSETS`):** serves `dist/study/` with `run_worker_first: true` so every asset request is authenticated first.
 - **Access:** restricts the entire site to the owner via email PIN before requests reach the Worker (the Worker also defensively verifies the signed Access JWT).
-- **D1 (`STUDY_DB`):** SQLite database storing published cards, FSRS schedules, review history, and publication state. Shared by the Worker and the `flashcards` skill (via Wrangler).
+- **D1 (`STUDY_DB`):** SQLite database storing published cards, personal notes, FSRS schedules, review history, and publication state. Shared by the Worker and the `flashcards` skill (via Wrangler).
 - **Cron trigger and SendEmail (`EMAIL`):** runs at `13:30` and `19:30` GMT daily to email the owner the due-card count and review link when at least one card is due.

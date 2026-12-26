@@ -3,6 +3,7 @@
 <script>
   import { onMount } from "svelte";
   import Card from "./Card.svelte";
+  import Note from "./Note.svelte";
   import Tree from "./Tree.svelte";
 
   const grades = ["Again", "Hard", "Good", "Easy"];
@@ -15,6 +16,9 @@
   let revealed = $state(false);
   let saving = $state(false);
   let status = $state("");
+  let notePanel = $state();
+  let noteNotice = $state("");
+  const writes = new Map();
   let retry = $state();
   let selection = $state.raw();
 
@@ -28,9 +32,10 @@
   }
 
   /** Access redirects need top-level navigation, never an automatic replay. */
-  async function post(route, data) {
+  async function post(route, data, keepalive = false) {
     const response = await fetch(`/api/${route}`, {
       method: "POST",
+      keepalive,
       mode: "same-origin",
       redirect: "manual",
       headers: { "Content-Type": "application/json", "X-Study": "1" },
@@ -39,6 +44,35 @@
     if (response.type === "opaqueredirect" || [401, 403].includes(response.status))
       throw signInRequired;
     return response;
+  }
+
+  /** Order writes even when a card is reopened before its previous panel finishes saving. */
+  function saveNote(id, note, keepalive) {
+    async function write() {
+      const data = { id, note };
+      try {
+        const response = await post(
+          "note",
+          data,
+          keepalive && new TextEncoder().encode(JSON.stringify(data)).length < 65_536,
+        );
+        if (response.status === 200) {
+          const result = await response.json();
+          if (result.saved === true && (result.note === null || typeof result.note === "string"))
+            return result;
+        }
+      } catch (error) {
+        if (error === signInRequired) return { error: "auth" };
+      }
+      return { error: "save" };
+    }
+    const previous = writes.get(id);
+    const result = previous ? previous.then(write) : write();
+    writes.set(id, result);
+    result.then(() => {
+      if (writes.get(id) === result) writes.delete(id);
+    });
+    return result;
   }
 
   /** Offer a fresh read or sign-in after a failed request. */
@@ -53,6 +87,13 @@
 
   /** Discard the previous reveal before starting a new read. */
   async function load(next, notice = "", saved = false) {
+    noteNotice = "";
+    notePanel?.flush().then((error) => {
+      if (error)
+        noteNotice =
+          "Couldn't save the previous note." +
+          (error === "auth" ? " Sign in again to continue." : "");
+    });
     const current = ++request;
     scope = next;
     card = selection = retry = null;
@@ -65,6 +106,8 @@
       const result = await response.json();
       if (current !== request) return;
       if (result.missing && scope) {
+        // Accepted trade-off: if sync removes this scope and a note save already failed,
+        // loading All cards clears that warning. Keep the usual notice reset for this rare case.
         return load("", notice + "Selection no longer available. Showing All cards. ", saved);
       }
       tree = result.tree;
@@ -81,6 +124,7 @@
   /** Consume the displayed version once, even if confirmation is lost. */
   async function rate(rating) {
     if (!card || !revealed || saving || retry) return;
+    notePanel?.flush();
     const { id, version } = card;
     saving = true;
     status = "Saving…";
@@ -106,6 +150,7 @@
   /** Ignore auto-repeat and modified number keys. */
   function grade(event) {
     if (
+      event.target.closest?.("textarea, input, [contenteditable]") ||
       event.repeat ||
       event.isComposing ||
       event.altKey ||
@@ -127,7 +172,13 @@
   });
 </script>
 
-<svelte:document onkeydown={grade} />
+<svelte:window onpagehide={() => notePanel?.flush(true)} />
+<svelte:document
+  onkeydown={grade}
+  onvisibilitychange={() => {
+    if (document.hidden) notePanel?.flush(true);
+  }}
+/>
 <nav aria-label="Study scopes">
   <Tree
     root={tree}
@@ -146,7 +197,7 @@
         </span>
       </header>
     {/if}
-    <p id="status" role="status">{status}</p>
+    <p id="status" role="status">{[status, noteNotice].filter(Boolean).join(" ")}</p>
     {#if card}
       <Card {card} bind:revealed />
     {/if}
@@ -210,3 +261,8 @@
     {/if}
   </section>
 </main>
+{#if card}
+  {#key card.id}
+    <Note {card} {saveNote} bind:this={notePanel} />
+  {/key}
+{/if}

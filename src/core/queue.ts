@@ -9,6 +9,7 @@ type DueCardRow = {
   fsrs: string | null;
   id: string;
   version: number;
+  note: string | null;
   prompt: string;
   answer: string;
   explanation: string | null;
@@ -44,7 +45,7 @@ function buildNextDueCardQuery(db: D1Database, cutoff: number, scope: string) {
   return db
     .prepare(
       `
-    SELECT id, version, fsrs, prompt, answer, explanation, hints, kind, source, repository, path FROM cards
+    SELECT id, version, fsrs, note, prompt, answer, explanation, hints, kind, source, repository, path FROM cards
     WHERE suspended = 0 AND due <= ?1 ${filter} ORDER BY due, id LIMIT 1
   `,
     )

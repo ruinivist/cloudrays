@@ -4,7 +4,7 @@ This is Wrangler's default D1 migrations folder (`migrations_dir` defaults to `.
 
 ## Schema
 
-Defined in [0001_study.sql](0001_study.sql). Relationships are logical; no SQL `FOREIGN KEY` constraints are declared.
+Defined in [0001_study.sql](0001_study.sql) and [0002_card_note.sql](0002_card_note.sql). Relationships are logical; no SQL `FOREIGN KEY` constraints are declared.
 
 ```mermaid
 erDiagram
@@ -26,6 +26,7 @@ erDiagram
         INTEGER version "NOT NULL default 1"
         INTEGER due "NOT NULL; Unix ms"
         TEXT fsrs "nullable; serialized ts-fsrs card JSON"
+        TEXT note "nullable Markdown owned by the reviewer, preserved by sync"
     }
 
     reviews {

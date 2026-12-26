@@ -28,7 +28,7 @@ function post(db, route, data, overrides = {}) {
   return handleHttpRequest(request, { STUDY_DB: db }, origin);
 }
 
-test("only the configured origin can access the queue and ratings", async () => {
+test("only the configured origin can access the study APIs", async () => {
   for (const [name, value] of [
     ["Host", "other.test"],
     ["Origin", "https://other.test"],
@@ -38,7 +38,7 @@ test("only the configured origin can access the queue and ratings", async () => 
     const changed = { ...headers };
     if (value) changed[name] = value;
     else delete changed[name];
-    for (const route of ["rate", "queue"]) {
+    for (const route of ["rate", "queue", "note"]) {
       const response = await post(null, route, route === "rate" ? grade : { scope: "" }, {
         headers: changed,
       });
@@ -94,4 +94,46 @@ test("concurrent browser ratings advance the queue exactly once", async (t) => {
     )
     .all();
   assert.deepEqual(rows, [{ version: 2, matches_due: 1, scheduled: 1 }]);
+});
+
+test("personal notes change only the active card's note", async (t) => {
+  const db = await studyDatabase(t);
+  await db
+    .prepare(
+      "INSERT INTO cards(id, repository, slug, path, prompt, answer, due) VALUES ('a','me/deck','a','n.md','Q','A',0)",
+    )
+    .run();
+  const save = (note) => post(db, "note", { id: "a", note });
+  const read = async () => (await (await post(db, "queue", { scope: "" })).json()).card;
+  const original = await read();
+  assert.equal(original.note, null);
+  const text = " **remember** ".padEnd(10_000);
+  const response = await save(text);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { saved: true, note: text });
+  assert.equal((await post(db, "note", null, { body: "{" })).status, 400);
+  for (const data of [
+    { note: "x" },
+    { id: " ", note: null },
+    { id: "a" },
+    { id: "a", note: 1 },
+    { id: "a", note: text + " " },
+  ]) {
+    assert.equal((await post(db, "note", data)).status, 400);
+  }
+  assert.deepEqual(await read(), { ...original, note: text });
+  for (const blank of ["  \n", "", null]) {
+    assert.deepEqual(await (await save(blank)).json(), { saved: true, note: null });
+  }
+  assert.deepEqual(await db.prepare("SELECT version, due, fsrs, note FROM cards").first(), {
+    version: 1,
+    due: 0,
+    fsrs: null,
+    note: null,
+  });
+  assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 0);
+  await db.prepare("UPDATE cards SET suspended = 1").run();
+  for (const id of ["a", "missing"])
+    assert.equal((await post(db, "note", { id, note: "x" })).status, 409);
+  assert.equal(await db.prepare("SELECT note FROM cards").first("note"), null);
 });

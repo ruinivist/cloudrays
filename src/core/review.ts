@@ -2,6 +2,7 @@
  * FSRS scheduling and review recording in D1 via `ts-fsrs`.
  * Called by `src/http.ts` (`/api/rate`) and `src/core/queue.ts` (read-only stats).
  *
+ *   card note    -> saveCardNote(id, note) updates only cards.note, independently of ratings.
  *   queue read   -> computeReviewStats(fsrs, cutoff)
  *   card rating  -> recordReview(id, version, rating)
  *                     -> D1 batch: INSERT reviews + UPDATE cards (fsrs, due, version + 1)
@@ -65,4 +66,14 @@ export async function recordReview(db: D1Database, card: CardRef, rating: Review
       .bind(JSON.stringify(next), due, card.id, card.version),
   ]);
   return update.meta.changes ? due : null;
+}
+
+/** Notes follow the card across revisions, so only suspension prevents an existing card's update. */
+export async function saveCardNote(db: D1Database, id: string, note: string | null) {
+  const normalized = note?.trim() ? note : null;
+  const { meta } = await db
+    .prepare("UPDATE cards SET note = ? WHERE suspended = 0 AND id = ?")
+    .bind(normalized, id)
+    .run();
+  return meta.changes ? { saved: true, note: normalized } : { saved: false };
 }
