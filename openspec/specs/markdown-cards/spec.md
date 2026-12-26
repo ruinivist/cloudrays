@@ -72,8 +72,8 @@ Cloze cards SHALL recognize only non-nested `⟦...⟧` blanks in prose, math, i
 #### Scenario: Code cloze
 
 - **WHEN** a fenced code block contains `if x == ⟦42⟧:` and an indented `⟦return x⟧`
-- **THEN** the prompt shows `if x == [...]:` and an indented `[...]`
-- **AND** reveal restores both blanks with the original indentation and equality operator
+- **THEN** the parsed prompt keeps `⟦42⟧` and the indented `⟦return x⟧` so the renderer displays blank lines
+- **AND** reveal restores both blanks in place with the original indentation and equality operator
 
 #### Scenario: Multiline cloze
 

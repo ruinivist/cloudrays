@@ -112,6 +112,62 @@ test("preview resets hints, answer and focus when navigating local cards", async
   assert.deepEqual(calls, [["/cards", undefined]]);
 });
 
+test("preview renders cloze blanks as lines and reveals them in place", async (t) => {
+  const { get, key } = await tab(t, [
+    {
+      ...card,
+      kind: "cloze",
+      prompt: "⟦List⟧ extends ⟦Iterable⟧.",
+      answer: "List extends Iterable.",
+      slug: "cloze-1",
+      path: "sr/A.md",
+      hints: ["Check hierarchy"],
+      explanation: "List is a subtype.",
+    },
+  ]);
+  assert.equal(get("#prompt").querySelectorAll(".cloze-blank").length, 2);
+  assert.equal(get("#answer"), null);
+  assert.doesNotMatch(get("article").textContent, /List|Iterable|subtype/);
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#answer"), null);
+  assert.equal(get("#prompt").querySelectorAll(".cloze-blank").length, 0);
+  assert.deepEqual(
+    Array.from(get("#prompt").querySelectorAll(".cloze-fill"), (el) => el.textContent),
+    ["List", "Iterable"],
+  );
+  assert.match(get("article").textContent, /Check hierarchy[\s\S]*Explanation/);
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#prompt").querySelectorAll(".cloze-blank").length, 2);
+  assert.equal(get("#prompt").querySelectorAll(".cloze-fill").length, 0);
+});
+
+test("hosted study reveals cloze cards in place and keeps focus on the prompt", async (t) => {
+  const { get, responses, key } = await tab(t);
+  responses.push(
+    Response.json({
+      tree,
+      card: {
+        ...card,
+        kind: "cloze",
+        prompt: "⟦List⟧ extends ⟦Iterable⟧.",
+        answer: "List extends Iterable.",
+      },
+    }),
+  );
+  get("nav .scope").click();
+  await setImmediate();
+  assert.equal(get("#prompt").querySelectorAll(".cloze-blank").length, 2);
+  assert.equal(get("#answer"), null);
+  key(" ");
+  await setImmediate();
+  assert.equal(get("#answer"), null);
+  assert.equal(document.activeElement, get("#prompt"));
+  assert.equal(get("#prompt").querySelectorAll(".cloze-fill").length, 2);
+  assert.ok(get("#ratings"));
+});
+
 test("review links to the whole note before and after reveal only when available", async (t) => {
   const { get, responses, key } = await tab(t);
   assert.equal(get("#source"), null);

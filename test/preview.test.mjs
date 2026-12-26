@@ -59,7 +59,7 @@ test(
     const cards = await (await deck()).json();
     assert.equal(cards.length, 1);
     assert.equal(cards[0].path, mirror);
-    assert.equal(cards[0].prompt, "$x$ is [...].");
+    assert.equal(cards[0].prompt, "$x$ is ⟦one⟧.");
     assert.equal(cards[0].answer, "$x$ is one.");
     assert.doesNotMatch(JSON.stringify(cards), /private source/);
 

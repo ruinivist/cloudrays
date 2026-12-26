@@ -140,6 +140,19 @@ article .condition,
 article span.concept:not(.katex *) {
   font-weight: bold;
 }
+/* Cloze styling: gapless baseline line matching text color; subtle underline on in-place reveal. */
+article .cloze-blank {
+  display: inline-block;
+  width: 3ch;
+  border-bottom: 1.5px solid currentColor;
+  line-height: 1.1;
+}
+article .cloze-fill {
+  border-bottom: 1.5px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+article pre .cloze-fill {
+  border-bottom-width: 1px;
+}
 article details {
   margin-top: 1.5rem;
 }

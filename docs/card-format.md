@@ -22,7 +22,7 @@ Headings organize cards freely. A card ends at the next heading, slug marker, or
 
 ## Cloze cards
 
-Wrap blanks in `⟦...⟧`. All blanks in a card hide as `[...]` and reveal together.
+Wrap blanks in `⟦...⟧`. All blanks in a card hide as blank lines and reveal together in place.
 
 ````markdown
 <!-- sr:bond-zcb-duration -->

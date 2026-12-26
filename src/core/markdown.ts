@@ -232,12 +232,12 @@ function parseQa(raw: string, visible: string, fail: (offset: number, reason: st
   };
 }
 
-/** Extract hints and explanation, then mask all `⟦...⟧` blanks in the remaining body. */
+/** Extract hints and explanation, then validate all `⟦...⟧` blanks in the remaining body.
+ *  Keep `⟦...⟧` markers in `prompt` so the browser renders styled blanks and reveals them in place. */
 function parseCloze(raw: string, visible: string, fail: (offset: number, reason: string) => void) {
   const aids = extractHintsAndExplanation(raw, visible, fail);
   if (!aids) return;
   const text = aids.body;
-  let prompt = "";
   let answer = "";
   let cursor = 0;
   // Clozes apply to the original Markdown, including code hidden from tag matching.
@@ -248,15 +248,13 @@ function parseCloze(raw: string, visible: string, fail: (offset: number, reason:
     if (!blank.trim()) return fail(aids.toRawOffset(match.index), "empty cloze blank");
     const prefix = text.slice(cursor, match.index);
     cursor = match.index + match[0].length;
-    prompt += prefix + "[...]";
     answer += prefix + blank;
   }
   if (!cursor) return fail(0, "missing cloze blank");
-  const tail = text.slice(cursor);
   return {
     kind: "cloze" as const,
-    prompt: (prompt + tail).trim(),
-    answer: (answer + tail).trim(),
+    prompt: text.trim(),
+    answer: (answer + text.slice(cursor)).trim(),
     explanation: aids.explanation,
     hints: aids.hints,
   };
@@ -304,11 +302,13 @@ export function parseDeck(repository: string, files: ReadonlyMap<string, string>
         errors.push(`${location}: missing card body`);
         continue;
       }
-      const parse = /^\s*<details>/.test(raw) ? parseQa : parseCloze;
-      const fields = parse(raw, syntax, (offset, reason) => {
+      const fail = (offset: number, reason: string) => {
         const number = line + raw.slice(0, offset).split("\n").length;
         errors.push(`${path}:${number}: ${reason}`);
-      });
+      };
+      const fields = /^\s*<details>/.test(raw)
+        ? parseQa(raw, syntax, fail)
+        : parseCloze(raw, syntax, fail);
       if (fields) cards.push({ slug, path: note, source, ...fields });
     }
   }

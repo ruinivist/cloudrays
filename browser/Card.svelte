@@ -1,9 +1,10 @@
 <!-- Prompt -> solution -> optional hints and explanation. Only the shared renderer supplies HTML.
      A new card resets scroll and focus. Space on a button keeps its native action. -->
 <script>
-  import { markdown } from "./render.js";
+  import { clozeMarkdown, markdown } from "./render.js";
 
   let { card, revealed = $bindable(false), preview = false } = $props();
+  let inlineCloze = $derived(card.kind === "cloze");
   let prompt;
 
   /** Start each prompt at the top of its pane. */
@@ -16,6 +17,10 @@
   function focusAnswer(node) {
     if (!preview) node.focus();
   }
+
+  $effect(() => {
+    if (revealed && inlineCloze && !preview) prompt?.focus();
+  });
 
   /** Keep keyboard reveal local to the current question. */
   function space(event) {
@@ -39,9 +44,9 @@
 <svelte:document onkeydown={space} />
 <article>
   <div id="prompt" tabindex="-1" bind:this={prompt} {@attach start}>
-    {@html markdown(card.prompt)}
+    {@html inlineCloze ? clozeMarkdown(card.prompt, revealed) : markdown(card.prompt)}
   </div>
-  {#if revealed}
+  {#if revealed && !inlineCloze}
     <div id="answer" tabindex="-1" {@attach focusAnswer}>{@html markdown(card.answer)}</div>
   {/if}
   {#key revealed}

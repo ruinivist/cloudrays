@@ -250,7 +250,7 @@ test("one authored card retains identity, history and schedule across the full l
   const original = await commit("first", "One.md", "⟦one⟧ then ⟦two⟧");
   assert.deepEqual(await history(), []);
   const question = (await readQueue(db, "")).card;
-  assert.equal(question.prompt, "[...] then [...]");
+  assert.equal(question.prompt, "⟦one⟧ then ⟦two⟧");
   assert.equal(question.answer, "one then two");
   const due = await recordReview(db, question, "Good");
   assert.equal((await readQueue(db, "")).card, null);

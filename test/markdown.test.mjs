@@ -91,7 +91,7 @@ ${heading}
     kind: "cloze",
     explanation: null,
     hints: [],
-    prompt: `$E[X]$ is [...]\n\nIts unit is [...]\n${example}`,
+    prompt: `$E[X]$ is ⟦the mean⟧\n\nIts unit is ⟦the unit of X⟧\n${example}`,
     answer: `$E[X]$ is the mean\n\nIts unit is the unit of X\n${example}`,
   });
   assert.deepEqual(
@@ -107,7 +107,7 @@ ${heading}
 test("clozes mask a numerator and inline code without changing surrounding syntax", () => {
   const { cards, errors } = deck("<!-- sr:ratio -->\n$\\frac{⟦a⟧}{b}$ and `⟦a⟧ / b`");
   assert.deepEqual(errors, []);
-  assert.equal(cards[0].prompt, "$\\frac{[...]}{b}$ and `[...] / b`");
+  assert.equal(cards[0].prompt, "$\\frac{⟦a⟧}{b}$ and `⟦a⟧ / b`");
   assert.equal(cards[0].answer, "$\\frac{a}{b}$ and `a / b`");
 });
 
@@ -120,7 +120,10 @@ if x == ⟦42⟧:
     return x⟧
 ~~~`);
   assert.deepEqual(errors, []);
-  assert.equal(cards[0].prompt, "~~~python\nif x == [...]:\n    [...]\n    [...]\n~~~");
+  assert.equal(
+    cards[0].prompt,
+    "~~~python\nif x == ⟦42⟧:\n    ⟦print(x)⟧\n    ⟦save(x)\n    return x⟧\n~~~",
+  );
   assert.equal(
     cards[0].answer,
     "~~~python\nif x == 42:\n    print(x)\n    save(x)\n    return x\n~~~",
@@ -200,7 +203,7 @@ test("multiline code spans preserve literal marker and heading syntax", () => {
   const result = deck(`<!-- sr:one -->\n${literal}\n⟦real⟧`);
   assert.deepEqual(result.errors, []);
   assert.equal(result.cards[0].answer, `${literal}\nreal`);
-  assert.equal(result.cards[0].prompt, `${literal}\n[...]`);
+  assert.equal(result.cards[0].prompt, `${literal}\n⟦real⟧`);
 });
 
 test("escaped backticks cannot swallow the next card's identity", () => {
@@ -247,7 +250,7 @@ Log-normal convexity shift.
     path,
     source: url,
     kind: "cloze",
-    prompt: "The drift is [...].",
+    prompt: "The drift is ⟦r - 0.5σ²⟧.",
     answer: "The drift is r - 0.5σ².",
     hints: ["Check Itô term ⟦literal⟧."],
     explanation: "Log-normal convexity shift.",
