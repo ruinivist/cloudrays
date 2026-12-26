@@ -116,29 +116,52 @@ article {
   padding-top: 1rem;
 }
 article {
-  --target: light-dark(#15569b, #91c6ff);
-  --concept: light-dark(#00654d, #8cdec1);
-  --condition: light-dark(#854700, #ffd18a);
+  --focus: light-dark(#15569b, #91c6ff);
+  --key: light-dark(#00654d, #8cdec1);
+  --scope: light-dark(#854700, #ffd18a);
+  --warn: light-dark(#b4233c, #ff9aa2);
   color: light-dark(#43434b, #cbcbd2);
 }
 article .katex {
   color: light-dark(#101014, white);
 }
-article .target,
-.target .katex,
+article :not(pre) > code {
+  background: var(--tint);
+  color: light-dark(#101014, #ececf1);
+  padding: 0.05em 0.3em;
+  border-radius: 0.25rem;
+}
+article .focus,
+.focus .katex,
 article summary {
-  color: var(--target);
+  color: var(--focus);
 }
-article .concept,
-.concept .katex {
-  color: var(--concept);
+article .key,
+.key .katex {
+  color: var(--key);
 }
-article .condition,
-.condition .katex {
-  color: var(--condition);
+article .scope,
+.scope .katex {
+  color: var(--scope);
 }
-article span.concept:not(.katex *) {
+article .warn,
+.warn .katex {
+  color: var(--warn);
+}
+article span.key:not(.katex *) {
   font-weight: bold;
+}
+article span.warn:not(.katex *) {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  padding: 0.05em 0.25em;
+  border-radius: 0.2rem;
+}
+article :is(.focus, .key, .scope, .warn) code {
+  color: inherit;
+}
+article .warn code {
+  background: transparent;
+  padding: 0;
 }
 /* Cloze styling: gapless baseline line matching text color; subtle underline on in-place reveal. */
 article .cloze-blank {

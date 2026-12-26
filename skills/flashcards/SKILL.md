@@ -38,16 +38,32 @@ before committing, pause after validation for the owner's review.
 
 Follow the user's preferences for emphasis, hints and explanations over these
 defaults. Prefer concise mathematical notation when it makes recall faster.
-Use emphasis sparingly and consistently across the question and answer.
-Keep the question understandable without color and avoid giving away the answer.
+Highlight most cards so they scan quickly instead of reading as plain prose:
+aim for 2–4 short highlights (1–4 words each) across the card, never whole
+sentences. Keep connecting words plain, keep the question understandable
+without color, and avoid giving away the answer. Use backticks for identifiers,
+types, methods and values.
 
-- Blue marks the recall target, e.g. `[$d_2$](#target)`.
-- Mint green marks a key concept, relationship or explanatory annotation,
-  e.g. `[standardized distance](#concept)`.
-- Amber marks an assumption or constraint, e.g. `[$q=0$](#condition)`.
+- Blue (`#focus`) marks what the card centers on—a focal symbol, API, type or
+  subject, e.g. ``[`subList`](#focus)``, `[$d_2$](#focus)`.
+- Mint green, bold (`#key`) marks the key idea, mechanism, behavior or
+  contrast, e.g. `[live view](#key)`, `[standardized distance](#key)`.
+- Amber (`#scope`) marks what bounds or switches the answer—a trigger, version,
+  mutability, count or assumption, e.g. `[Java 21+](#scope)`,
+  `[three core families](#scope)`, `[when empty](#scope)`, `[$q=0$](#scope)`.
+- Coral (`#warn`) marks a failure, exception, negation, trap or undefined
+  behavior, e.g. ``[`NullPointerException`](#warn)``, `[index overload](#warn)`,
+  `[undefined](#warn)`, `[does not converge](#warn)`.
 
-Inside a formula use the same roles with `\htmlClass{target}{d_2}`.
-Leave ordinary math and prose unmarked. The UI chooses colors.
+Use `[text](#role)` in Markdown, including around inline code or a whole
+formula. Use `\htmlClass{role}{...}` only to color a sub-term inside a KaTeX
+formula (e.g. `\htmlClass{scope}{q}`). The UI chooses colors. Leave cloze
+blanks uncolored.
+
+When a cloze expects multiple items, state the exact count and closed phrasing
+(e.g. `three core families`, not `include`) and give each distinct item its own
+blank so the prompt leaves no ambiguity.
+
 For Q&A cards, consider each aid independently.
 
 - A hint should suggest an intermediate step without giving away the answer.

@@ -5,7 +5,7 @@
 import { katex } from "@mdit/plugin-katex";
 import MarkdownIt from "markdown-it";
 
-const roles = ["target", "concept", "condition"];
+const roles = ["focus", "key", "scope", "warn"];
 const clozeClasses = ["cloze-blank", "cloze-fill"];
 const BLANK_MATH = "\\htmlClass{cloze-blank}{\\phantom{xxx}}";
 const CLOZE_SPAN = /⟦([^⟦⟧]*)⟧/g;

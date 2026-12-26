@@ -43,16 +43,19 @@ test("display equations can continue on a line starting with a plus sign", () =>
 });
 
 test("only card roles become spans in Markdown and math", () => {
-  const html = markdown(String.raw`[$x$](#target) [mean](#concept) $\htmlClass{condition}{q=0}$`);
-  assert.match(html, /<span class="target"><span class="katex">/);
-  assert.match(html, /<span class="concept">mean<\/span>/);
-  assert.match(html, /class="enclosing condition"/);
+  const html = markdown(
+    String.raw`[$x$](#focus) [mean](#key) $\htmlClass{scope}{q=0}$ [undefined](#warn)`,
+  );
+  assert.match(html, /<span class="focus"><span class="katex">/);
+  assert.match(html, /<span class="key">mean<\/span>/);
+  assert.match(html, /class="enclosing scope"/);
+  assert.match(html, /<span class="warn">undefined<\/span>/);
   assert.doesNotMatch(html, /<a /);
   const unsafe = markdown(
-    String.raw`[x](#other) $\htmlClass{target other}{x}$ $\htmlStyle{display:none}{x}$`,
+    String.raw`[x](#other) [x](#target) $\htmlClass{focus other}{x}$ $\htmlStyle{display:none}{x}$`,
   );
   assert.doesNotMatch(unsafe, /<a |class="enclosing|style="display:none/);
-  assert.match(markdown("`[x](#target)`"), /<code>\[x\]\(#target\)<\/code>/);
+  assert.match(markdown("`[x](#focus)`"), /<code>\[x\]\(#focus\)<\/code>/);
 });
 
 test("clozeMarkdown styles blanks and reveals them in place across prose, code and math", () => {
@@ -104,14 +107,14 @@ test("clozeMarkdown handles multi-paragraph blanks without orphaned tags", () =>
 });
 
 test("clozeMarkdown preserves escaped HTML inside code blanks and role spans inside prose blanks", () => {
-  const source = "Keep ⟦[term](#target)⟧ and `⟦<E>⟧` plus <script>alert(1)</script>.";
+  const source = "Keep ⟦[term](#focus)⟧ and `⟦<E>⟧` plus <script>alert(1)</script>.";
   const hidden = clozeMarkdown(source, false);
   assert.doesNotMatch(hidden, /term|&lt;E&gt;|<script>/i);
 
   const revealed = clozeMarkdown(source, true);
   assert.match(
     revealed,
-    /<span class="cloze-fill" data-cloze="p0"><span class="target">term<\/span><\/span>/,
+    /<span class="cloze-fill" data-cloze="p0"><span class="focus">term<\/span><\/span>/,
   );
   assert.match(
     revealed,

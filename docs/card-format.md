@@ -86,18 +86,19 @@ Duration is a weighted average time to cash flows, and 100% of the weight is at 
 
 After reveal, the UI shows the answer first, then collapsed hints, then the collapsed explanation.
 
-## Optional emphasis
+## Semantic highlights
 
-Highlight key parts using three reserved names:
+Highlight short, high-signal phrases with four reserved roles:
 
-| Name        | Purpose       |
-| ----------- | ------------- |
-| `target`    | Recall target |
-| `condition` | Assumption    |
-| `concept`   | Key idea      |
+| Name    | Color      | Purpose                                                       |
+| ------- | ---------- | ------------------------------------------------------------- |
+| `focus` | Blue       | Subject, symbol, API, or question focus                       |
+| `key`   | Mint green | Key idea, mechanism, behavior, or contrast (bold in prose)    |
+| `scope` | Amber      | Trigger, version, mutability, count, edge case, or assumption |
+| `warn`  | Coral      | Failure, exception, negation, trap, or undefined behavior     |
 
-- In Markdown: `[text](#target)`, `[text](#condition)`, `[text](#concept)`
-- In KaTeX: `\htmlClass{target}{...}`, `\htmlClass{condition}{...}`, `\htmlClass{concept}{...}`
+- In Markdown (including inline code and whole formulas): `[text](#focus)`, `[text](#key)`, `[text](#scope)`, `[text](#warn)`
+- Only for sub-terms inside a KaTeX formula: `\htmlClass{focus}{...}`, `\htmlClass{key}{...}`, `\htmlClass{scope}{...}`, `\htmlClass{warn}{...}`
 
 ## Math and validation
 

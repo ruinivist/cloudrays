@@ -50,9 +50,9 @@ Cards SHALL use Markdown and standard dollar-delimited KaTeX without custom macr
 
 #### Scenario: Semantic emphasis
 
-- **WHEN** Markdown links use the exact fragments `#target`, `#concept` or `#condition`
+- **WHEN** Markdown links use the exact fragments `#focus`, `#key`, `#scope` or `#warn`
 - **THEN** the renderer treats them as emphasis without navigation
-- **AND** KaTeX permits only those three role names in `\htmlClass` while other trusted HTML commands remain disabled
+- **AND** KaTeX permits only those four role names in `\htmlClass` while other trusted HTML commands remain disabled
 
 #### Scenario: Question with hints
 

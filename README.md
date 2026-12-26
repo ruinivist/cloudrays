@@ -8,7 +8,7 @@ Cloudrays is built for a single owner and runs on Cloudflare services (the free 
 
 ![Revealed flashcard showing colored highlights, KaTeX math, Hint, Explanation, and rating buttons](docs/assets/screenshot.png)
 
-- **Semantic highlights:** mark recall targets (`#target`, blue), assumptions (`#condition`, amber), and key ideas (`#concept`, green) in Markdown or KaTeX.
+- **Semantic highlights:** mark focus (`#focus`, blue), key ideas (`#key`, mint green), scope (`#scope`, amber), and warnings (`#warn`, coral) in Markdown, or inside KaTeX formulas.
 - **Full KaTeX math:** inline and display equations rendered with local fonts.
 - **Q&A and cloze cards:** optional hints before reveal and one explanation after reveal.
 - **FSRS-6 scheduling:** powered by `ts-fsrs`, with card stats shown after reveal.

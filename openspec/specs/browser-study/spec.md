@@ -126,8 +126,9 @@ Offline preview and hosted review SHALL interpret the same card Markdown consist
 
 #### Scenario: Emphasis
 
-- **WHEN** the card marks a recall target, concept or condition
-- **THEN** each view uses blue, mint green or amber respectively, with theme-appropriate contrast
+- **WHEN** the card marks a focus, key idea, scope or warning
+- **THEN** each view uses blue, mint green, amber or coral respectively, with theme-appropriate contrast
+- **AND** inline code stands out from plain prose with a subtle background pill
 - **AND** ordinary math stands out from muted prose without requiring markup
 
 #### Scenario: Prices beside a formula
