@@ -13,11 +13,11 @@
   let editor = $state();
   let preview = $state();
 
-  /** Share one result across blur, rating and navigation. Only explicit Save retries failures. */
-  export function flush(keepalive = false, retry = false) {
+  /** Share one result across blur, rating and navigation. Leaving the editor again retries a failed draft. */
+  export function flush(keepalive = false) {
     if (pending?.text === draft) return pending.result;
     if (!dirty) return Promise.resolve();
-    if (failure?.text === draft && !retry) return Promise.resolve(failure.error);
+    if (failure?.text === draft) return Promise.resolve(failure.error);
     failure = null;
     const text = draft;
     const result = saveNote(card.id, text, keepalive).then((response) => {
@@ -51,51 +51,22 @@
     editor?.setSelectionRange(draft.length, draft.length);
   }
 
-  function save() {
-    editor?.focus();
-    flush(false, true);
-  }
-
   function exit(restoreFocus) {
     if (!editing) return;
     editing = false;
+    failure = null;
     flush();
     if (restoreFocus) tick().then(() => preview?.focus());
   }
-
-  function shortcut(event) {
-    if (event.isComposing || event.repeat) return;
-    if (event.key === "Escape") exit(true);
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s") {
-      event.preventDefault();
-      save();
-    }
-  }
 </script>
 
-<aside
-  aria-label="Note"
-  onfocusout={(event) => {
-    // Replacing the focused preview with the editor also fires focusout in Chromium.
-    if (event.target.closest("article")) return;
-    if (!event.currentTarget.contains(event.relatedTarget)) exit(false);
-  }}
->
+<aside aria-label="Note">
   <header>
     <span>
       Note{#if dirty}<span aria-hidden="true">*</span><span class="sr-only">
           (unsaved changes)
         </span>{/if}
     </span>
-    <button
-      title={/Mac/.test(window.navigator.platform) ? "Save (⌘S)" : "Save (Ctrl+S)"}
-      disabled={!!pending || (!dirty && !failure)}
-      aria-busy={!!pending}
-      onmousedown={(event) => event.preventDefault()}
-      onclick={save}
-    >
-      Save
-    </button>
   </header>
   {#if failure}
     <p role="alert">
@@ -109,7 +80,10 @@
       bind:this={editor}
       bind:value={draft}
       oninput={() => (failure = null)}
-      onkeydown={shortcut}></textarea>
+      onfocusout={() => exit(false)}
+      onkeydown={(event) => {
+        if (event.key === "Escape" && !event.isComposing && !event.repeat) exit(true);
+      }}></textarea>
   {:else}
     <!-- The rendered article retains native link and text-selection semantics. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

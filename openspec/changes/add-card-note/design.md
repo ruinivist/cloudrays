@@ -15,7 +15,7 @@ See `proposal.md` for motivation and scope boundaries.
 - Store one optional Markdown note per card in D1 with minimal schema and API surface.
 - Reuse `browser/render.js` (`markdown()`) and `Study.svelte`'s `post()` helper with zero new dependencies.
 - Keep note saving completely decoupled from FSRS scheduling and `cards.version`.
-- Provide calm, non-flickering editing UX (no typing timer, stable `Save` label) with fire-and-forget transition flushes and `#status` error reporting.
+- Let the owner jot down a thought and continue reviewing immediately. Save automatically and show a star until the draft is confirmed.
 
 **Non-Goals:**
 
@@ -54,26 +54,23 @@ See `proposal.md` for motivation and scope boundaries.
 
 ### 5. Per-card save serialization, dirty state, and fire-and-forget flushes
 
-- **Dirty check:** `saved` initializes to `card.note ?? ""`; `draft` initializes to `saved`; `dirty` is `draft !== saved`.
+- **Dirty check:** Initialize the draft and confirmed value from `card.note ?? ""`. Show the star when they differ or a different draft is in flight. If a write may have committed without a reply, mark the confirmed value unknown so undoing to the previous text still counts as dirty.
 - **Per-card serialization & race protection:** Keep a small per-`cardId` queue/in-flight tracker in `Study.svelte` (or passed callback) so overlapping flushes for the same card coalesce (skip if `submitted === lastSent` while saving) and run strictly in order — preventing out-of-order commits in D1.
   - When a `200` response arrives with `{ saved: true, note }`, confirm against the active component's instance token and `targetId`: update `saved` to `note ?? ""`, and update `draft` to `note ?? ""` **only if** `draft === submitted` (never overwriting newer text typed while the save was in flight).
 - **Fire-and-forget transition flushes:** On `rate()` and scope switch (`load()`), call `flush()` without awaiting it so rating and navigation never stall or get trapped by a note error or `409`.
   - If a save fails for a **previous** card (`targetId !== currentCard?.id`), surface `"Couldn't save the previous note."` (or `"Couldn't save the previous note. Sign in again to continue."` on `signInRequired`) in `Study.svelte`'s existing `#status` line — never altering the active card's draft or reloading the page.
-  - If a save fails for the **active** card, keep `draft`, keep `*` and enabled `Save`, show the inline error beneath the note header, and **do not** auto-reload the page on `401`/`403`/redirect (so the draft is never wiped).
+  - If a save fails for the active card, retain the draft, star and inline error. Never reload on Access expiry. Reopening and leaving the editor retries a failed draft. Repeated background events alone do not replay it.
 - **Lifecycle flush (`visibilitychange` hidden / `pagehide`):** Serialize the JSON body, measure UTF-8 bytes with `new TextEncoder().encode(body).byteLength`, and send one coalesced `post("note", { id, note }, keepalive)` (skipping duplicate writes if already sent for the current draft). Use `keepalive: true` when `bytes < 65_536`; lifecycle saves are explicitly best-effort (expired Access sessions cannot recover after tab close).
 - **Why `fetch(..., { keepalive: true })` instead of `navigator.sendBeacon`:** `src/http.ts` requires `X-Study: 1`, which `sendBeacon` cannot attach.
-- **No typing debounce timer:** Avoids flickering the `Save` button and racing the user's cursor.
+- **Automatic saving:** A persistent Save button distracts from the card and duplicates the work already done on exit. The star provides confirmation without an extra action. Leave browser shortcuts alone and avoid timers while typing.
 
 ### 6. Click-to-edit guards, `exit()`, and keyboard handling
 
 - Rendered body container (`tabindex="0"`) listens on `click` (not `mousedown`) and ignores `event.target.closest("a[href]")` and `!window.getSelection()?.isCollapsed`. Renders `markdown(draft || "")` (showing the current `draft` even if a save failed, so exiting and reopening preserves edits); when `draft` is empty, displays muted `Click to add a note…`.
 - `Enter` on the focused rendered body enters edit mode only when `event.target` is the body itself (never intercepting links).
 - Entering edit mode focuses the labeled `<textarea>` (e.g. `aria-label="Card note"`, `resize: vertical` or constrained height/overflow) and places the caret at the end (`selectionStart = selectionEnd = value.length`).
-- **Single `exit()` helper:** Exits edit mode, restores focus to the rendered body, and calls `flush()` once. Used by `Escape` (because returning focus inside the panel keeps `panel.contains(event.relatedTarget) === true`, so `focusout` would not fire).
-- **`focusout` vs `Save` button click:** Handle `focusout` on the panel with a check for `!panel.contains(event.relatedTarget)`; if `event.relatedTarget === null` while clicking `Save` (browser quirk), use `onpointerdown` / `mousedown` guard or wait a tick so `Save` runs cleanly without prematurely exiting edit mode. Keep focus usable when `Save` disables itself after confirming.
-- **`Ctrl/Cmd+S`:** On `keydown` inside `<textarea>`, ignore `event.repeat` and `event.isComposing`; match `(event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "s"`, call `event.preventDefault()`, and call `save()` without leaving edit mode.
-- **Tooltip:** `title="Save (⌘S)"` on macOS, `title="Save (Ctrl+S)"` otherwise.
-- **Header accessibility:** `Note` with `<span aria-hidden="true">*</span><span class="sr-only"> (unsaved changes)</span>` when dirty; keep button text stable as `Save` (disabled + `cursor: default` when clean; disabled + `cursor: wait` when saving; enabled when dirty or after error).
+- **Editor exit:** Handle `focusout` on the textarea and ignore repeated or composing Escape events. Both exit paths render the draft and flush once. Only Escape restores focus to the rendered body.
+- **Header accessibility:** Pair the decorative `aria-hidden="true"` star with visually hidden text reading “unsaved changes”.
 - **Global `grade()` guard:** Return early in `Study.svelte` when `event.target instanceof HTMLElement && event.target.closest("textarea, input, [contenteditable]")` so typing `1`–`4` never submits a rating. (`Card.svelte` already restricts `Space` reveal to `#prompt` and `document.body`.)
 
 ### 7. Scoped responsive grid in `browser/study.css`
@@ -83,15 +80,14 @@ See `proposal.md` for motivation and scope boundaries.
   - `>= 64rem`: 3 columns (`clamp(14rem, 23vw, 21rem) 1fr clamp(18rem, 24vw, 24rem)`), `grid-template-areas: "nav main aside"`, `height: 100dvh`, `aside` bordered on left with independent `overflow: auto`.
   - `> 42rem && < 64rem`: 2 columns (`clamp(14rem, 23vw, 21rem) 1fr`), `grid-template-areas: "nav main" "nav aside"`, `grid-template-rows: minmax(0, 1fr) minmax(12rem, 35dvh)` (preventing long answers from squeezing the note pane to zero height), `aside` bordered on top.
   - `<= 42rem`: 1 column stacked (`"nav" "main" "aside"`), preserving `30dvh` nav height and giving `aside` a sensible minimum height (`minmax(12rem, auto)` or scrollable flow).
-- Override `button:disabled { cursor: wait; }` specifically for clean disabled `Save` (`cursor: default`), keeping `cursor: wait` only while a save is in flight.
 - Add `.sr-only` utility class.
 
 ## Risks / Trade-offs
 
 - **Fire-and-forget transition flush fails or lags** → Mitigation: `#status` reports `"Couldn't save the previous note."` (no silent swallow). On an immediate `Again` re-queue, the card could briefly reload before a very slow write finishes; accepted for v1 simplicity in exchange for zero blocking on rating or scope switches.
-- **Tab-close `keepalive` over 64 KiB or expired session** → Mitigation: `10_000`-char cap keeps normal notes far under 64 KiB; extreme multi-byte/escaped notes or expired sessions are explicitly best-effort on tab close (normal interactive `Save` still works).
+- **Tab-close `keepalive` over 64 KiB or expired session** → Mitigation: `10_000`-char cap keeps normal notes far under 64 KiB; extreme multi-byte/escaped notes or expired sessions are explicitly best-effort on tab close.
 - **Two tabs editing the same card's note** → Mitigation: Single-owner app; last write wins.
-- **JSDOM test limitation** → Mitigation: Keep unit/DOM tests in `test/browser-study.test.mjs`, and verify real CSS grid geometry, `Save` focus quirks, and `keepalive` delivery in a real browser.
+- **JSDOM test limitation** → Mitigation: Keep unit/DOM tests in `test/browser-study.test.mjs`, and verify real CSS grid geometry, editor focus, and `keepalive` delivery in a real browser.
 - **Remote D1 migration safety** → Mitigation: Never run remote migrations in local checks or tests; apply `0002_card_note.sql` manually after verifying target, pausing writes, and exporting/verifying a backup per `AGENTS.md`.
 
 ## Migration Plan

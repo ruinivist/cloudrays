@@ -24,7 +24,7 @@ Draft validation and preview never reach D1. There is no sync endpoint on the we
 
 A commit SHA identifies a snapshot, a slug survives edits and file moves, and a `version` protects a card revision against stale ratings.
 
-The hosted note panel saves Markdown independently of ratings. Sync preserves notes across edits, moves, suspension and restoration. Clearing a note stores NULL. Saves on navigation and tab close are best effort, so use Save before leaving for confirmation.
+The hosted note panel saves Markdown independently of ratings. Sync preserves notes across edits, moves, suspension and restoration. Clearing a note stores NULL. Leaving the editor or pressing Escape saves changes automatically. The star beside Note stays visible until the current draft is confirmed. Saves on navigation and tab close are best effort.
 
 ## Why sync uses local HEAD
 

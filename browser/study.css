@@ -340,9 +340,6 @@ aside {
   overflow: auto;
   overflow-wrap: anywhere;
 }
-aside button:disabled:not([aria-busy="true"]) {
-  cursor: default;
-}
 aside article,
 aside textarea {
   margin: 0;
