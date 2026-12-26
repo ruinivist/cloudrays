@@ -357,13 +357,6 @@ aside textarea {
   border: 1px solid var(--line);
   resize: none;
 }
-/* Keep a single border on the note editor instead of a second outer outline;
-   the transparent inset outline preserves focus in forced-colors mode. */
-aside textarea:focus-visible {
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-  border-color: var(--focus-ring);
-}
 .sr-only {
   position: absolute;
   width: 1px;
