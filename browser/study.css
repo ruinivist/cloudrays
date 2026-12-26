@@ -125,6 +125,11 @@ article {
 article .katex {
   color: light-dark(#101014, white);
 }
+code,
+pre {
+  font-family: inherit;
+  font-size: 1em;
+}
 article :not(pre) > code {
   background: var(--tint);
   color: light-dark(#101014, #ececf1);
@@ -172,6 +177,14 @@ article .cloze-blank {
 }
 article .cloze-fill {
   border-bottom: 1.5px solid color-mix(in srgb, currentColor 45%, transparent);
+}
+article .cloze-fill:has(> code) {
+  border-bottom: none;
+}
+article .cloze-fill > code {
+  border-bottom: 1.5px solid color-mix(in srgb, currentColor 70%, transparent);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 article pre .cloze-fill {
   border-bottom-width: 1px;
