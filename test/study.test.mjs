@@ -22,10 +22,15 @@ test("two tabs agree on due ordering and cannot both rate a version", async (t) 
       .bind(id, due)
       .run();
   }
-  const [{ tree, card: first }, { card: second }] = await Promise.all([
-    readQueue(db, ""),
-    readQueue(db, ""),
-  ]);
+  const [
+    {
+      tree,
+      cards: [first],
+    },
+    {
+      cards: [second],
+    },
+  ] = await Promise.all([readQueue(db, ""), readQueue(db, "")]);
   assert.equal(tree.due, 3);
   assert.equal(first.id, "a");
   assert.deepEqual(first, second);
@@ -35,7 +40,7 @@ test("two tabs agree on due ordering and cannot both rate a version", async (t) 
   ]);
   assert.equal(ratings.filter((value) => value !== null).length, 1);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 1);
-  assert.equal((await readQueue(db, "")).card.id, "b");
+  assert.equal((await readQueue(db, "")).cards[0].id, "b");
 });
 
 test("suspended cards are neither due nor rateable, even with a matching version", async (t) => {
@@ -46,8 +51,8 @@ test("suspended cards are neither due nor rateable, even with a matching version
   await insert.bind("a", "first").run();
   await insert.bind("b", "other").run();
   await assert.rejects(insert.bind("c", "first").run(), /UNIQUE/);
-  const { card, tree } = await readQueue(db, "");
-  assert.equal(card, null);
+  const { cards, tree } = await readQueue(db, "");
+  assert.deepEqual(cards, []);
   assert.equal(tree.due, 0);
   assert.equal(await recordReview(db, { id: "a", version: 1 }, "Good"), null);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 0);

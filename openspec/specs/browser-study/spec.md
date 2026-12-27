@@ -95,7 +95,7 @@ The browser SHALL present the prompt with optional collapsed hints and Show answ
 
 ### Requirement: Confirmed rating and progression
 
-After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 through 4 respectively. It SHALL submit the displayed card ID and version with the rating through the shared review library, prevent repeat submissions while pending and advance only after confirmation or explicit recovery.
+After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 through 4 respectively. It SHALL submit the displayed card ID and version with the rating through the shared review library, prevent repeat submissions of that card while pending and advance immediately when another card is buffered.
 
 #### Scenario: Accepted rating
 
@@ -106,7 +106,7 @@ After reveal the app SHALL accept Again, Hard, Good or Easy by button or keys 1 
 #### Scenario: Outdated review
 
 - **WHEN** another tab already rated the version, a second click arrives, or publication superseded the card
-- **THEN** the stale attempt changes nothing and the app explains the conflict and reloads the selection
+- **THEN** the stale attempt changes nothing and the app explains the conflict and offers to reload the selection
 
 #### Scenario: Unconfirmed save
 

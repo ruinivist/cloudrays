@@ -2,9 +2,9 @@
  * HTTP request handler for the review website, called by `src/worker.ts`
  * after Access authentication. Serves static `ASSETS` (`dist/study`) and the three
  * JSON POST endpoints (`/api/queue`, `/api/rate`, `/api/note`) with strict origin, CORS, and
- * CSP headers. Only `409` (Conflict) confirms a rating was not saved; `503`
- * (Service Unavailable) can happen after D1 already committed, so the client
- * reloads (`/api/queue`) instead of retrying the rating.
+ * CSP headers. The browser prefetches cards while ratings save in the background.
+ * A 409 rejects a stale version. A 503 can follow a commit, so the browser
+ * reconciles with a fresh queue read without replaying the rating.
  */
 import { readQueue } from "./core/queue.ts";
 import { ratings, recordReview, saveCardNote } from "./core/review.ts";
@@ -34,7 +34,15 @@ async function handleApiRequest(request: Request, path: string, db: D1Database, 
 
   const body = await request.json<Record<string, unknown>>().catch(() => null);
   if (path === "/api/queue" && typeof body?.scope === "string") {
-    return Response.json(await readQueue(db, body.scope));
+    const { exclude = [] } = body;
+    // Leave room for cutoff, repository and path under D1's 100-parameter limit.
+    if (
+      !Array.isArray(exclude) ||
+      exclude.length > 80 ||
+      !exclude.every((id) => typeof id === "string" && id.trim())
+    )
+      return new Response(null, { status: 400 });
+    return Response.json(await readQueue(db, body.scope, exclude));
   }
   if (path === "/api/note" && body) {
     const { id, note } = body;

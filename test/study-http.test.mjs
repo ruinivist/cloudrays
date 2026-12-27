@@ -64,6 +64,8 @@ test("only the configured origin can access the study APIs", async () => {
     assert.equal((await post(null, "rate", { ...grade, ...invalid })).status, 400);
   }
   assert.equal((await post(null, "queue", { scope: null })).status, 400);
+  for (const exclude of [null, "a", [1], [""], ["  "], Array(81).fill("a")])
+    assert.equal((await post(null, "queue", { scope: "", exclude })).status, 400);
   assert.equal((await post(null, "queue", { scope: "" })).status, 503);
 });
 
@@ -77,8 +79,13 @@ test("concurrent browser ratings advance the queue exactly once", async (t) => {
     .run();
   const queue = await post(db, "queue", { scope: "me/deck" });
   assert.equal(queue.status, 200);
-  const { card } = await queue.json();
+  const {
+    cards: [card],
+  } = await queue.json();
   assert.equal(card.id, grade.id);
+  const excluded = await post(db, "queue", { scope: "me/deck", exclude: [grade.id] });
+  assert.equal(excluded.status, 200);
+  assert.deepEqual((await excluded.json()).cards, []);
   assert.equal(card.path, "deck / n");
   assert.equal(await db.prepare("SELECT count(*) FROM reviews").first("count(*)"), 0);
 
@@ -86,7 +93,7 @@ test("concurrent browser ratings advance the queue exactly once", async (t) => {
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
   assert.deepEqual(await results.find((r) => r.ok).json(), { saved: true });
   const updated = await post(db, "queue", { scope: "me/deck" });
-  assert.equal((await updated.json()).card, null);
+  assert.deepEqual((await updated.json()).cards, []);
   const { results: rows } = await db
     .prepare(
       `SELECT cards.version, due = next_due AS matches_due,
@@ -104,7 +111,7 @@ test("personal notes change only the active card's note", async (t) => {
     )
     .run();
   const save = (note) => post(db, "note", { id: "a", note });
-  const read = async () => (await (await post(db, "queue", { scope: "" })).json()).card;
+  const read = async () => (await (await post(db, "queue", { scope: "" })).json()).cards[0];
   const original = await read();
   assert.equal(original.note, null);
   const text = " **remember** ".padEnd(10_000);

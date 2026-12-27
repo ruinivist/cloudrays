@@ -76,7 +76,7 @@ test("only signed owner requests reach assets and the queue", async (t) => {
     )
     .run();
   const queue = await hosted.fetch(request("/api/queue", owner), bindings);
-  assert.equal((await queue.json()).card.id, grade.id);
+  assert.equal((await queue.json()).cards[0].id, grade.id);
 });
 
 test("missing email settings skip the scheduled D1 query", async () => {

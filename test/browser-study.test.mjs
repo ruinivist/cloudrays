@@ -13,7 +13,7 @@ const note = { scope: "note", label: "Note", due: 1, children: [] };
 const repo = { scope: "repo", label: "Repo", due: 1, children: [note] };
 const tree = { scope: "", label: "All", due: 1, children: [repo] };
 const card = { id: "abc", version: 7, prompt: "Question", answer: "Reference" };
-const queue = () => Response.json({ tree, card });
+const queue = (cards = [card]) => Response.json({ tree: { ...tree, due: cards.length }, cards });
 
 /** Load a built page with its own DOM and controlled API responses. */
 async function tab(t, deck) {
@@ -147,15 +147,14 @@ test("preview renders cloze blanks as lines and reveals them in place", async (t
 test("hosted study reveals cloze cards in place and keeps focus on the prompt", async (t) => {
   const { get, responses, key } = await tab(t);
   responses.push(
-    Response.json({
-      tree,
-      card: {
+    queue([
+      {
         ...card,
         kind: "cloze",
         prompt: "⟦List⟧ extends ⟦Iterable⟧.",
         answer: "List extends Iterable.",
       },
-    }),
+    ]),
   );
   get("nav .scope").click();
   await setImmediate();
@@ -172,15 +171,14 @@ test("hosted study reveals cloze cards in place and keeps focus on the prompt", 
 test("tapping a cloze blank toggles it without unlocking ratings and resets on next card", async (t) => {
   const { get, responses, key } = await tab(t);
   responses.push(
-    Response.json({
-      tree,
-      card: {
+    queue([
+      {
         ...card,
         kind: "cloze",
         prompt: "⟦List⟧ extends ⟦Iterable⟧.",
         answer: "List extends Iterable.",
       },
-    }),
+    ]),
   );
   get("nav .scope").click();
   await setImmediate();
@@ -202,16 +200,15 @@ test("tapping a cloze blank toggles it without unlocking ratings and resets on n
   assert.ok(get("#ratings"));
   responses.push(
     Response.json({ saved: true }),
-    Response.json({
-      tree,
-      card: {
+    queue([
+      {
         ...card,
         id: "next",
         kind: "cloze",
         prompt: "⟦Map⟧ stores pairs.",
         answer: "Map stores pairs.",
       },
-    }),
+    ]),
   );
   key("3");
   await setImmediate();
@@ -223,7 +220,7 @@ test("review links to the whole note before and after reveal only when available
   const { get, responses, key } = await tab(t);
   assert.equal(get("#source"), null);
   const source = "https://github.com/a/notes/blob/main/Topic.md";
-  responses.push(Response.json({ tree, card: { ...card, source } }));
+  responses.push(queue([{ ...card, source }]));
   get("nav .scope").click();
   await setImmediate();
   assert.equal(get("#source").href, source);
@@ -268,45 +265,124 @@ test("Space reveals and both keys and buttons rate exactly the displayed version
   }
 });
 
-test("pending save consumes one rating and recovery only reads the selected scope", async (t) => {
+const batch = Array.from({ length: 10 }, (_, i) => ({
+  ...card,
+  id: String(i + 1),
+  prompt: "Card " + (i + 1),
+}));
+
+async function answer(get) {
+  get("#show").click();
+  await setImmediate();
+  get("#ratings button").click();
+  await setImmediate();
+}
+
+test("ratings advance immediately and refill on card eight without repeating pending or buffered cards", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  const first = Promise.withResolvers();
+  const refill = Promise.withResolvers();
+  responses.push(queue(batch), first.promise);
+  get("nav .scope").click();
+  await setImmediate();
+  await answer(get);
+  assert.equal(fetch.mock.calls[2].arguments[1].keepalive, true);
+  assert.match(get("#prompt").textContent, /Card 2/);
+  assert.equal(document.activeElement, get("#prompt"));
+  assert.equal(get("#ratings"), null);
+  assert.equal(get("#due").textContent.trim(), "9 due");
+  assert.equal(get("nav .scope span").textContent, "9");
+  assert.equal(get("#tree").disabled, false);
+  for (let i = 2; i <= 7; i++) {
+    assert.equal(calls.at(-1)[0], "/api/rate");
+    responses.push(Response.json({ saved: true }));
+    if (i === 7) responses.push(refill.promise);
+    await answer(get);
+  }
+  assert.match(get("#prompt").textContent, /Card 8/);
+  assert.deepEqual(calls.at(-1), [
+    "/api/queue",
+    { scope: "", exclude: ["8", "9", "10", "1", "7"] },
+  ]);
+  responses.push(Response.json({ saved: true }));
+  await answer(get);
+  refill.resolve(queue([batch[0], batch[7], batch[8], card]));
+  await setImmediate();
+  first.resolve(Response.json({ saved: true }));
+  for (const id of ["9", "10"]) {
+    assert.match(get("#prompt").textContent, new RegExp("Card " + id));
+    responses.push(Response.json({ saved: true }));
+    await answer(get);
+  }
+  assert.match(get("#prompt").textContent, /Question/);
+  assert.equal(calls.filter(([url]) => url === "/api/queue").length, 3);
+});
+
+test("a drained buffer waits for every rating before checking for newly due cards", async (t) => {
   const { get, calls, responses, key } = await tab(t);
+  const held = Promise.withResolvers();
+  responses.push(
+    queue(batch.slice(0, 2)),
+    held.promise,
+    Response.json({ saved: true }),
+    queue([card]),
+  );
   get("li li .scope").click();
   await setImmediate();
-  for (const [result, message, reload] of [
-    ["saved", /^$/, false],
-    ["conflict", /already rated/, false],
-    ["lost", /could not confirm/i, true],
-    ["failed read", /Rating saved.*Could not load/, true],
+  await answer(get);
+  await answer(get);
+  key("2");
+  assert.equal(calls.length, 4);
+  assert.equal(get("#status").textContent, "Loading…");
+  held.resolve(Response.json({ saved: true }));
+  await setImmediate();
+  assert.deepEqual(calls.slice(4), [["/api/queue", { scope: "repo" }]]);
+  assert.match(get("#prompt").textContent, /Question/);
+  responses.push(Response.json({ saved: true }), queue([]));
+  await answer(get);
+  assert.match(get("#status").textContent, /All caught up/);
+});
+
+test("background rating failures leave the next card usable and recovery never replays a rating", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  for (const [status, message] of [
+    [409, /already rated/],
+    [503, /Could not confirm/],
+    [0, /Could not confirm/],
   ]) {
+    const held = Promise.withResolvers();
+    responses.push(queue(batch.slice(0, 2)), held.promise);
+    get("li li .scope").click();
+    await setImmediate();
+    await answer(get);
     get("#show").click();
     await setImmediate();
-    const held = Promise.withResolvers();
-    responses.push(held.promise);
-    const start = calls.length;
-    get("#ratings button").click();
-    key("2");
-    get("#ratings button").click();
-    await setImmediate();
-    assert.ok(get("#tree").disabled);
-    assert.equal(calls.length, start + 1);
-    if (result === "failed read") responses.push(new Response(null, { status: 500 }));
-    if (result === "lost") held.reject(new Error("offline"));
-    else
-      held.resolve(Response.json({ saved: true }, { status: result === "conflict" ? 409 : 200 }));
+    if (status) held.resolve(new Response(null, { status }));
+    else held.reject(new Error("offline"));
     await setImmediate();
     assert.match(get("#status").textContent, message);
-    assert.equal(Boolean(get("#reload")), reload);
-    assert.equal(calls.length, start + (result === "lost" ? 1 : 2));
-    if (reload) {
-      key("3");
-      get("#reload").click();
-      await setImmediate();
-    }
-    assert.equal(calls[start][0], "/api/rate");
-    for (const read of calls.slice(start + 1))
-      assert.deepEqual(read, ["/api/queue", { scope: "repo" }]);
-    assert.ok(get("#show"));
+    assert.ok(get("#ratings button"));
+    assert.equal(document.activeElement, get("#answer"));
+    get("#reload").click();
+    await setImmediate();
+    assert.deepEqual(calls.at(-1), ["/api/queue", { scope: "repo" }]);
   }
+  assert.equal(calls.filter(([url]) => url === "/api/rate").length, 3);
+});
+
+test("scope changes discard a stale prefetch even when it reports a missing scope", async (t) => {
+  const { get, responses, calls } = await tab(t);
+  const slow = Promise.withResolvers();
+  responses.push(queue(batch.slice(0, 4)), Response.json({ saved: true }), slow.promise, queue());
+  get("li li .scope").click();
+  await setImmediate();
+  await answer(get);
+  get("li li li .scope").click();
+  await setImmediate();
+  slow.resolve(Response.json({ missing: true }));
+  await setImmediate();
+  assert.deepEqual(calls.at(-1), ["/api/queue", { scope: "note" }]);
+  assert.match(get("#prompt").textContent, /Question/);
 });
 
 test("disclosure preserves reveal, latest scope wins and missing scopes return to All", async (t) => {
@@ -322,7 +398,7 @@ test("disclosure preserves reveal, latest scope wins and missing scopes return t
   assert.equal(calls.length, 1);
 
   const slow = Promise.withResolvers();
-  responses.push(slow.promise, Response.json({ tree, card: null }));
+  responses.push(slow.promise, queue([]));
   get("li li .scope").click();
   await setImmediate();
   assert.equal(get("#answer"), null);
@@ -343,24 +419,38 @@ test("disclosure preserves reveal, latest scope wins and missing scopes return t
   assert.match(get("#status").textContent, /Showing All cards/);
 });
 
-test("Access redirects require navigation without replaying the rating", async (t) => {
+test("expired Access offers sign-in without blocking buffered cards or replaying ratings", async (t) => {
   const { get, calls, responses } = await tab(t);
   const reload = t.mock.fn();
   t.after(() => delete globalThis.location);
   globalThis.location = { reload };
+  responses.push(queue(batch), { type: "opaqueredirect" }, { status: 401 }, { status: 403 });
+  get("nav .scope").click();
+  await setImmediate();
+  for (let i = 0; i < 3; i++) {
+    await answer(get);
+    assert.match(get("#status").textContent, /Could not confirm.*Sign in/);
+    assert.ok(get("#show"));
+    get("#reload").click();
+  }
+  assert.equal(reload.mock.callCount(), 3);
+  assert.deepEqual(
+    calls.slice(2).map(([url]) => url),
+    Array(3).fill("/api/rate"),
+  );
+});
 
-  get("#show").click();
-  await setImmediate();
-  responses.push({ type: "opaqueredirect" });
-  get("#ratings button").click();
-  await setImmediate();
-  assert.match(get("#status").textContent, /Could not confirm.*Sign in/);
-  assert.equal(get("#ratings"), null);
+test("failed final queue reads offer a read-only retry", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  responses.push(Response.json({ saved: true }), { status: 503 }, queue([]));
+  await answer(get);
+  assert.match(get("#status").textContent, /Could not load/);
   get("#reload").click();
-  assert.equal(reload.mock.callCount(), 1);
+  await setImmediate();
+  assert.match(get("#status").textContent, /All caught up/);
   assert.deepEqual(
     calls.map(([url]) => url),
-    ["/api/queue", "/api/rate"],
+    ["/api/queue", "/api/rate", "/api/queue", "/api/queue"],
   );
 });
 
@@ -388,15 +478,14 @@ test("stats appear collapsed only after reveal and reset with the next card", as
   };
   responses.push(
     Response.json({ saved: true }),
-    Response.json({
-      tree,
-      card: {
+    queue([
+      {
         ...card,
         id: "next",
         source: "https://example.org",
         stats,
       },
-    }),
+    ]),
   );
   key("3");
   await setImmediate();
@@ -421,7 +510,7 @@ test("note preview preserves links and selection, editing leaves browser shortcu
   const { get, calls, responses, key } = await tab(t);
   assert.match(get("aside article").textContent, /Click to add/);
   const text = "**hint** [link](https://example.org) $x$";
-  responses.push(Response.json({ tree, card: { ...card, note: text } }));
+  responses.push(queue([{ ...card, note: text }]));
   get("nav .scope").click();
   await setImmediate();
   assert.equal(get("aside strong").textContent, "hint");
@@ -535,7 +624,7 @@ test("rating advances before a failed note write and reports it alongside queue 
   await setImmediate();
   typeNote("remember");
   const save = Promise.withResolvers();
-  responses.push(save.promise, Response.json({ saved: true }), Response.json({ tree, card: null }));
+  responses.push(save.promise, Response.json({ saved: true }), queue([]));
   get("#ratings button").click();
   await setImmediate();
   assert.deepEqual(
@@ -551,11 +640,7 @@ test("rating advances before a failed note write and reports it alongside queue 
 test("scope changes isolate returning drafts and serialize saves across panels", async (t) => {
   const { get, calls, responses, key } = await tab(t);
   const save = Promise.withResolvers();
-  responses.push(
-    save.promise,
-    Response.json({ tree, card: { ...card, id: "b", note: "other" } }),
-    queue(),
-  );
+  responses.push(save.promise, queue([{ ...card, id: "b", note: "other" }]), queue());
   get("aside article").click();
   await setImmediate();
   typeNote("first");

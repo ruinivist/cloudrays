@@ -8,7 +8,24 @@ Review published cards on the owner-only website and record each confirmed ratin
 
 ### Requirement: Browser review
 
-The browser SHALL be the canonical review interface. Only the hosted website SHALL accept ratings. The local CLI SHALL support offline validation, draft preview and explicit publication, with no live review command. The browser SHALL select the earliest active due card in scope, breaking ties by ID, and exclude suspended cards from counts and selection. Viewing and revealing SHALL leave scheduling unchanged.
+The browser SHALL be the canonical review interface. Only the hosted website SHALL accept ratings. The local CLI SHALL support offline validation, draft preview and explicit publication, with no live review command. The browser SHALL fetch batches of up to ten active due cards in scope, ordered by due time then ID, and exclude suspended cards from counts and selection. Viewing and revealing SHALL leave scheduling unchanged.
+
+#### Scenario: Continue reviewing during a save
+
+- **WHEN** the owner rates a revealed card with more cards buffered
+- **THEN** the browser immediately shows the next unrevealed card and decrements the displayed due count while the rating saves
+- **AND** a rejected or unconfirmed save is reported without blocking review or replaying the rating
+
+#### Scenario: Refill the review buffer
+
+- **WHEN** advancing leaves two cards after the current card
+- **THEN** the browser fetches more cards in the background, excluding buffered cards and pending ratings
+- **AND** a superseded response cannot change the current queue
+
+#### Scenario: Finish the buffer
+
+- **WHEN** the last buffered card is rated
+- **THEN** the browser shows a loading state until pending ratings settle and a fresh queue read supplies more cards or confirms none are due
 
 #### Scenario: Review a cloze
 
@@ -32,7 +49,7 @@ An authorized rating SHALL atomically advance FSRS, increment the active card's 
 #### Scenario: Owner confirms a review
 
 - **WHEN** the owner selects Good on a current revealed card
-- **THEN** one review commits and the browser refreshes its queue
+- **THEN** one review commits together with the new schedule
 
 #### Scenario: Review already rated
 

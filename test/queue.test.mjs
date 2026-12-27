@@ -35,7 +35,10 @@ test("active paths group standalone cards, retain future notes and follow moves"
     .prepare("UPDATE cards SET note = 'Reminder', hints = ?, explanation = ? WHERE id = 'a'")
     .bind('["First","Second"]', "Because")
     .run();
-  const { tree, card } = await readQueue(db, "");
+  const {
+    tree,
+    cards: [card],
+  } = await readQueue(db, "");
   assert.equal(tree.due, 3);
   assert.deepEqual(
     tree.children.map((r) => [r.label, r.due]),
@@ -46,7 +49,7 @@ test("active paths group standalone cards, retain future notes and follow moves"
   );
   const [root, folder] = tree.children[0].children;
   assert.deepEqual(root, { label: "Alpha", scope: base + "Alpha.md", due: 0, children: [] });
-  assert.equal((await readQueue(db, root.scope)).card, null);
+  assert.deepEqual((await readQueue(db, root.scope)).cards, []);
   assert.equal(folder.due, 2);
   assert.deepEqual(folder.children[0].children, [
     { label: "%20#", scope: base + note, due: 2, children: [] },
@@ -62,7 +65,7 @@ test("active paths group standalone cards, retain future notes and follow moves"
   await db.prepare("UPDATE cards SET suspended = 1 WHERE id IN ('b','d')").run();
   const moved = await readQueue(db, folder.scope);
   assert.equal(moved.missing, true);
-  assert.equal(moved.card, null);
+  assert.deepEqual(moved.cards, []);
   assert.deepEqual(
     moved.tree.children.map((r) => r.label),
     ["notes"],
@@ -84,7 +87,7 @@ test("scopes narrow global due ordering by literal folder and exact note", async
     ["w", "db/sub_%25/x.md", 5],
     ["v", "db/subX%25/x.md", 4],
   ]);
-  assert.equal((await readQueue(db, "")).card.id, "z");
+  assert.equal((await readQueue(db, "")).cards[0].id, "z");
   for (const [scope, id] of [
     ["a/notes", "y"],
     [base + "db/", "x"],
@@ -93,14 +96,14 @@ test("scopes narrow global due ordering by literal folder and exact note", async
   ]) {
     const result = await readQueue(db, scope);
     assert.equal(result.missing, false);
-    assert.equal(result.card.id, id);
+    assert.equal(result.cards[0].id, id);
   }
 });
 
 test("queue reports current FSRS estimates without recording a review", async (t) => {
   const db = await studyDatabase(t);
   await seed(db, [["a", "A.md", 1]]);
-  assert.equal((await readQueue(db, "")).card.stats, null);
+  assert.equal((await readQueue(db, "")).cards[0].stats, null);
 
   const fsrs = JSON.stringify({
     state: 2,
@@ -114,7 +117,9 @@ test("queue reports current FSRS estimates without recording a review", async (t
     learning_steps: 0,
   });
   await db.prepare("UPDATE cards SET fsrs = ? WHERE id = 'a'").bind(fsrs).run();
-  const { card } = await readQueue(db, "");
+  const {
+    cards: [card],
+  } = await readQueue(db, "");
   assert.deepEqual(card.stats, {
     state: "Review",
     reviews: 8,
@@ -126,4 +131,23 @@ test("queue reports current FSRS estimates without recording a review", async (t
   assert.equal(card.fsrs, undefined);
   assert.equal(await db.prepare("SELECT fsrs FROM cards").first("fsrs"), fsrs);
   assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 0);
+});
+
+test("queue batches ten cards by due then id and excludes only from selection", async (t) => {
+  const db = await studyDatabase(t);
+  const ids = [..."abcdefghijkl"];
+  await seed(db, ids.map((id) => [id, "folder/" + id + ".md", id === "l" ? 0 : 1]).reverse());
+  const scope = base + "folder/";
+  const { cards } = await readQueue(db, scope);
+  assert.deepEqual(
+    cards.map(({ id }) => id),
+    [..."labcdefghi"],
+  );
+  assert.equal(cards[1].path, "notes / folder / a");
+  const next = await readQueue(db, scope, ["l", "b", "b", ""]);
+  assert.deepEqual(
+    next.cards.map(({ id }) => id),
+    [..."acdefghijk"],
+  );
+  assert.equal(next.tree.due, 12);
 });

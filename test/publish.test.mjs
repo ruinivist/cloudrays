@@ -71,7 +71,7 @@ test("committed note presence changes the link without changing the card or scop
   const sync = async () => {
     const { repository, sha, cards } = snapshot(cwd);
     await applyPublication(db, await planPublication(db, repository, sha, cards));
-    return (await readQueue(db, scope)).card;
+    return (await readQueue(db, scope)).cards[0];
   };
 
   git("mv", "a.md", "b.md");
@@ -194,7 +194,7 @@ test("one publisher wins; edits preserve concurrent ratings and failures roll ba
   ]);
   assert.equal(attempts.filter((result) => result.status === "fulfilled").length, 1);
   await assert.rejects(applyPublication(db, first), /Stale/);
-  const question = (await readQueue(db, "")).card;
+  const question = (await readQueue(db, "")).cards[0];
   const edit = await planPublication(db, "repo", "second", [
     { ...card, answer: "changed", explanation: "Reason" },
   ]);
@@ -251,12 +251,12 @@ test("one authored card retains identity, history and schedule across the full l
   }
   const original = await commit("first", "One.md", "⟦one⟧ then ⟦two⟧");
   assert.deepEqual(await history(), []);
-  const question = (await readQueue(db, "")).card;
+  const question = (await readQueue(db, "")).cards[0];
   assert.equal(question.prompt, "⟦one⟧ then ⟦two⟧");
   assert.equal(question.answer, "one then two");
   await saveCardNote(db, question.id, "Mnemonic");
   const due = await recordReview(db, question, "Good");
-  assert.equal((await readQueue(db, "")).card, null);
+  assert.deepEqual((await readQueue(db, "")).cards, []);
   const rated = await read();
   const reviews = await history();
   assert.equal(reviews.length, 1);
