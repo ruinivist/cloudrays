@@ -1,7 +1,7 @@
 <!-- Each keyed card owns its draft. Only Study's write ordering survives navigation. -->
 <script>
   import { tick, untrack } from "svelte";
-  import { markdown } from "./render.js";
+  import { noteMarkdown } from "./render.js";
 
   let { card, saveNote } = $props();
   let saved = $state(untrack(() => card.note ?? ""));
@@ -95,7 +95,9 @@
         if (event.target === preview && event.key === "Enter") edit(event);
       }}
     >
-      {#if draft}{@html markdown(draft)}{:else}<span class="zero">Click to add a note…</span>{/if}
+      {#if draft}{@html noteMarkdown(draft)}{:else}<span class="zero">
+          Click to add a note…
+        </span>{/if}
     </article>
   {/if}
 </aside>

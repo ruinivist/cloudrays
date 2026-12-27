@@ -684,3 +684,24 @@ test("hidden and pagehide share one keepalive request and queue the latest edit"
   assert.deepEqual(calls[2], ["/api/note", { id: card.id, note: "second" }]);
   assert.equal(get("aside article").textContent.trim(), "second");
 });
+
+test("note pane highlights @agent and @agents tags while card prompts leave them plain", async (t) => {
+  const { get, responses } = await tab(t);
+  responses.push(
+    queue([
+      {
+        ...card,
+        prompt: "Check @agent and @agents",
+        note: "@agent: check this and tell @agents.",
+      },
+    ]),
+  );
+  get("nav .scope").click();
+  await setImmediate();
+  assert.equal(get("#prompt .focus"), null);
+  assert.deepEqual(
+    [...get("aside article").querySelectorAll("span.focus")].map((el) => el.textContent),
+    ["@agent", "@agents"],
+  );
+  assert.match(get("aside article").innerHTML, /<span class="focus">@agent<\/span>: check this/);
+});

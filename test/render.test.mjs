@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clozeMarkdown, markdown } from "../browser/render.js";
+import { clozeMarkdown, markdown, noteMarkdown } from "../browser/render.js";
 
 test("math and Markdown render outside literal code only", () => {
   const html = markdown("**Q** $a_b$ `$_$`\n\n$$x^2$$\n\n```\n$x$ <b>\n```");
@@ -201,4 +201,21 @@ test("clozeMarkdown reveals only selected blank IDs when given a Set", () => {
   assert.match(partial, /<span class="cloze-fill" data-cloze="p1">two<\/span>/);
   assert.match(partial, /data-cloze="m0"><span class="enclosing cloze-fill\b/);
   assert.doesNotMatch(partial, /\bone\b/);
+});
+
+test("only noteMarkdown highlights standalone @agent and @agents tags", () => {
+  const source =
+    "@agent: add a cloze. Ask @agents, foo@agent, @agentic, @agentship, @agent_1, `@agent`, [@agent: fix](#warn) and [site](https://example.com/@agent).\n\n```\n@agent\n```\n\n$\\text{@agents}$";
+  const noteHtml = noteMarkdown(source);
+  assert.match(noteHtml, /<span class="focus">@agent<\/span>: add a cloze\./);
+  assert.match(noteHtml, /Ask <span class="focus">@agents<\/span>,/);
+  assert.match(noteHtml, /foo@agent, @agentic, @agentship, @agent_1,/);
+  assert.match(noteHtml, /<code>@agent<\/code>/);
+  assert.match(noteHtml, /<span class="warn">@agent: fix<\/span>/);
+  assert.match(noteHtml, /<a href="https:\/\/example.com\/@agent">site<\/a>/);
+  assert.match(noteHtml, /<pre><code>@agent\n<\/code><\/pre>/);
+  assert.equal((noteHtml.match(/class="focus"/g) ?? []).length, 2);
+
+  assert.doesNotMatch(markdown("@agent @agents"), /class="focus"/);
+  assert.doesNotMatch(clozeMarkdown("@agent @agents", true), /class="focus"/);
 });

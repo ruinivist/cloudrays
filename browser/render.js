@@ -7,6 +7,7 @@ import hljs from "highlight.js/lib/common";
 import MarkdownIt from "markdown-it";
 
 const roles = ["focus", "key", "scope", "warn"];
+const AGENT_MENTION = /(?<![\p{L}\p{N}_])@agents?(?![\p{L}\p{N}_])/gu;
 const clozeClasses = ["cloze-blank", "cloze-fill"];
 const BLANK_MATH = "\\htmlClass{cloze-blank}{\\phantom{xxx}}";
 const CLOZE_SPAN = /⟦([^⟦⟧]*)⟧/g;
@@ -45,8 +46,58 @@ function highlightBlock(code, lang, escapeHtml, maskCloze) {
   return restored === blanks.length ? output : "";
 }
 
-/** Build a Markdown+KaTeX renderer. Only the cloze renderer trusts cloze classes and ids. */
-function createRenderer(cloze) {
+/**
+ * Wrap standalone `@agent` and `@agents` tags in `.focus` spans inside plain
+ * text tokens so notes can call out agent prompts using the existing blue role
+ * color. Called only by the note renderer after `card-roles`; literal code,
+ * math, URLs, word-adjacent strings (`foo@agent`, `@agentic`), and explicit
+ * role spans are left untouched.
+ */
+function highlightAgentMentions(state) {
+  for (const block of state.tokens) {
+    if (!block.children) continue;
+    let inRole = false;
+    const nextChildren = [];
+    for (const token of block.children) {
+      if (token.type === "link_open" && token.tag === "span") inRole = true;
+      if (!inRole && token.type === "text" && token.content.includes("@agent")) {
+        let lastIndex = 0;
+        for (const match of token.content.matchAll(AGENT_MENTION)) {
+          if (match.index > lastIndex) {
+            const before = new state.Token("text", "", 0);
+            before.content = token.content.slice(lastIndex, match.index);
+            nextChildren.push(before);
+          }
+          const open = new state.Token("agent_mention_open", "span", 1);
+          open.attrs = [["class", "focus"]];
+          const label = new state.Token("text", "", 0);
+          label.content = match[0];
+          const close = new state.Token("agent_mention_close", "span", -1);
+          nextChildren.push(open, label, close);
+          lastIndex = match.index + match[0].length;
+        }
+        if (lastIndex === 0) {
+          nextChildren.push(token);
+        } else if (lastIndex < token.content.length) {
+          const after = new state.Token("text", "", 0);
+          after.content = token.content.slice(lastIndex);
+          nextChildren.push(after);
+        }
+      } else {
+        nextChildren.push(token);
+      }
+      if (token.type === "link_close" && token.tag === "span") inRole = false;
+    }
+    block.children = nextChildren;
+  }
+}
+
+/**
+ * Build a Markdown+KaTeX renderer.
+ * Only the cloze renderer trusts cloze classes and ids.
+ * Only the note renderer highlights `@agent` and `@agents` tags.
+ */
+function createRenderer({ cloze = false, highlightAgents = false } = {}) {
   const allowedClasses = cloze ? [...roles, ...clozeClasses] : roles;
   const md = new MarkdownIt({
     html: false,
@@ -88,6 +139,10 @@ function createRenderer(cloze) {
     }
   });
 
+  if (highlightAgents) {
+    md.core.ruler.after("card-roles", "agent-mentions", highlightAgentMentions);
+  }
+
   if (cloze) {
     // Swap math blanks before KaTeX runs so MathML and HTML stay in sync.
     md.core.ruler.after("card-roles", "cloze-math", (state) => {
@@ -113,12 +168,18 @@ function createRenderer(cloze) {
   return md;
 }
 
-const md = createRenderer(false);
-const clozeMd = createRenderer(true);
+const md = createRenderer();
+const clozeMd = createRenderer({ cloze: true });
+const noteMd = createRenderer({ highlightAgents: true });
 
 /** Render one prompt, hint or answer with the shared card rules. */
 export function markdown(text) {
   return md.render(text);
+}
+
+/** Render a card note with shared card rules plus `.focus` `@agent`/`@agents` tags. */
+export function noteMarkdown(text) {
+  return noteMd.render(text);
 }
 
 const BLOCK_TAGS = /(<\/?(?:p|ul|ol|li|pre|blockquote|h[1-6]|table|thead|tbody|tr|th|td)\b[^>]*>)/g;
