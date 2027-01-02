@@ -63,7 +63,8 @@ button:disabled {
   cursor: wait;
 }
 button:enabled:hover,
-[aria-current] {
+[aria-current],
+[aria-pressed="true"] {
   background: var(--tint);
 }
 :focus-visible {
@@ -86,10 +87,20 @@ nav .scope {
   overflow-wrap: anywhere;
 }
 
+#modes {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+#modes button {
+  flex: 1;
+}
+
 nav li li .scope:only-child {
   margin-left: 1.6rem;
 }
 .zero,
+#grid li > span,
 header {
   color: color-mix(in srgb, CanvasText 65%, var(--bg));
 }
@@ -100,12 +111,20 @@ section {
   overflow-wrap: anywhere;
 }
 
+section.wide {
+  max-width: 110ch;
+}
+
 header {
   justify-content: space-between;
   gap: 1rem;
   font-size: 0.875rem;
 }
-#due {
+#path {
+  flex: 1;
+}
+#due,
+#back {
   white-space: nowrap;
 }
 #status:not(:empty),
@@ -298,6 +317,9 @@ pre .hljs-meta {
   color: CanvasText;
 }
 
+footer:not(:has(button)) {
+  display: none;
+}
 footer {
   text-align: center;
   margin-top: 2rem;
@@ -307,6 +329,55 @@ footer {
   flex-wrap: wrap;
   gap: 0.75rem;
   justify-content: center;
+}
+
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+.pager button:disabled {
+  cursor: default;
+}
+
+/* Browse grid: a fading prompt excerpt and note name, covered by one button per tile. */
+#grid {
+  list-style: none;
+  margin: 2rem 0 0;
+  padding: 0;
+}
+#grid:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1rem;
+}
+#grid li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  height: 11rem;
+  padding: 0.9rem 1rem;
+  box-sizing: border-box;
+  font-size: 0.875rem;
+}
+#grid article {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(black calc(100% - 2rem), transparent);
+}
+#grid article > :first-child {
+  margin-top: 0;
+}
+#grid button {
+  position: absolute;
+  inset: 0;
+}
+#grid button:hover {
+  background: color-mix(in srgb, CanvasText 6%, transparent);
 }
 
 @media (max-width: 42rem) {
@@ -321,7 +392,8 @@ footer {
   }
 }
 
-/* Only hosted review mounts a note. Preview and empty queues keep their original grid. */
+/* The hosted app mounts a note beside a review card or an open Browse card.
+   Preview, empty queues and the Browse grid keep the original layout. */
 body:has(> aside) {
   grid-template: "nav main aside" 1fr / clamp(14rem, 23vw, 21rem) 1fr clamp(18rem, 24vw, 24rem);
 }

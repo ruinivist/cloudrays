@@ -1,14 +1,13 @@
 <!-- Local deck -> folder or note -> hints and answer.
-     Reset the card on navigation. No review requests or ratings. -->
+     Every selection opens a fresh card. No review requests or ratings. -->
 <script>
   import { onMount } from "svelte";
-  import Card from "./Card.svelte";
+  import Pager from "./Pager.svelte";
   import Tree from "./Tree.svelte";
 
   let root = $state.raw();
   let position = $state.raw({});
   let { selected, index } = $derived(position);
-  let revealed = $state(false);
   let status = $state("Loading cards…");
   let card = $derived(selected?.cards[index]);
 
@@ -23,26 +22,9 @@
     return { cards, label, scope, due: cards.length, children };
   }
 
-  /** Clear hints and answers on every selection. */
+  /** Use a new object each time, so reselecting a row also clears hints and answers. */
   function display(index, row = selected) {
     position = { selected: row, index };
-    revealed = false;
-  }
-
-  /** Keep arrow navigation within the selected group. */
-  function navigate(event) {
-    if (
-      !card ||
-      event.repeat ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    )
-      return;
-    if (event.key === "ArrowRight" && index + 1 < selected.due) display(index + 1);
-    if (event.key === "ArrowLeft" && index > 0) display(index - 1);
   }
 
   onMount(async () => {
@@ -64,7 +46,6 @@
   });
 </script>
 
-<svelte:document onkeydown={navigate} />
 <nav aria-label="Local cards">
   <strong>Local preview</strong>
   <Tree {root} selected={selected?.scope} select={(row) => display(0, row)} />
@@ -80,17 +61,8 @@
     <p id="status" role="status">{status}</p>
     {#if card}
       {#key position}
-        <Card {card} preview bind:revealed />
+        <Pager {card} {index} total={selected.due} {display} />
       {/key}
-      <footer>
-        <button id="previous" disabled={!index} onclick={() => display(index - 1)}>Previous</button>
-        <button id="show" onclick={() => (revealed = !revealed)}>
-          {revealed ? "Hide answer" : "Show answer"}
-        </button>
-        <button id="next" disabled={index + 1 === selected.due} onclick={() => display(index + 1)}>
-          Next
-        </button>
-      </footer>
     {/if}
   </section>
 </main>

@@ -1,18 +1,18 @@
 /*
  * HTTP request handler for the review website, called by `src/worker.ts`
- * after Access authentication. Serves static `ASSETS` (`dist/study`) and the three
- * JSON POST endpoints (`/api/queue`, `/api/rate`, `/api/note`) with strict origin, CORS, and
- * CSP headers. The browser prefetches cards while ratings save in the background.
+ * after Access authentication. Serves static `ASSETS` (`dist/study`) and the four
+ * JSON POST endpoints (`/api/queue`, `/api/browse`, `/api/rate`, `/api/note`) with strict
+ * origin, CORS, and CSP headers. The browser prefetches cards while ratings save in the background.
  * A 409 rejects a stale version. A 503 can follow a commit, so the browser
  * reconciles with a fresh queue read without replaying the rating.
  */
-import { readQueue } from "./core/queue.ts";
+import { readBrowseCards, readQueue } from "./core/queue.ts";
 import { ratings, recordReview, saveCardNote } from "./core/review.ts";
 
 export type StudyEnv = { STUDY_DB: D1Database; ASSETS: Fetcher };
 
 /**
- * Handle `/api/*` requests (`/api/queue`, `/api/rate`, `/api/note`) with CSRF checks:
+ * Handle `/api/*` requests (`/api/queue`, `/api/browse`, `/api/rate`, `/api/note`) with CSRF checks:
  * - `POST` + exact `Origin`: blocks cross-origin callers using your Access cookie.
  * - `X-Study: 1`: custom header forces a CORS preflight (which we never allow).
  * - `Content-Type: application/json`: blocks plain HTML `<form>` submissions.
@@ -44,6 +44,8 @@ async function handleApiRequest(request: Request, path: string, db: D1Database, 
       return new Response(null, { status: 400 });
     return Response.json(await readQueue(db, body.scope, exclude));
   }
+  if (path === "/api/browse" && typeof body?.scope === "string")
+    return Response.json(await readBrowseCards(db, body.scope));
   if (path === "/api/note" && body) {
     const { id, note } = body;
     if (

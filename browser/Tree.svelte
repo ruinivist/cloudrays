@@ -1,9 +1,9 @@
-<!-- Scope tree -> selection. Only review has collapsible branches.
+<!-- Scope tree -> selection. `count` picks the number each row shows (`due` or `total`). Only the hosted app has collapsible branches.
      Keep disclosure state across queue refreshes, independent of selection. -->
 <script>
   import { SvelteSet } from "svelte/reactivity";
 
-  let { root, selected, select, collapsible = false, disabled = false } = $props();
+  let { root, selected, select, count = "due", collapsible = false, disabled = false } = $props();
   const collapsed = new SvelteSet();
 </script>
 
@@ -25,7 +25,7 @@
         aria-current={row.scope === selected ? "true" : undefined}
         onclick={() => select(row)}
       >
-        {row.label}<span class={{ zero: !row.due }}>{row.due}</span>
+        {row.label}<span class={{ zero: !row[count] }}>{row[count]}</span>
       </button>
     </div>
     {#if row.children.length}

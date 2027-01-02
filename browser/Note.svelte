@@ -3,8 +3,8 @@
   import { tick, untrack } from "svelte";
   import { noteMarkdown } from "./render.js";
 
-  let { card, saveNote } = $props();
-  let saved = $state(untrack(() => card.note ?? ""));
+  let { id, note, saveNote } = $props();
+  let saved = $state(untrack(() => note ?? ""));
   let draft = $state(untrack(() => saved));
   let editing = $state(false);
   let pending = $state.raw();
@@ -13,6 +13,16 @@
   let editor = $state();
   let preview = $state();
 
+  /** An earlier panel's save can finish after this one opens. Adopt it without
+      losing a draft, including one this panel is already saving. */
+  $effect(() => {
+    const confirmed = note ?? "";
+    untrack(() => {
+      if (!pending && !dirty) draft = confirmed;
+      saved = confirmed;
+    });
+  });
+
   /** Share one result across blur, rating and navigation. Leaving the editor again retries a failed draft. */
   export function flush(keepalive = false) {
     if (pending?.text === draft) return pending.result;
@@ -20,7 +30,7 @@
     if (failure?.text === draft) return Promise.resolve(failure.error);
     failure = null;
     const text = draft;
-    const result = saveNote(card.id, text, keepalive).then((response) => {
+    const result = saveNote(id, text, keepalive).then((response) => {
       if (!response.error) {
         saved = response.note ?? "";
         if (draft === text && pending.result === result) draft = saved;

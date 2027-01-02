@@ -1,9 +1,14 @@
-<!-- Review buffered cards while ratings save. Only the latest queue read may update the buffer. -->
+<!-- Review rates buffered due cards. Browse shows every card in scope and never rates.
+     Both share the tree, scope and note panel. Switching discards the other mode's cards,
+     and only the latest read may update the page. -->
 <script>
   import { onMount } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
+  import Browse from "./Browse.svelte";
   import Card from "./Card.svelte";
   import Note from "./Note.svelte";
   import Tree from "./Tree.svelte";
+  import { isShortcut } from "./keys.js";
 
   const grades = ["Again", "Hard", "Good", "Easy"];
   const signInRequired = new Error("Sign in required");
@@ -12,6 +17,10 @@
   let tree = $state();
   let cards = $state.raw([]);
   let card = $derived(cards[0]);
+  let browsing = $state(false);
+  let deck = $state.raw([]);
+  let opened = $state();
+  let shown = $derived(card ?? deck[opened]);
   const pending = new Map();
   let ratingNotice = $state("");
   let expired = $state(false);
@@ -21,7 +30,9 @@
   let notePanel = $state();
   let noteNotice = $state("");
   const writes = new Map();
-  let queueFailed = $state(false);
+  // Notes confirmed since the last read. Browse can return to a card loaded before its edit.
+  const confirmedNotes = new SvelteMap();
+  let readFailed = $state(false);
   let selection = $state.raw();
 
   /** Find the active breadcrumb and count even when no card is due. */
@@ -63,8 +74,10 @@
         );
         if (response.status === 200) {
           const result = await response.json();
-          if (result.saved === true && (result.note === null || typeof result.note === "string"))
+          if (result.saved === true && (result.note === null || typeof result.note === "string")) {
+            confirmedNotes.set(id, result.note);
             return result;
+          }
         }
       } catch (error) {
         if (error === signInRequired) return { error: "auth" };
@@ -82,7 +95,6 @@
 
   /** Keep note failures visible even after the panel has been replaced. */
   function flushNote() {
-    noteNotice = "";
     notePanel?.flush().then((error) => {
       if (error)
         noteNotice =
@@ -91,19 +103,70 @@
     });
   }
 
-  /** Navigation discards buffered cards. A drained queue needs a snapshot after all writes settle. */
+  /** Navigation discards the current cards. A drained queue needs a snapshot after all writes settle. */
   function load(next, notice = "", drained = false) {
     if (!drained) {
+      noteNotice = "";
       flushNote();
       ratingNotice = "";
     }
     scope = next;
     cards = [];
+    deck = [];
+    opened = undefined;
+    confirmedNotes.clear();
     selection = null;
-    queueFailed = false;
+    readFailed = false;
     revealed = false;
     status = notice + "Loading…";
-    return readCards(notice, drained);
+    return browsing ? readDeck(notice) : readCards(notice, drained);
+  }
+
+  /** Keep the scope, so the owner can look through a note and then review it. */
+  function switchMode(next) {
+    if (browsing === next) return;
+    browsing = next;
+    load(scope);
+  }
+
+  /** Open a tile by position, or return to the grid with `undefined`. Keep a failed note's warning,
+      because the owner can go straight back to that card and find the old text. */
+  function open(index) {
+    flushNote();
+    opened = index;
+  }
+
+  /**
+   * Read one scope for either mode, apply its tree and return its cards.
+   * Return nothing when a newer read replaced it, the scope is gone or the read failed.
+   */
+  async function readScope(route, data, current) {
+    try {
+      const response = await post(route, data);
+      if (response.status !== 200) throw new Error("Cards unavailable");
+      const result = await response.json();
+      if (current !== request) return;
+      if (result.missing && scope) {
+        load("", "Selection no longer available. Showing All cards. ");
+        return;
+      }
+      tree = result.tree;
+      selection = find(tree);
+      return result.cards;
+    } catch (error) {
+      if (current !== request) return;
+      status = browsing ? "Could not load the cards." : "Could not load the queue.";
+      expired ||= error === signInRequired;
+      readFailed = true;
+    }
+  }
+
+  /** Show every card in scope. Ratings still saving from Review need no wait here. */
+  async function readDeck(notice) {
+    const all = await readScope("browse", { scope }, ++request);
+    if (!all) return;
+    deck = all;
+    status = notice + (all.length ? "" : "No published cards.");
   }
 
   /** Append to the live buffer so a slow prefetch never restores cards already consumed. */
@@ -117,28 +180,15 @@
     // Skip the unrated cards still buffered (so prefetch does not return them again)
     // and in-flight ratings (whose writes may not have committed in D1 yet).
     const exclude = new Set([...cards.map(({ id }) => id), ...pending.keys()]);
-    try {
-      const response = await post("queue", {
-        scope,
-        exclude: exclude.size ? [...exclude] : undefined,
-      });
-      if (response.status !== 200) throw new Error("Queue unavailable");
-      const result = await response.json();
-      if (current !== request) return;
-      if (result.missing && scope)
-        return load("", "Selection no longer available. Showing All cards. ");
-      tree = result.tree;
-      selection = find(tree);
-      const next = result.cards.filter(({ id }) => !exclude.has(id) && !pending.has(id));
-      cards = [...cards, ...next];
-      if (!card && exclude.size) return load(scope, notice, true);
-      status = notice + (card ? "" : "All caught up.");
-    } catch (error) {
-      if (current !== request) return;
-      status = "Could not load the queue.";
-      expired ||= error === signInRequired;
-      queueFailed = true;
-    }
+    const due = await readScope(
+      "queue",
+      { scope, exclude: exclude.size ? [...exclude] : undefined },
+      current,
+    );
+    if (!due) return;
+    cards = [...cards, ...due.filter(({ id }) => !exclude.has(id) && !pending.has(id))];
+    if (!card && exclude.size) return load(scope, notice, true);
+    status = notice + (card ? "" : "All caught up.");
   }
 
   /** Never replay an uncertain rating. A later queue read reconciles the schedule. */
@@ -161,6 +211,7 @@
   /** Consume the displayed version once and refill with two cards behind the current one. */
   function rate(rating) {
     if (!card || !revealed) return;
+    noteNotice = "";
     flushNote();
     const { id, version } = card;
     pending.set(id, saveRating(id, version, rating));
@@ -171,24 +222,22 @@
     else if (cards.length === 3) readCards();
   }
 
-  /** Ignore auto-repeat and modified number keys. */
+  /** Rate with number keys. Browse has no current review card, so they do nothing there. */
   function grade(event) {
-    if (
-      event.target.closest?.("textarea, input, [contenteditable]") ||
-      event.repeat ||
-      event.isComposing ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey
-    )
-      return;
-    if (/^[1-4]$/.test(event.key)) rate(grades[Number(event.key) - 1]);
+    if (isShortcut(event) && /^[1-4]$/.test(event.key)) rate(grades[Number(event.key) - 1]);
+  }
+
+  /** Repeat the read that failed. A rating can also fail after switching to Browse, and only
+      Review's queue can show whether it was saved. */
+  function reload() {
+    if (expired) location.reload();
+    else if (browsing && !readFailed) switchMode(false);
+    else load(scope);
   }
 
   /** Send keyboard users to the available recovery action. */
   function focus(node) {
-    if (!card) node.focus();
+    if (!card && !deck.length) node.focus();
   }
 
   onMount(() => {
@@ -204,14 +253,36 @@
   }}
 />
 <nav aria-label="Study scopes">
-  <Tree root={tree} selected={selection && scope} select={(row) => load(row.scope)} collapsible />
+  <fieldset id="modes" aria-label="Mode">
+    <button aria-pressed={!browsing} onclick={() => switchMode(false)}>Review</button>
+    <button aria-pressed={browsing} onclick={() => switchMode(true)}>Browse</button>
+  </fieldset>
+  <Tree
+    root={tree}
+    selected={selection && scope}
+    select={(row) => load(row.scope)}
+    count={browsing ? "total" : "due"}
+    collapsible
+  />
 </nav>
 <main>
-  <section aria-label="Review">
+  <section
+    aria-label={browsing ? "Browse" : "Review"}
+    class={{ wide: browsing && opened === undefined }}
+  >
     {#if selection}
       <header>
-        <span id="path">{card?.path ?? selection.path}</span><span id="due">
-          {selection.row.due} due
+        {#if opened !== undefined}
+          <button id="back" onclick={() => open(undefined)}>← Grid</button>
+        {/if}
+        <span id="path">{shown?.path ?? selection.path}</span><span id="due">
+          {#if !browsing}
+            {selection.row.due} due
+          {:else if opened === undefined}
+            {deck.length} {deck.length === 1 ? "card" : "cards"}
+          {:else}
+            {opened + 1} / {deck.length}
+          {/if}
         </span>
       </header>
     {/if}
@@ -222,16 +293,12 @@
     </p>
     {#if card}
       {#key card.id}<Card {card} bind:revealed />{/key}
+    {:else if browsing}
+      <Browse cards={deck} {opened} {open} />
     {/if}
     <footer>
-      {#if expired || queueFailed || ratingNotice}
-        <button
-          id="reload"
-          onclick={() => (expired ? location.reload() : load(scope))}
-          {@attach focus}
-        >
-          Reload
-        </button>
+      {#if expired || readFailed || ratingNotice}
+        <button id="reload" onclick={reload} {@attach focus}> Reload </button>
       {/if}
       {#if card && revealed}
         <fieldset id="ratings" aria-label="Rate recall">
@@ -243,8 +310,8 @@
         <button id="show" onclick={() => (revealed = true)}>Show answer</button>
       {/if}
     </footer>
-    {#if card?.source}
-      <a id="source" href={card.source} target="_blank" rel="noopener noreferrer">↗ Source note</a>
+    {#if shown?.source}
+      <a id="source" href={shown.source} target="_blank" rel="noopener noreferrer">↗ Source note</a>
     {/if}
     {#if card && revealed}
       <details id="stats">
@@ -290,8 +357,13 @@
     {/if}
   </section>
 </main>
-{#if card}
-  {#key card.id}
-    <Note {card} {saveNote} bind:this={notePanel} />
+{#if shown}
+  {#key shown.id}
+    <Note
+      id={shown.id}
+      note={confirmedNotes.has(shown.id) ? confirmedNotes.get(shown.id) : shown.note}
+      {saveNote}
+      bind:this={notePanel}
+    />
   {/key}
 {/if}

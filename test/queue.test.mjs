@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { studyDatabase } from "../fixtures/study-db.mjs";
-import { readQueue } from "../src/core/queue.ts";
+import { readBrowseCards, readQueue } from "../src/core/queue.ts";
 
 const base = "a/notes/";
 
@@ -48,11 +48,17 @@ test("active paths group standalone cards, retain future notes and follow moves"
     ],
   );
   const [root, folder] = tree.children[0].children;
-  assert.deepEqual(root, { label: "Alpha", scope: base + "Alpha.md", due: 0, children: [] });
+  assert.deepEqual(root, {
+    label: "Alpha",
+    scope: base + "Alpha.md",
+    due: 0,
+    total: 1,
+    children: [],
+  });
   assert.deepEqual((await readQueue(db, root.scope)).cards, []);
   assert.equal(folder.due, 2);
   assert.deepEqual(folder.children[0].children, [
-    { label: "%20#", scope: base + note, due: 2, children: [] },
+    { label: "%20#", scope: base + note, due: 2, total: 2, children: [] },
   ]);
   assert.equal(card.source, null);
   assert.equal(card.note, "Reminder");
@@ -150,4 +156,43 @@ test("queue batches ten cards by due then id and excludes only from selection", 
     [..."acdefghijk"],
   );
   assert.equal(next.tree.due, 12);
+});
+
+test("browsing returns every active card in scope by note and slug without scheduling data", async (t) => {
+  const db = await studyDatabase(t);
+  const later = Date.now() + 86400000;
+  await seed(db, [
+    ["d", "db/b.md", 1],
+    ["c", "db/a.md", later],
+    ["b", "db/b.md", later],
+    ["hidden", "db/a.md", 1, "a/notes", 1],
+    ["other", "db-tools/x.md", 1],
+    ["a", "db/a.md", 1, "b/notes"],
+  ]);
+  const stored = () => db.prepare("SELECT * FROM cards ORDER BY id").all();
+  const { results: before } = await stored();
+
+  const all = await readBrowseCards(db, "");
+  assert.deepEqual(
+    all.cards.map(({ id }) => id),
+    ["other", "c", "b", "d", "a"],
+  );
+  assert.deepEqual([all.tree.due, all.tree.total], [3, 5]);
+
+  const { cards, missing } = await readBrowseCards(db, base + "db/");
+  assert.equal(missing, false);
+  assert.deepEqual(
+    cards.map(({ id }) => id),
+    ["c", "b", "d"],
+  );
+  assert.equal(cards[0].path, "a/notes / db / a");
+  assert.deepEqual(cards[0].hints, []);
+  for (const field of ["version", "fsrs", "stats"]) assert.equal(field in cards[0], false);
+
+  const gone = await readBrowseCards(db, base + "gone.md");
+  assert.equal(gone.missing, true);
+  assert.deepEqual(gone.cards, []);
+
+  assert.deepEqual((await stored()).results, before);
+  assert.equal(await db.prepare("SELECT count(*) AS n FROM reviews").first("n"), 0);
 });

@@ -55,7 +55,9 @@ The `flashcards` skill is a portable bundle that lets you author, check, preview
 
 ## Browser UI
 
-The hosted review site and the offline preview both live in `browser/` as Svelte 5 apps sharing `Card.svelte`, `Tree.svelte`, and `render.js` (Markdown and KaTeX).
+The hosted review site and the offline preview both live in `browser/` as Svelte 5 apps sharing `Card.svelte`, `Pager.svelte`, `Tree.svelte`, and `render.js` (Markdown and KaTeX).
+
+The hosted site has two modes. Review rates due cards. Browse shows every active card in scope as a grid and never rates, so it cannot change a schedule.
 
 - Svelte 5 keeps the scope tree and card controls in sync with selection and reveal state without manual DOM updates. The Worker and loopback preview server already handle routing, so SvelteKit is unnecessary.
 - [scripts/build-browser.mjs](../scripts/build-browser.mjs) runs Vite separately for each entry point so draft preview navigation never ships in the hosted app:
@@ -69,7 +71,7 @@ The hosted review site and the offline preview both live in `browser/` as Svelte
 
 All live infrastructure is declared in [wrangler.jsonc](../wrangler.jsonc). Uppercase names (`ASSETS`, `STUDY_DB`, `EMAIL`) are Worker bindings exposed on `env`.
 
-- **Worker (`src/worker.ts`):** handles all requests and serves `/api/queue`, `/api/rate`, and `/api/note`. Preview URLs are disabled so only the production URL is reachable.
+- **Worker (`src/worker.ts`):** handles all requests and serves `/api/queue`, `/api/browse`, `/api/rate`, and `/api/note`. Preview URLs are disabled so only the production URL is reachable.
 - **Static assets (`ASSETS`):** serves `dist/study/` with `run_worker_first: true` so every asset request is authenticated first.
 - **Access:** restricts the entire site to the owner via email PIN before requests reach the Worker (the Worker also defensively verifies the signed Access JWT).
 - **D1 (`STUDY_DB`):** SQLite database storing published cards, personal notes, FSRS schedules, review history, and publication state. Shared by the Worker and the `flashcards` skill (via Wrangler).

@@ -38,7 +38,7 @@ test("only the configured origin can access the study APIs", async () => {
     const changed = { ...headers };
     if (value) changed[name] = value;
     else delete changed[name];
-    for (const route of ["rate", "queue", "note"]) {
+    for (const route of ["rate", "queue", "browse", "note"]) {
       const response = await post(null, route, route === "rate" ? grade : { scope: "" }, {
         headers: changed,
       });
@@ -67,6 +67,8 @@ test("only the configured origin can access the study APIs", async () => {
   for (const exclude of [null, "a", [1], [""], ["  "], Array(81).fill("a")])
     assert.equal((await post(null, "queue", { scope: "", exclude })).status, 400);
   assert.equal((await post(null, "queue", { scope: "" })).status, 503);
+  assert.equal((await post(null, "browse", { scope: null })).status, 400);
+  assert.equal((await post(null, "browse", { scope: "" })).status, 503);
 });
 
 test("concurrent browser ratings advance the queue exactly once", async (t) => {
@@ -94,6 +96,12 @@ test("concurrent browser ratings advance the queue exactly once", async (t) => {
   assert.deepEqual(await results.find((r) => r.ok).json(), { saved: true });
   const updated = await post(db, "queue", { scope: "me/deck" });
   assert.deepEqual((await updated.json()).cards, []);
+  const browsed = await post(db, "browse", { scope: "me/deck" });
+  assert.equal(browsed.status, 200);
+  assert.deepEqual(
+    (await browsed.json()).cards.map(({ id }) => id),
+    [grade.id],
+  );
   const { results: rows } = await db
     .prepare(
       `SELECT cards.version, due = next_due AS matches_due,

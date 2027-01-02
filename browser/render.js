@@ -182,6 +182,11 @@ export function noteMarkdown(text) {
   return noteMd.render(text);
 }
 
+/** Name a prompt in plain text for assistive technology, without giving away cloze answers. */
+export function promptLabel(text) {
+  return text.replace(CLOZE_SPAN, "blank");
+}
+
 const BLOCK_TAGS = /(<\/?(?:p|ul|ol|li|pre|blockquote|h[1-6]|table|thead|tbody|tr|th|td)\b[^>]*>)/g;
 
 /** Render a cloze body with gapless blank lines or in-place underlined fills.

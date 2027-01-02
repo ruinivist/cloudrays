@@ -593,6 +593,34 @@ for (const timing of ["before", "after"]) {
   });
 }
 
+test("undoing an edit during a slow save never brings the old text back", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  responses.push(first.promise, second.promise);
+  for (const text of ["oops", ""]) {
+    get("aside article").click();
+    await setImmediate();
+    typeNote(text);
+    key("Escape");
+    await setImmediate();
+  }
+  first.resolve(Response.json({ saved: true, note: "oops" }));
+  await setImmediate();
+  assert.match(get("aside article").textContent, /Click to add/);
+  assert.match(get("aside header").textContent, /Note\*/);
+  second.resolve(Response.json({ saved: true, note: null }));
+  await setImmediate();
+  assert.match(get("aside article").textContent, /Click to add/);
+  assert.doesNotMatch(get("aside header").textContent, /Note\*/);
+  get("nav .scope").click();
+  await setImmediate();
+  assert.deepEqual(
+    calls.filter(([url]) => url === "/api/note").map(([, { note }]) => note),
+    ["oops", ""],
+  );
+});
+
 test("failed blur preserves Markdown and reopening retries on exit without replaying expired requests", async (t) => {
   const { get, calls, responses, key } = await tab(t);
   get("aside article").click();
@@ -704,4 +732,164 @@ test("note pane highlights @agent and @agents tags while card prompts leave them
     ["@agent", "@agents"],
   );
   assert.match(get("aside article").innerHTML, /<span class="focus">@agent<\/span>: check this/);
+});
+
+const deck = (cards) => Response.json({ tree: { ...tree, due: 0, total: cards.length }, cards });
+const published = [
+  { ...card, id: "one", path: "Repo / Note", source: "https://example.org", hints: ["Clue"] },
+  {
+    ...card,
+    id: "two",
+    path: "Repo / Other",
+    kind: "cloze",
+    prompt: "⟦List⟧ extends [docs](https://example.org).",
+    answer: "List extends docs.",
+  },
+];
+const modes = () => [...document.querySelectorAll("#modes button")];
+
+/** Switch to Browse with a controlled deck. */
+async function browse(responses, cards = published) {
+  responses.push(deck(cards));
+  modes()[1].click();
+  await setImmediate();
+}
+
+test("Browse shows undue prompts without answers and opens cards that cannot be rated", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  await browse(responses);
+  assert.deepEqual(calls.at(-1), ["/api/browse", { scope: "" }]);
+  assert.equal(get("nav .scope span").textContent, "2");
+  assert.equal(get("#due").textContent.trim(), "2 cards");
+  assert.match(get("#grid").textContent, /Question[\s\S]*Note[\s\S]*extends[\s\S]*Other/);
+  assert.doesNotMatch(get("#grid").textContent, /Reference|Clue|List/);
+  assert.equal(get("aside, #prompt"), null);
+  assert.deepEqual(
+    [...document.querySelectorAll("#grid button")].map((el) => el.getAttribute("aria-label")),
+    ["Question Note", "blank extends [docs](https://example.org). Other"],
+  );
+
+  get("#grid button").click();
+  await setImmediate();
+  assert.ok(get("#grid").hidden);
+  assert.match(get("#due").textContent, /1 \/ 2/);
+  assert.equal(get("#source").href, "https://example.org/");
+  assert.ok(get("aside"));
+  key(" ");
+  await setImmediate();
+  assert.match(get("#answer").textContent, /Reference/);
+  key("3");
+  assert.equal(get("#ratings, #stats"), null);
+
+  key("ArrowRight");
+  await setImmediate();
+  assert.match(get("#path").textContent, /Other/);
+  assert.ok(get("#prompt .cloze-blank"));
+  assert.ok(get("#next").disabled);
+  key("Escape");
+  await setImmediate();
+  assert.equal(get("#grid").hidden, false);
+  assert.equal(get("aside, #prompt"), null);
+  assert.equal(document.activeElement, document.querySelectorAll("#grid button")[1]);
+  assert.equal(calls.length, 2);
+});
+
+test("Browse keeps a saved note when returning to its card and leaves typing alone", async (t) => {
+  const { get, calls, responses, key } = await tab(t);
+  await browse(responses);
+  get("#grid button").click();
+  await setImmediate();
+  get("aside article").click();
+  await setImmediate();
+  typeNote("remember");
+  key("ArrowRight");
+  await setImmediate();
+  assert.match(get("#due").textContent, /1 \/ 2/);
+  const save = Promise.withResolvers();
+  responses.push(save.promise);
+  key("Escape");
+  await setImmediate();
+  assert.ok(get("#grid").hidden);
+
+  key("ArrowRight");
+  await setImmediate();
+  assert.match(get("aside article").textContent, /Click to add/);
+  key("ArrowLeft");
+  await setImmediate();
+  save.resolve(Response.json({ saved: true, note: "remember" }));
+  await setImmediate();
+  assert.equal(get("aside article").textContent.trim(), "remember");
+  assert.doesNotMatch(get("aside header").textContent, /Note\*/);
+  assert.deepEqual(calls.at(-1), ["/api/note", { id: "one", note: "remember" }]);
+  assert.equal(calls.length, 3);
+});
+
+test("Browse keeps warning about an unsaved note after returning to its card", async (t) => {
+  const { get, responses, key } = await tab(t);
+  await browse(responses);
+  get("#grid button").click();
+  await setImmediate();
+  get("aside article").click();
+  await setImmediate();
+  typeNote("remember");
+  responses.push(new Response(null, { status: 503 }));
+  key("Escape");
+  await setImmediate();
+  for (const arrow of ["ArrowRight", "ArrowLeft"]) {
+    key(arrow);
+    await setImmediate();
+    assert.match(get("#status").textContent, /Couldn't save the previous note/);
+  }
+  modes()[0].click();
+  await setImmediate();
+  assert.doesNotMatch(get("#status").textContent, /previous note/);
+});
+
+test("a rating that fails after switching to Browse reloads the review queue", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  const held = Promise.withResolvers();
+  responses.push(queue(batch.slice(0, 2)), held.promise);
+  get("li li .scope").click();
+  await setImmediate();
+  await answer(get);
+  await browse(responses);
+  held.resolve(new Response(null, { status: 503 }));
+  await setImmediate();
+  assert.match(get("#status").textContent, /Could not confirm/);
+  assert.equal(document.querySelectorAll("#grid li").length, 2);
+  get("#reload").click();
+  await setImmediate();
+  assert.deepEqual(calls.at(-1), ["/api/queue", { scope: "repo" }]);
+  assert.ok(get("#prompt"));
+});
+
+test("switching modes keeps the scope, drops late reads and retries the mode that failed", async (t) => {
+  const { get, calls, responses } = await tab(t);
+  const slow = Promise.withResolvers();
+  get("li li .scope").click();
+  await setImmediate();
+  responses.push(slow.promise, queue());
+  modes()[1].click();
+  await setImmediate();
+  modes()[0].click();
+  await setImmediate();
+  slow.resolve(deck(published));
+  await setImmediate();
+  assert.equal(get("#grid"), null);
+  assert.match(get("#prompt").textContent, /Question/);
+
+  responses.push(new Response(null, { status: 503 }));
+  modes()[1].click();
+  await setImmediate();
+  assert.match(get("#status").textContent, /Could not load the cards/);
+  responses.push(deck(published));
+  get("#reload").click();
+  await setImmediate();
+  assert.equal(document.querySelectorAll("#grid li").length, 2);
+  assert.deepEqual(calls.slice(2), [
+    ["/api/browse", { scope: "repo" }],
+    ["/api/queue", { scope: "repo" }],
+    ["/api/browse", { scope: "repo" }],
+    ["/api/browse", { scope: "repo" }],
+  ]);
 });

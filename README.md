@@ -15,7 +15,8 @@ Cloudrays is built for a single owner and runs on Cloudflare services (the free 
 - **Agent-first authoring:** the bundled `flashcards` skill lets your agent write, validate, preview, and publish cards from your Git notes repos.
 - **Access from anywhere:** hosted on Cloudflare Workers behind Access email PIN, with optional daily email reminders when cards are due.
 - **Offline preview and GitHub links:** preview drafts locally without touching D1, and open the source note on GitHub during review.
-- **Keyboard review:** browse by repo, folder, or note; press **Space** to reveal and **1–4** to rate.
+- **Keyboard review:** pick a repo, folder, or note; press **Space** to reveal and **1–4** to rate.
+- **Browse anytime:** look through every published card in a grid, due or not, without changing its schedule.
 - **Minimal UI:** monospace layout with automatic light and dark mode.
 
 ## Setup and deploy
